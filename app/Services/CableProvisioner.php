@@ -11,6 +11,46 @@ use Illuminate\Validation\ValidationException;
 
 class CableProvisioner
 {
+    private const TUBE_COLORS = [
+        'blue',
+        'orange',
+        'green',
+        'brown',
+        'slate',
+        'white',
+        'red',
+        'black',
+        'yellow',
+        'violet',
+        'rose',
+        'aqua',
+    ];
+
+    private const FIBER_COLORS = [
+        'blue',
+        'orange',
+        'green',
+        'brown',
+        'slate',
+        'white',
+        'red',
+        'black',
+        'yellow',
+        'violet',
+        'rose',
+        'aqua',
+    ];
+
+    private function colorFor(int $index, array $palette): string
+    {
+        $count = count($palette);
+        if ($count === 0) {
+            return 'unknown';
+        }
+        $offset = ($index - 1) % $count;
+        return $palette[$offset];
+    }
+
     /** @param array<int, array{0: float, 1: float}> $route */
     public function createCable(array $payload, array $route): Cable
     {
@@ -45,6 +85,7 @@ class CableProvisioner
                 $tubes[$t] = Tube::create([
                     'cable_id' => $cable->id,
                     'tube_no'  => $t,
+                    'color' => $this->colorFor($t, self::TUBE_COLORS),
                 ]);
             }
 
@@ -55,6 +96,8 @@ class CableProvisioner
                     'cable_id' => $cable->id,
                     'tube_id'  => $tubes[$tubeNo]->id,
                     'fiber_no' => $f,
+                    'color' => $this->colorFor($f, self::FIBER_COLORS),
+                    'status' => 'free',
                 ]);
             }
 

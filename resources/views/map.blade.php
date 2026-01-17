@@ -35,6 +35,10 @@
     .btn-inline { width:auto; padding:6px 10px; }
     .row { display:flex; gap:8px; }
     .row input { margin:6px 0; flex:1; }
+    .closure-item { border:1px solid #e5e7eb; border-radius:6px; padding:8px; margin:8px 0; }
+    .closure-actions { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+    .splitter-item { border:1px dashed #e5e7eb; border-radius:6px; padding:8px; margin:8px 0; }
+    .splitter-title { font-size:12px; color:#374151; margin-bottom:6px; }
   </style>
 </head>
 <body>
@@ -57,7 +61,7 @@
       <hr/>
 
       <div id="details">
-        <div class="small">Click a site to view details and ODFs.</div>
+        <div class="small">Click a site or manhole to view details.</div>
       </div>
 
       <hr/>

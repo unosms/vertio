@@ -110,7 +110,7 @@ function escapeHtml(value) {
 function clearDetails() {
     if (detailsEl) {
         detailsEl.innerHTML =
-            '<div class="small">Click a site to view details and ODFs.</div>';
+            '<div class="small">Click a site or manhole to view details.</div>';
     }
 }
 
@@ -159,6 +159,24 @@ function renderOdfView(odf) {
       ${odf.location_note ? `<div class="small">${escapeHtml(odf.location_note)}</div>` : ""}
       ${traysHtml}
     `;
+}
+
+function renderSplitterPorts(splitter) {
+    const ports = splitter.ports || [];
+    if (!ports.length) {
+        return '<div class="small">No ports yet.</div>';
+    }
+    const portsHtml = ports
+        .map((port) => {
+            const status =
+                port.status === "used" || port.status === "reserved"
+                    ? port.status
+                    : "free";
+            return `<div class="odf-port ${status}" title="${escapeHtml(status)}">${port.port_no}</div>`;
+        })
+        .join("");
+
+    return `<div class="odf-grid">${portsHtml}</div>`;
 }
 
 function renderSiteDetails(site) {
@@ -256,9 +274,103 @@ function renderSiteDetails(site) {
     });
 }
 
+function renderManholeDetails(manhole) {
+    const closures = manhole.closures || [];
+    const closuresHtml = closures.length
+        ? closures
+              .map((closure) => {
+                  const splitters = closure.splitters || [];
+                  const splittersHtml = splitters.length
+                      ? splitters
+                            .map((splitter) => {
+                                return `
+              <div class="splitter-item">
+                <div class="splitter-title">Splitter ${escapeHtml(splitter.ratio)} | In: ${escapeHtml(splitter.in_port_label)}</div>
+                ${renderSplitterPorts(splitter)}
+              </div>
+            `;
+                            })
+                            .join("")
+                      : '<div class="small">No splitters yet.</div>';
+
+                  return `
+          <div class="closure-item">
+            <div><b>${escapeHtml(closure.name)}</b></div>
+            <div class="small">ID: ${closure.id} | Splitters: ${splitters.length}</div>
+            <div class="closure-actions">
+              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:8">Add 1:8</button>
+              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:16">Add 1:16</button>
+              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:32">Add 1:32</button>
+            </div>
+            ${splittersHtml}
+          </div>
+        `;
+              })
+              .join("")
+        : '<div class="small">No closures yet.</div>';
+
+    const manholeName = manhole.name || `Manhole-${manhole.id}`;
+    detailsEl.innerHTML = `
+      <h3>Manhole</h3>
+      <div><b>${escapeHtml(manholeName)}</b></div>
+      <div class="odf-meta">
+        <div>ID: ${manhole.id}</div>
+      </div>
+      <button class="btn" id="closure-add-btn">Add Closure</button>
+      <div id="closure-form" style="display:none;">
+        <h4 class="section-title">New Closure</h4>
+        <input id="closure-name" placeholder="Closure name" value="Closure-${Date.now()}" />
+        <button class="btn" id="closure-save">Save Closure</button>
+      </div>
+      <h4 class="section-title">Closures</h4>
+      <div id="closure-list">${closuresHtml}</div>
+    `;
+
+    const addBtn = document.getElementById("closure-add-btn");
+    const form = document.getElementById("closure-form");
+    if (addBtn && form) {
+        addBtn.onclick = () => {
+            form.style.display =
+                form.style.display === "none" ? "block" : "none";
+        };
+    }
+
+    const saveBtn = document.getElementById("closure-save");
+    if (saveBtn) {
+        saveBtn.onclick = async () => {
+            const name =
+                document.getElementById("closure-name").value || "Closure";
+            await api(`/api/manholes/${manhole.id}/closures`, "POST", {
+                name,
+            });
+            await loadManholeDetails(manhole.id);
+        };
+    }
+
+    const splitterButtons = detailsEl.querySelectorAll(
+        "[data-closure-id][data-ratio]",
+    );
+    splitterButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const closureId = Number(btn.getAttribute("data-closure-id"));
+            const ratio = btn.getAttribute("data-ratio");
+            await api(`/api/closures/${closureId}/splitters`, "POST", {
+                ratio,
+                in_port_label: "IN",
+            });
+            await loadManholeDetails(manhole.id);
+        };
+    });
+}
+
 async function loadSiteDetails(siteId) {
     const site = await api(`/api/sites/${siteId}`);
     renderSiteDetails(site);
+}
+
+async function loadManholeDetails(manholeId) {
+    const manhole = await api(`/api/manholes/${manholeId}`);
+    renderManholeDetails(manhole);
 }
 
 // ---- Sources/Layers ----
@@ -494,13 +606,25 @@ function pickSiteFromClick(e) {
     return { id: Number(f.properties.id) };
 }
 
+function pickManholeFromClick(e) {
+    const features = map.queryRenderedFeatures(e.point, { layers: ["manholes"] });
+    if (!features.length) return null;
+    const f = features[0];
+    return { id: Number(f.properties.id) };
+}
+
 map.on("click", (e) => {
     if (!tool) {
         const site = pickSiteFromClick(e);
         if (site) {
             loadSiteDetails(site.id);
         } else {
-            clearDetails();
+            const manhole = pickManholeFromClick(e);
+            if (manhole) {
+                loadManholeDetails(manhole.id);
+            } else {
+                clearDetails();
+            }
         }
         return;
     }

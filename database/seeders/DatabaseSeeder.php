@@ -9,6 +9,9 @@ use App\Models\Building;
 use App\Models\Odf;
 use App\Models\OdfTray;
 use App\Models\OdfPort;
+use App\Models\ManholeClosure;
+use App\Models\Splitter;
+use App\Models\SplitterPort;
 use App\Services\CableProvisioner;
 use App\Support\Gis;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
@@ -84,6 +87,25 @@ class DatabaseSeeder extends Seeder
         for ($portNo = 1; $portNo <= 12; $portNo++) {
             OdfPort::create([
                 'tray_id' => $tray->id,
+                'port_no' => $portNo,
+                'status' => 'free',
+            ]);
+        }
+
+        $closure = ManholeClosure::create([
+            'manhole_id' => $manhole->id,
+            'name' => 'Closure-1',
+        ]);
+
+        $splitter = Splitter::create([
+            'closure_id' => $closure->id,
+            'ratio' => '1:8',
+            'in_port_label' => 'IN',
+        ]);
+
+        for ($portNo = 1; $portNo <= 8; $portNo++) {
+            SplitterPort::create([
+                'splitter_id' => $splitter->id,
                 'port_no' => $portNo,
                 'status' => 'free',
             ]);

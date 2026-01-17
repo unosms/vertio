@@ -3,8 +3,14 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Manhole extends Model
 {
     protected $fillable = ['name'];
+
+    public function closures(): HasMany
+    {
+        return $this->hasMany(ManholeClosure::class);
+    }
 }

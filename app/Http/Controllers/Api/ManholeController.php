@@ -10,6 +10,34 @@ use Illuminate\Support\Facades\DB;
 
 class ManholeController extends Controller
 {
+    public function show(Manhole $manhole)
+    {
+        $manhole->load(['closures.splitters.ports']);
+
+        return response()->json([
+            'id' => $manhole->id,
+            'name' => $manhole->name,
+            'closures' => $manhole->closures->map(function ($closure) {
+                return [
+                    'id' => $closure->id,
+                    'name' => $closure->name,
+                    'splitters' => $closure->splitters->map(function ($splitter) {
+                        return [
+                            'id' => $splitter->id,
+                            'ratio' => $splitter->ratio,
+                            'in_port_label' => $splitter->in_port_label,
+                            'ports' => $splitter->ports->map(fn($port) => [
+                                'id' => $port->id,
+                                'port_no' => $port->port_no,
+                                'status' => $port->status,
+                            ])->values(),
+                        ];
+                    })->values(),
+                ];
+            })->values(),
+        ]);
+    }
+
     public function store(Request $request)
     {
         $data = $request->validate([

@@ -4,15 +4,20 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\MapController;
 use App\Http\Controllers\Api\SiteController;
 use App\Http\Controllers\Api\ManholeController;
+use App\Http\Controllers\Api\ManholeClosureController;
 use App\Http\Controllers\Api\BuildingController;
 use App\Http\Controllers\Api\CableController;
 use App\Http\Controllers\Api\OdfController;
+use App\Http\Controllers\Api\SplitterController;
 
 Route::get('/map/features', [MapController::class, 'features']);
 
 Route::post('/sites', [SiteController::class, 'store']);
 Route::get('/sites/{site}', [SiteController::class, 'show']);
 Route::post('/sites/{site}/odfs', [OdfController::class, 'store']);
+Route::get('/manholes/{manhole}', [ManholeController::class, 'show']);
+Route::post('/manholes/{manhole}/closures', [ManholeClosureController::class, 'store']);
+Route::post('/closures/{closure}/splitters', [SplitterController::class, 'store']);
 Route::post('/manholes', [ManholeController::class, 'store']);
 Route::post('/buildings', [BuildingController::class, 'store']);
 Route::post('/cables', [CableController::class, 'store']);

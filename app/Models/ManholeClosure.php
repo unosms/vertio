@@ -1,0 +1,24 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class ManholeClosure extends Model
+{
+    protected $table = 'closures';
+
+    protected $fillable = ['manhole_id', 'name'];
+
+    public function manhole(): BelongsTo
+    {
+        return $this->belongsTo(Manhole::class);
+    }
+
+    public function splitters(): HasMany
+    {
+        return $this->hasMany(Splitter::class)->orderBy('id');
+    }
+}
