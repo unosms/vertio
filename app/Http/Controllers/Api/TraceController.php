@@ -83,6 +83,8 @@ class TraceController extends Controller
         $pathToOlt = $this->buildPath($prev, $startKey, $foundOlt);
         $pathKeys = $this->mergePaths($pathToBuilding, $pathToOlt, $startKey);
 
+        $pathKeys = $this->expandCableNodes($pathKeys);
+
         $path = array_map(function ($key) {
             $node = $this->parseKey($key);
             return [
@@ -96,6 +98,12 @@ class TraceController extends Controller
         foreach ($path as $node) {
             if ($node['type'] === 'CABLE') {
                 $cableIds[] = $node['id'];
+            }
+            if ($node['type'] === 'FIBER') {
+                $cableId = $this->fiberCableId($node['id']);
+                if ($cableId) {
+                    $cableIds[] = $cableId;
+                }
             }
         }
         $cableIds = array_values(array_unique($cableIds));
@@ -208,20 +216,20 @@ class TraceController extends Controller
     private function mergePaths(array $pathToBuilding, array $pathToOlt, string $startKey): array
     {
         if ($pathToBuilding && $pathToOlt) {
-            $left = array_reverse($pathToBuilding);
-            $right = $pathToOlt;
+            $left = array_reverse($pathToOlt);
+            $right = $pathToBuilding;
             if ($right && $right[0] === $startKey) {
                 array_shift($right);
             }
-            return array_values(array_unique(array_merge($left, $right)));
+            return array_merge($left, $right);
         }
 
         if ($pathToBuilding) {
-            return array_reverse($pathToBuilding);
+            return $pathToBuilding;
         }
 
         if ($pathToOlt) {
-            return $pathToOlt;
+            return array_reverse($pathToOlt);
         }
 
         return [$startKey];
@@ -230,6 +238,31 @@ class TraceController extends Controller
     private function nodeKey(string $type, int $id): string
     {
         return $type . ':' . $id;
+    }
+
+    private function expandCableNodes(array $pathKeys): array
+    {
+        $expanded = [];
+        $count = count($pathKeys);
+        for ($i = 0; $i < $count; $i++) {
+            $key = $pathKeys[$i];
+            $expanded[] = $key;
+            $node = $this->parseKey($key);
+            if ($node['type'] !== 'FIBER') {
+                continue;
+            }
+            $cableId = $this->fiberCableId($node['id']);
+            if (!$cableId) {
+                continue;
+            }
+            $cableKey = $this->nodeKey('CABLE', $cableId);
+            $nextKey = $pathKeys[$i + 1] ?? null;
+            if ($nextKey !== $cableKey) {
+                $expanded[] = $cableKey;
+            }
+        }
+
+        return $expanded;
     }
 
     private function parseKey(string $key): array
@@ -270,6 +303,11 @@ class TraceController extends Controller
                 $cable = Cable::find($id);
                 if ($cable) {
                     $label = 'Cable: ' . $cable->name;
+                    $aLabel = $this->labelFor($cable->a_type, (int)$cable->a_id);
+                    $bLabel = $this->labelFor($cable->b_type, (int)$cable->b_id);
+                    if ($aLabel && $bLabel) {
+                        $label .= ' (' . $aLabel . ' -> ' . $bLabel . ')';
+                    }
                 }
                 break;
             case 'FIBER':
@@ -341,5 +379,14 @@ class TraceController extends Controller
         $this->labelCache[$key] = $label;
 
         return $label;
+    }
+
+    private function fiberCableId(int $fiberId): ?int
+    {
+        $fiber = Fiber::select('cable_id')->find($fiberId);
+        if (!$fiber || !$fiber->cable_id) {
+            return null;
+        }
+        return (int)$fiber->cable_id;
     }
 }

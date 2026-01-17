@@ -249,6 +249,7 @@ function renderSplitterPorts(splitter) {
 }
 
 function renderSiteDetails(site) {
+    clearTrace();
     const odfs = site.odfs || [];
     const odfItems = odfs.length
         ? odfs
@@ -345,6 +346,7 @@ function renderSiteDetails(site) {
 }
 
 function renderManholeDetails(manhole) {
+    clearTrace();
     const closures = manhole.closures || [];
     const closuresHtml = closures.length
         ? closures
@@ -437,6 +439,7 @@ function renderManholeDetails(manhole) {
 }
 
 function renderBuildingDetails(building) {
+    clearTrace();
     const name = building.name || `Building-${building.id}`;
     detailsEl.innerHTML = `
       <h3>Building</h3>

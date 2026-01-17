@@ -62,6 +62,27 @@ class ConnectionController extends Controller
             ]);
         }
 
+        $exists = Connection::query()
+            ->where(function ($query) use ($aType, $aId, $bType, $bId) {
+                $query->where('a_type', $aType)
+                    ->where('a_id', $aId)
+                    ->where('b_type', $bType)
+                    ->where('b_id', $bId);
+            })
+            ->orWhere(function ($query) use ($aType, $aId, $bType, $bId) {
+                $query->where('a_type', $bType)
+                    ->where('a_id', $bId)
+                    ->where('b_type', $aType)
+                    ->where('b_id', $aId);
+            })
+            ->exists();
+
+        if ($exists) {
+            throw ValidationException::withMessages([
+                'a_id' => 'Connection already exists',
+            ]);
+        }
+
         $connection = Connection::create([
             'a_type' => $aType,
             'a_id' => $aId,
