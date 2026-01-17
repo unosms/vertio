@@ -2,6 +2,8 @@ import maplibregl from "maplibre-gl";
 
 const formEl = document.getElementById("form");
 const detailsEl = document.getElementById("details");
+const toolStatusEl = document.getElementById("tool-status");
+const toolButtons = document.querySelectorAll("[data-tool]");
 
 let tool = null; // 'site'|'manhole'|'building'|'cable'
 let cableRoute = [];
@@ -11,6 +13,13 @@ let cableEnd = null;
 let traceCableIds = [];
 
 let isSatellite = false;
+
+const TOOL_LABELS = {
+    site: "Add Site",
+    manhole: "Add Manhole",
+    building: "Add Building",
+    cable: "Draw Cable",
+};
 
 function streetsStyle() {
     return {
@@ -60,12 +69,7 @@ map.addControl(new maplibregl.NavigationControl(), "top-right");
 // Basemap toggle button
 const btn = document.createElement("button");
 btn.textContent = "Satellite";
-btn.style.position = "absolute";
-btn.style.top = "10px";
-btn.style.left = "10px";
-btn.style.zIndex = "999";
-btn.style.padding = "8px 10px";
-btn.style.cursor = "pointer";
+btn.className = "map-toggle";
 document.body.appendChild(btn);
 
 btn.onclick = () => {
@@ -140,6 +144,17 @@ function clearDetails() {
         detailsEl.innerHTML =
             '<div class="small">Click a site, manhole, or building to view details.</div>';
     }
+}
+
+function updateToolUi() {
+    if (toolStatusEl) {
+        const label = tool ? TOOL_LABELS[tool] || tool : "None";
+        toolStatusEl.textContent = `Tool: ${label}`;
+    }
+    toolButtons.forEach((btn) => {
+        const isActive = btn.getAttribute("data-tool") === tool;
+        btn.classList.toggle("is-active", isActive);
+    });
 }
 
 function renderTraceResult(trace) {
@@ -559,11 +574,23 @@ function setTool(t) {
     cableRoute = [];
     cableStart = null;
     cableEnd = null;
-    formEl.innerHTML = `<div class="small">Selected tool: <b>${tool ?? "none"}</b></div>`;
+    if (!tool) {
+        formEl.innerHTML =
+            '<div class="small">Select a tool to start adding assets.</div>';
+    } else {
+        const label = TOOL_LABELS[tool] || tool;
+        const hint =
+            tool === "cable"
+                ? "Click start, click route points, then click end."
+                : "Click on the map to place it.";
+        formEl.innerHTML = `<div class="small">Selected tool: <b>${label}</b></div><div class="small">${hint}</div>`;
+    }
 
     if (tool) {
         clearDetails();
     }
+
+    updateToolUi();
 
     if (map.getSource("tmp-route")) {
         map.getSource("tmp-route").setData({
