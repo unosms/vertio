@@ -18,12 +18,13 @@ class ManholeController extends Controller
             'lat'  => ['required', 'numeric'],
         ]);
 
-        $m = Manhole::create(['name' => $data['name'] ?? null]);
+        $lng = (float)$data['lng'];
+        $lat = (float)$data['lat'];
 
-        DB::statement(
-            "UPDATE manholes SET geom = ST_GeomFromText(?, 4326) WHERE id = ?",
-            [Gis::pointWkt((float)$data['lng'], (float)$data['lat']), $m->id]
-        );
+        $m = new Manhole();
+        $m->name = $data['name'] ?? null;
+        $m->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        $m->save();
 
         return response()->json(['id' => $m->id], 201);
     }

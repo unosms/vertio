@@ -19,15 +19,14 @@ class BuildingController extends Controller
             'lat'  => ['required', 'numeric'],
         ]);
 
-        $b = Building::create([
-            'name' => $data['name'] ?? null,
-            'customers_count' => (int)$data['customers_count'],
-        ]);
+        $lng = (float)$data['lng'];
+        $lat = (float)$data['lat'];
 
-        DB::statement(
-            "UPDATE buildings SET geom = ST_GeomFromText(?, 4326) WHERE id = ?",
-            [Gis::pointWkt((float)$data['lng'], (float)$data['lat']), $b->id]
-        );
+        $b = new Building();
+        $b->name = $data['name'] ?? null;
+        $b->customers_count = (int)$data['customers_count'];
+        $b->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        $b->save();
 
         return response()->json(['id' => $b->id], 201);
     }

@@ -28,20 +28,16 @@ class CableProvisioner
         }
 
         return DB::transaction(function () use ($payload, $route, $fiberCount, $tubeCount) {
-            $cable = Cable::create([
-                'name' => $payload['name'],
-                'fiber_count' => $fiberCount,
-                'tube_count'  => $tubeCount,
-                'a_type' => $payload['a']['type'],
-                'a_id'   => $payload['a']['id'],
-                'b_type' => $payload['b']['type'],
-                'b_id'   => $payload['b']['id'],
-            ]);
-
-            DB::statement(
-                "UPDATE cables SET geom = ST_GeomFromText(?, 4326) WHERE id = ?",
-                [Gis::lineStringWkt($route), $cable->id]
-            );
+            $cable = new Cable();
+            $cable->name = $payload['name'];
+            $cable->fiber_count = $fiberCount;
+            $cable->tube_count = $tubeCount;
+            $cable->a_type = $payload['a']['type'];
+            $cable->a_id = $payload['a']['id'];
+            $cable->b_type = $payload['b']['type'];
+            $cable->b_id = $payload['b']['id'];
+            $cable->geom = DB::raw("ST_GeomFromText('" . Gis::lineStringWkt($route) . "', 4326)");
+            $cable->save();
 
             // Create tubes
             $tubes = [];
