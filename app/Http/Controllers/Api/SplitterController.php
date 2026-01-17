@@ -33,6 +33,12 @@ class SplitterController extends Controller
                 'in_port_label' => $inPortLabel,
             ]);
 
+            SplitterPort::create([
+                'splitter_id' => $splitter->id,
+                'port_no' => 0,
+                'status' => 'input',
+            ]);
+
             for ($portNo = 1; $portNo <= $portCount; $portNo++) {
                 SplitterPort::create([
                     'splitter_id' => $splitter->id,

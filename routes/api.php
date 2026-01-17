@@ -9,6 +9,8 @@ use App\Http\Controllers\Api\BuildingController;
 use App\Http\Controllers\Api\CableController;
 use App\Http\Controllers\Api\OdfController;
 use App\Http\Controllers\Api\SplitterController;
+use App\Http\Controllers\Api\ConnectionController;
+use App\Http\Controllers\Api\TraceController;
 
 Route::get('/map/features', [MapController::class, 'features']);
 
@@ -19,5 +21,8 @@ Route::get('/manholes/{manhole}', [ManholeController::class, 'show']);
 Route::post('/manholes/{manhole}/closures', [ManholeClosureController::class, 'store']);
 Route::post('/closures/{closure}/splitters', [SplitterController::class, 'store']);
 Route::post('/manholes', [ManholeController::class, 'store']);
+Route::get('/buildings/{building}', [BuildingController::class, 'show']);
 Route::post('/buildings', [BuildingController::class, 'store']);
 Route::post('/cables', [CableController::class, 'store']);
+Route::post('/connections', [ConnectionController::class, 'store']);
+Route::get('/trace', [TraceController::class, 'trace']);

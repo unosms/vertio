@@ -8,6 +8,7 @@ let cableRoute = [];
 let cableStart = null;
 let cableEnd = null;
 
+let traceCableIds = [];
 
 let isSatellite = false;
 
@@ -107,11 +108,77 @@ function escapeHtml(value) {
         .replace(/'/g, "&#39;");
 }
 
+function updateCableHighlight() {
+    if (!map.getSource("src-cables")) return;
+    const layerId = "cables-highlight";
+    if (!map.getLayer(layerId)) return;
+
+    if (!traceCableIds.length) {
+        map.setFilter(layerId, ["==", ["get", "id"], ""]);
+        return;
+    }
+
+    map.setFilter(layerId, [
+        "in",
+        ["get", "id"],
+        ["literal", traceCableIds],
+    ]);
+}
+
+function clearTrace() {
+    traceCableIds = [];
+    updateCableHighlight();
+    const traceEl = document.getElementById("trace");
+    if (traceEl) {
+        traceEl.innerHTML = "";
+    }
+}
+
 function clearDetails() {
+    clearTrace();
     if (detailsEl) {
         detailsEl.innerHTML =
-            '<div class="small">Click a site or manhole to view details.</div>';
+            '<div class="small">Click a site, manhole, or building to view details.</div>';
     }
+}
+
+function renderTraceResult(trace) {
+    const traceEl = document.getElementById("trace");
+    if (!traceEl) return;
+
+    if (!trace || !trace.path || !trace.path.length) {
+        traceEl.innerHTML = '<div class="small">No trace found.</div>';
+        return;
+    }
+
+    const items = trace.path
+        .map((node) => `<li class="trace-item">${escapeHtml(node.label)}</li>`)
+        .join("");
+
+    traceEl.innerHTML = `
+      <h4 class="section-title">Trace</h4>
+      <ol class="trace-list">${items}</ol>
+    `;
+}
+
+async function runTrace(type, id) {
+    const trace = await api(`/api/trace?type=${type}&id=${id}`);
+    traceCableIds = (trace.cables || []).map((cableId) => Number(cableId));
+    updateCableHighlight();
+    renderTraceResult(trace);
+}
+
+function bindTraceHandlers(container) {
+    const nodes = container.querySelectorAll(
+        "[data-trace-type][data-trace-id]",
+    );
+    nodes.forEach((node) => {
+        node.onclick = () => {
+            const type = node.getAttribute("data-trace-type");
+            const id = Number(node.getAttribute("data-trace-id"));
+            runTrace(type, id);
+        };
+    });
 }
 
 function renderOdfView(odf) {
@@ -135,7 +202,7 @@ function renderOdfView(odf) {
                                     port.status === "reserved"
                                         ? port.status
                                         : "free";
-                                return `<div class="odf-port ${status}" title="${escapeHtml(status)}">${port.port_no}</div>`;
+                                return `<div class="odf-port ${status} traceable" title="${escapeHtml(status)}" data-trace-type="ODF_PORT" data-trace-id="${port.id}">${port.port_no}</div>`;
                             })
                             .join("")
                       : '<div class="small">No ports yet.</div>';
@@ -159,20 +226,22 @@ function renderOdfView(odf) {
       ${odf.location_note ? `<div class="small">${escapeHtml(odf.location_note)}</div>` : ""}
       ${traysHtml}
     `;
+    bindTraceHandlers(viewEl);
 }
 
 function renderSplitterPorts(splitter) {
     const ports = splitter.ports || [];
-    if (!ports.length) {
+    const outputPorts = ports.filter((port) => port.port_no > 0);
+    if (!outputPorts.length) {
         return '<div class="small">No ports yet.</div>';
     }
-    const portsHtml = ports
+    const portsHtml = outputPorts
         .map((port) => {
             const status =
                 port.status === "used" || port.status === "reserved"
                     ? port.status
                     : "free";
-            return `<div class="odf-port ${status}" title="${escapeHtml(status)}">${port.port_no}</div>`;
+            return `<div class="odf-port ${status} traceable" title="${escapeHtml(status)}" data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}">${port.port_no}</div>`;
         })
         .join("");
 
@@ -228,6 +297,7 @@ function renderSiteDetails(site) {
       <h4 class="section-title">ODFs</h4>
       <div id="odf-list">${odfItems}</div>
       <div id="odf-view"></div>
+      <div id="trace"></div>
     `;
 
     const addBtn = document.getElementById("odf-add-btn");
@@ -324,6 +394,7 @@ function renderManholeDetails(manhole) {
       </div>
       <h4 class="section-title">Closures</h4>
       <div id="closure-list">${closuresHtml}</div>
+      <div id="trace"></div>
     `;
 
     const addBtn = document.getElementById("closure-add-btn");
@@ -361,11 +432,39 @@ function renderManholeDetails(manhole) {
             await loadManholeDetails(manhole.id);
         };
     });
+
+    bindTraceHandlers(detailsEl);
+}
+
+function renderBuildingDetails(building) {
+    const name = building.name || `Building-${building.id}`;
+    detailsEl.innerHTML = `
+      <h3>Building</h3>
+      <div><b>${escapeHtml(name)}</b></div>
+      <div class="odf-meta">
+        <div>ID: ${building.id}</div>
+        <div>Customers: ${building.customers_count ?? "-"}</div>
+      </div>
+      <button class="btn" id="building-trace">Trace from Building</button>
+      <div id="trace"></div>
+    `;
+
+    const traceBtn = document.getElementById("building-trace");
+    if (traceBtn) {
+        traceBtn.onclick = () => {
+            runTrace("BUILDING", building.id);
+        };
+    }
 }
 
 async function loadSiteDetails(siteId) {
     const site = await api(`/api/sites/${siteId}`);
     renderSiteDetails(site);
+}
+
+async function loadBuildingDetails(buildingId) {
+    const building = await api(`/api/buildings/${buildingId}`);
+    renderBuildingDetails(building);
 }
 
 async function loadManholeDetails(manholeId) {
@@ -385,6 +484,8 @@ async function loadFeatures() {
             map.addSource(srcId, { type: "geojson", data: data[key] });
         }
     }
+
+    updateCableHighlight();
 }
 
 function ensureLayers() {
@@ -414,6 +515,19 @@ function ensureLayers() {
         });
     }
 
+    if (map.getSource("src-cables") && !map.getLayer("cables-highlight")) {
+        map.addLayer({
+            id: "cables-highlight",
+            type: "line",
+            source: "src-cables",
+            paint: {
+                "line-width": 6,
+                "line-color": "#f97316",
+            },
+            filter: ["==", ["get", "id"], ""],
+        });
+    }
+
     const addCircle = (id, src, radius) => {
         if (map.getSource(src) && !map.getLayer(id)) {
             map.addLayer({
@@ -432,6 +546,8 @@ function ensureLayers() {
     addCircle("sites", "src-sites", 7);
     addCircle("manholes", "src-manholes", 6);
     addCircle("buildings", "src-buildings", 7);
+
+    updateCableHighlight();
 }
 
 // ---- Tool handling ----
@@ -613,6 +729,13 @@ function pickManholeFromClick(e) {
     return { id: Number(f.properties.id) };
 }
 
+function pickBuildingFromClick(e) {
+    const features = map.queryRenderedFeatures(e.point, { layers: ["buildings"] });
+    if (!features.length) return null;
+    const f = features[0];
+    return { id: Number(f.properties.id) };
+}
+
 map.on("click", (e) => {
     if (!tool) {
         const site = pickSiteFromClick(e);
@@ -623,7 +746,12 @@ map.on("click", (e) => {
             if (manhole) {
                 loadManholeDetails(manhole.id);
             } else {
-                clearDetails();
+                const building = pickBuildingFromClick(e);
+                if (building) {
+                    loadBuildingDetails(building.id);
+                } else {
+                    clearDetails();
+                }
             }
         }
         return;

@@ -9,6 +9,8 @@ use App\Models\Building;
 use App\Models\Odf;
 use App\Models\OdfTray;
 use App\Models\OdfPort;
+use App\Models\Connection;
+use App\Models\Fiber;
 use App\Models\ManholeClosure;
 use App\Models\Splitter;
 use App\Models\SplitterPort;
@@ -62,7 +64,7 @@ class DatabaseSeeder extends Seeder
         $building->save();
 
         $prov = app(CableProvisioner::class);
-        $prov->createCable([
+        $cable = $prov->createCable([
             'name' => 'Cable-1',
             'fiber_count' => 24,
             'tube_count' => 4,
@@ -103,11 +105,74 @@ class DatabaseSeeder extends Seeder
             'in_port_label' => 'IN',
         ]);
 
+        SplitterPort::create([
+            'splitter_id' => $splitter->id,
+            'port_no' => 0,
+            'status' => 'input',
+        ]);
+
         for ($portNo = 1; $portNo <= 8; $portNo++) {
             SplitterPort::create([
                 'splitter_id' => $splitter->id,
                 'port_no' => $portNo,
                 'status' => 'free',
+            ]);
+        }
+
+        $feederFiber = Fiber::where('cable_id', $cable->id)
+            ->orderBy('fiber_no')
+            ->first();
+        $dropFiber = Fiber::where('cable_id', $cable->id)
+            ->orderBy('fiber_no')
+            ->skip(1)
+            ->first();
+        $odfPort = OdfPort::where('tray_id', $tray->id)
+            ->where('port_no', 1)
+            ->first();
+        $splitterInput = SplitterPort::where('splitter_id', $splitter->id)
+            ->where('port_no', 0)
+            ->first();
+        $splitterOutput = SplitterPort::where('splitter_id', $splitter->id)
+            ->where('port_no', 1)
+            ->first();
+
+        if ($feederFiber && $odfPort) {
+            Connection::create([
+                'a_type' => 'ODF_PORT',
+                'a_id' => $odfPort->id,
+                'b_type' => 'FIBER',
+                'b_id' => $feederFiber->id,
+                'note' => 'Seed ODF to feeder fiber',
+            ]);
+        }
+
+        if ($feederFiber && $splitterInput) {
+            Connection::create([
+                'a_type' => 'SPLITTER_PORT',
+                'a_id' => $splitterInput->id,
+                'b_type' => 'FIBER',
+                'b_id' => $feederFiber->id,
+                'note' => 'Seed feeder fiber into splitter',
+            ]);
+        }
+
+        if ($dropFiber && $splitterOutput) {
+            Connection::create([
+                'a_type' => 'SPLITTER_PORT',
+                'a_id' => $splitterOutput->id,
+                'b_type' => 'FIBER',
+                'b_id' => $dropFiber->id,
+                'note' => 'Seed splitter to drop fiber',
+            ]);
+        }
+
+        if ($dropFiber) {
+            Connection::create([
+                'a_type' => 'BUILDING',
+                'a_id' => $building->id,
+                'b_type' => 'FIBER',
+                'b_id' => $dropFiber->id,
+                'note' => 'Seed drop fiber to building',
             ]);
         }
     }

@@ -10,6 +10,15 @@ use Illuminate\Support\Facades\DB;
 
 class BuildingController extends Controller
 {
+    public function show(Building $building)
+    {
+        return response()->json([
+            'id' => $building->id,
+            'name' => $building->name,
+            'customers_count' => $building->customers_count,
+        ]);
+    }
+
     public function store(Request $request)
     {
         $data = $request->validate([
