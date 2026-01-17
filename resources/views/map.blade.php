@@ -17,10 +17,24 @@
       padding: 12px;
       font-family: Arial, sans-serif;
       background: #fff;
+      overflow-y: auto;
     }
     .btn { display:block; width:100%; margin:6px 0; padding:10px; cursor:pointer; }
     .small { font-size:12px; color:#6b7280; }
     input { width:100%; padding:8px; margin:6px 0; }
+    .section-title { margin: 10px 0 6px; font-size: 14px; }
+    .odf-item { display:flex; align-items:center; justify-content:space-between; padding:6px; border:1px solid #e5e7eb; border-radius:6px; margin:6px 0; }
+    .odf-grid { display:grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap:4px; }
+    .odf-tray { margin: 8px 0 12px; }
+    .odf-tray-title { font-size:12px; color:#374151; margin-bottom:6px; }
+    .odf-port { font-size:11px; text-align:center; padding:6px 0; border-radius:4px; border:1px solid #e5e7eb; background:#f9fafb; }
+    .odf-port.free { background:#ecfeff; border-color:#bae6fd; }
+    .odf-port.used { background:#fee2e2; border-color:#fecaca; }
+    .odf-port.reserved { background:#fef9c3; border-color:#fde047; }
+    .odf-meta { display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:#6b7280; }
+    .btn-inline { width:auto; padding:6px 10px; }
+    .row { display:flex; gap:8px; }
+    .row input { margin:6px 0; flex:1; }
   </style>
 </head>
 <body>
@@ -39,6 +53,12 @@
       <hr/>
 
       <div id="form"></div>
+
+      <hr/>
+
+      <div id="details">
+        <div class="small">Click a site to view details and ODFs.</div>
+      </div>
 
       <hr/>
       <div class="small">

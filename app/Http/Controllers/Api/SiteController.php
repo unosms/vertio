@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Site;
+use App\Support\Gis;
 use Illuminate\Support\Facades\DB;
 
 class SiteController extends Controller
@@ -16,20 +17,57 @@ class SiteController extends Controller
             'type' => ['required', 'string', 'max:50'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
+        ], [
+            'lng.required' => 'lng is required',
+            'lng.numeric' => 'lng must be numeric',
+            'lat.required' => 'lat is required',
+            'lat.numeric' => 'lat must be numeric',
         ]);
+
+        $lng = (float)$data['lng'];
+        $lat = (float)$data['lat'];
 
         $site = new Site();
         $site->name = $data['name'];
         $site->type = $data['type'];
 
         // SRID 4326 (WGS84), store as PostGIS geometry(Point,4326)
-        $site->geom = DB::raw("ST_SetSRID(ST_MakePoint({$data['lng']}, {$data['lat']}), 4326)");
+        $site->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
 
         $site->save();
 
         return response()->json([
             'id' => $site->id,
             'ok' => true,
+        ]);
+    }
+
+    public function show(Site $site)
+    {
+        $site->load(['odfs.trays.ports']);
+
+        return response()->json([
+            'id' => $site->id,
+            'name' => $site->name,
+            'type' => $site->type,
+            'odfs' => $site->odfs->map(function ($odf) {
+                return [
+                    'id' => $odf->id,
+                    'name' => $odf->name,
+                    'location_note' => $odf->location_note,
+                    'trays' => $odf->trays->map(function ($tray) {
+                        return [
+                            'id' => $tray->id,
+                            'tray_no' => $tray->tray_no,
+                            'ports' => $tray->ports->map(fn($port) => [
+                                'id' => $port->id,
+                                'port_no' => $port->port_no,
+                                'status' => $port->status,
+                            ])->values(),
+                        ];
+                    })->values(),
+                ];
+            })->values(),
         ]);
     }
 }

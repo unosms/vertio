@@ -24,6 +24,9 @@ class CableController extends Controller
             'route.*' => ['required', 'array', 'size:2'],
             'route.*.0' => ['required', 'numeric'], // lng
             'route.*.1' => ['required', 'numeric'], // lat
+        ], [
+            'fiber_count.min' => 'fiber_count must be > 0',
+            'tube_count.min' => 'tube_count must be > 0',
         ]);
 
         $cable = $prov->createCable($data, $data['route']);

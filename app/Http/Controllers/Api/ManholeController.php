@@ -16,6 +16,11 @@ class ManholeController extends Controller
             'name' => ['nullable', 'string', 'max:255'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
+        ], [
+            'lng.required' => 'lng is required',
+            'lng.numeric' => 'lng must be numeric',
+            'lat.required' => 'lat is required',
+            'lat.numeric' => 'lat must be numeric',
         ]);
 
         $lng = (float)$data['lng'];

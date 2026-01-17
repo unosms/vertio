@@ -1,11 +1,13 @@
 import maplibregl from "maplibre-gl";
 
 const formEl = document.getElementById("form");
+const detailsEl = document.getElementById("details");
 
 let tool = null; // 'site'|'manhole'|'building'|'cable'
 let cableRoute = [];
 let cableStart = null;
 let cableEnd = null;
+
 
 let isSatellite = false;
 
@@ -95,6 +97,170 @@ async function api(url, method = "GET", body = null) {
     return res.json();
 }
 
+// ---- Details panel ----
+function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function clearDetails() {
+    if (detailsEl) {
+        detailsEl.innerHTML =
+            '<div class="small">Click a site to view details and ODFs.</div>';
+    }
+}
+
+function renderOdfView(odf) {
+    const viewEl = document.getElementById("odf-view");
+    if (!viewEl) return;
+    if (!odf) {
+        viewEl.innerHTML = "";
+        return;
+    }
+
+    const trays = odf.trays || [];
+    const traysHtml = trays.length
+        ? trays
+              .map((tray) => {
+                  const ports = tray.ports || [];
+                  const portsHtml = ports.length
+                      ? ports
+                            .map((port) => {
+                                const status =
+                                    port.status === "used" ||
+                                    port.status === "reserved"
+                                        ? port.status
+                                        : "free";
+                                return `<div class="odf-port ${status}" title="${escapeHtml(status)}">${port.port_no}</div>`;
+                            })
+                            .join("")
+                      : '<div class="small">No ports yet.</div>';
+
+                  return `
+            <div class="odf-tray">
+              <div class="odf-tray-title">Tray ${tray.tray_no}</div>
+              ${
+                  ports.length
+                      ? `<div class="odf-grid">${portsHtml}</div>`
+                      : portsHtml
+              }
+            </div>
+          `;
+              })
+              .join("")
+        : '<div class="small">No trays yet.</div>';
+
+    viewEl.innerHTML = `
+      <h4 class="section-title">${escapeHtml(odf.name)}</h4>
+      ${odf.location_note ? `<div class="small">${escapeHtml(odf.location_note)}</div>` : ""}
+      ${traysHtml}
+    `;
+}
+
+function renderSiteDetails(site) {
+    const odfs = site.odfs || [];
+    const odfItems = odfs.length
+        ? odfs
+              .map((odf) => {
+                  const trays = odf.trays || [];
+                  const trayCount = trays.length;
+                  const portCount = trays.reduce(
+                      (sum, tray) => sum + (tray.ports || []).length,
+                      0,
+                  );
+                  const note = odf.location_note
+                      ? `<div class="small">${escapeHtml(odf.location_note)}</div>`
+                      : "";
+                  return `
+          <div class="odf-item">
+            <div>
+              <div><b>${escapeHtml(odf.name)}</b></div>
+              ${note}
+              <div class="small">Trays: ${trayCount} | Ports: ${portCount}</div>
+            </div>
+            <button class="btn btn-inline" data-odf-id="${odf.id}">View</button>
+          </div>
+        `;
+              })
+              .join("")
+        : '<div class="small">No ODFs yet.</div>';
+
+    detailsEl.innerHTML = `
+      <h3>Site</h3>
+      <div><b>${escapeHtml(site.name)}</b></div>
+      <div class="odf-meta">
+        <div>ID: ${site.id}</div>
+        <div>Type: ${escapeHtml(site.type)}</div>
+      </div>
+      <button class="btn" id="odf-add-btn">Add ODF</button>
+      <div id="odf-form" style="display:none;">
+        <h4 class="section-title">New ODF</h4>
+        <input id="odf-name" placeholder="ODF name" value="ODF-${Date.now()}" />
+        <input id="odf-location" placeholder="Location note (optional)" />
+        <div class="row">
+          <input id="odf-trays" type="number" min="1" value="1" placeholder="Trays" />
+          <input id="odf-ports" type="number" min="1" value="12" placeholder="Ports/Tray" />
+        </div>
+        <button class="btn" id="odf-save">Save ODF</button>
+      </div>
+      <h4 class="section-title">ODFs</h4>
+      <div id="odf-list">${odfItems}</div>
+      <div id="odf-view"></div>
+    `;
+
+    const addBtn = document.getElementById("odf-add-btn");
+    const form = document.getElementById("odf-form");
+    if (addBtn && form) {
+        addBtn.onclick = () => {
+            form.style.display =
+                form.style.display === "none" ? "block" : "none";
+        };
+    }
+
+    const saveBtn = document.getElementById("odf-save");
+    if (saveBtn) {
+        saveBtn.onclick = async () => {
+            const name = document.getElementById("odf-name").value || "ODF";
+            const location = document.getElementById("odf-location").value;
+            const traysCount = parseInt(
+                document.getElementById("odf-trays").value || "1",
+                10,
+            );
+            const portsPerTray = parseInt(
+                document.getElementById("odf-ports").value || "12",
+                10,
+            );
+
+            await api(`/api/sites/${site.id}/odfs`, "POST", {
+                name,
+                location_note: location || null,
+                trays_count: traysCount,
+                ports_per_tray: portsPerTray,
+            });
+
+            await loadSiteDetails(site.id);
+        };
+    }
+
+    const odfButtons = detailsEl.querySelectorAll("[data-odf-id]");
+    odfButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const odfId = Number(btn.getAttribute("data-odf-id"));
+            const odf = odfs.find((item) => item.id === odfId);
+            renderOdfView(odf);
+        };
+    });
+}
+
+async function loadSiteDetails(siteId) {
+    const site = await api(`/api/sites/${siteId}`);
+    renderSiteDetails(site);
+}
+
 // ---- Sources/Layers ----
 async function loadFeatures() {
     const data = await api("/api/map/features");
@@ -163,6 +329,10 @@ function setTool(t) {
     cableStart = null;
     cableEnd = null;
     formEl.innerHTML = `<div class="small">Selected tool: <b>${tool ?? "none"}</b></div>`;
+
+    if (tool) {
+        clearDetails();
+    }
 
     if (map.getSource("tmp-route")) {
         map.getSource("tmp-route").setData({
@@ -317,8 +487,23 @@ function pickAssetFromClick(e) {
     };
 }
 
+function pickSiteFromClick(e) {
+    const features = map.queryRenderedFeatures(e.point, { layers: ["sites"] });
+    if (!features.length) return null;
+    const f = features[0];
+    return { id: Number(f.properties.id) };
+}
+
 map.on("click", (e) => {
-    if (!tool) return;
+    if (!tool) {
+        const site = pickSiteFromClick(e);
+        if (site) {
+            loadSiteDetails(site.id);
+        } else {
+            clearDetails();
+        }
+        return;
+    }
 
     if (tool === "site" || tool === "manhole" || tool === "building") {
         assetCreateForm(tool, e.lngLat);
@@ -364,4 +549,5 @@ map.on("load", async () => {
     await loadFeatures();
     ensureLayers();
     setTool(null);
+    clearDetails();
 });

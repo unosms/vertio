@@ -17,6 +17,11 @@ class BuildingController extends Controller
             'customers_count' => ['required', 'integer', 'min:1', 'max:100000'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
+        ], [
+            'lng.required' => 'lng is required',
+            'lng.numeric' => 'lng must be numeric',
+            'lat.required' => 'lat is required',
+            'lat.numeric' => 'lat must be numeric',
         ]);
 
         $lng = (float)$data['lng'];
