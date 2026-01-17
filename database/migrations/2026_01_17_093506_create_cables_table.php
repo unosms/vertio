@@ -8,7 +8,9 @@ use Illuminate\Support\Facades\DB;
 return new class extends Migration {
     public function up(): void
     {
-        Schema::create('cables', function (Blueprint $table) {
+        $driver = DB::getDriverName();
+
+        Schema::create('cables', function (Blueprint $table) use ($driver) {
             $table->id();
             $table->string('name');
             $table->unsignedInteger('fiber_count');
@@ -20,10 +22,16 @@ return new class extends Migration {
             $table->unsignedBigInteger('b_id');
 
             $table->timestamps();
+
+            if ($driver !== 'pgsql') {
+                $table->text('route');
+            }
         });
 
-        DB::statement("ALTER TABLE cables ADD COLUMN geom geometry(LineString, 4326) NOT NULL");
-        DB::statement("CREATE INDEX cables_geom_idx ON cables USING GIST (geom)");
+        if ($driver === 'pgsql') {
+            DB::statement("ALTER TABLE cables ADD COLUMN geom geometry(LineString, 4326) NOT NULL");
+            DB::statement("CREATE INDEX cables_geom_idx ON cables USING GIST (geom)");
+        }
     }
 
     public function down(): void

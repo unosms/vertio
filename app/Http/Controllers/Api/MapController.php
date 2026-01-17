@@ -7,6 +7,50 @@ use Illuminate\Support\Facades\DB;
 
 class MapController extends Controller
 {
+    private function pointGeometry($lng, $lat): ?array
+    {
+        if ($lng === null || $lat === null) {
+            return null;
+        }
+        return [
+            'type' => 'Point',
+            'coordinates' => [(float)$lng, (float)$lat],
+        ];
+    }
+
+    private function lineGeometry($route): ?array
+    {
+        if ($route === null) {
+            return null;
+        }
+        $coords = $route;
+        if (is_string($coords)) {
+            $decoded = json_decode($coords, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $coords = $decoded;
+            }
+        }
+        if (!is_array($coords) || count($coords) < 2) {
+            return null;
+        }
+
+        $clean = [];
+        foreach ($coords as $pair) {
+            if (!is_array($pair) || count($pair) < 2) {
+                continue;
+            }
+            $clean[] = [(float)$pair[0], (float)$pair[1]];
+        }
+        if (count($clean) < 2) {
+            return null;
+        }
+
+        return [
+            'type' => 'LineString',
+            'coordinates' => $clean,
+        ];
+    }
+
     private function isValidGeometry(?array $geometry): bool
     {
         if (!$geometry || !isset($geometry['type'])) {
@@ -58,10 +102,30 @@ class MapController extends Controller
 
     public function features()
     {
-        $sites = DB::select("SELECT id, name, type, ST_AsGeoJSON(geom)::json as geo FROM sites");
-        $manholes = DB::select("SELECT id, name, ST_AsGeoJSON(geom)::json as geo FROM manholes");
-        $buildings = DB::select("SELECT id, name, customers_count, ST_AsGeoJSON(geom)::json as geo FROM buildings");
-        $cables = DB::select("SELECT id, name, fiber_count, tube_count, a_type, a_id, b_type, b_id, ST_AsGeoJSON(geom)::json as geo FROM cables");
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $sites = DB::select("SELECT id, name, type, ST_AsGeoJSON(geom)::json as geo FROM sites");
+            $manholes = DB::select("SELECT id, name, ST_AsGeoJSON(geom)::json as geo FROM manholes");
+            $buildings = DB::select("SELECT id, name, customers_count, ST_AsGeoJSON(geom)::json as geo FROM buildings");
+            $cables = DB::select("SELECT id, name, fiber_count, tube_count, a_type, a_id, b_type, b_id, ST_AsGeoJSON(geom)::json as geo FROM cables");
+        } else {
+            $sites = DB::table('sites')->select('id', 'name', 'type', 'lng', 'lat')->get();
+            foreach ($sites as $row) {
+                $row->geo = $this->pointGeometry($row->lng, $row->lat);
+            }
+            $manholes = DB::table('manholes')->select('id', 'name', 'lng', 'lat')->get();
+            foreach ($manholes as $row) {
+                $row->geo = $this->pointGeometry($row->lng, $row->lat);
+            }
+            $buildings = DB::table('buildings')->select('id', 'name', 'customers_count', 'lng', 'lat')->get();
+            foreach ($buildings as $row) {
+                $row->geo = $this->pointGeometry($row->lng, $row->lat);
+            }
+            $cables = DB::table('cables')->select('id', 'name', 'fiber_count', 'tube_count', 'a_type', 'a_id', 'b_type', 'b_id', 'route')->get();
+            foreach ($cables as $row) {
+                $row->geo = $this->lineGeometry($row->route);
+            }
+        }
 
         return response()->json([
             'sites' => $this->featureCollection($sites, fn($r) => [

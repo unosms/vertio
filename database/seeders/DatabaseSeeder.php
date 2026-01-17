@@ -40,27 +40,49 @@ class DatabaseSeeder extends Seeder
             return;
         }
 
+        $driver = DB::getDriverName();
+
         $site = new Site();
         $site->name = 'Central Site';
         $site->type = 'SITE';
-        $site->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.84, 34.43) . "', 4326)");
+        if ($driver === 'pgsql') {
+            $site->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.84, 34.43) . "', 4326)");
+        } else {
+            $site->lng = 35.84;
+            $site->lat = 34.43;
+        }
         $site->save();
 
         $pop = new Site();
         $pop->name = 'City POP';
         $pop->type = 'POP';
-        $pop->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.845, 34.435) . "', 4326)");
+        if ($driver === 'pgsql') {
+            $pop->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.845, 34.435) . "', 4326)");
+        } else {
+            $pop->lng = 35.845;
+            $pop->lat = 34.435;
+        }
         $pop->save();
 
         $manhole = new Manhole();
         $manhole->name = 'MH-1';
-        $manhole->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.842, 34.432) . "', 4326)");
+        if ($driver === 'pgsql') {
+            $manhole->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.842, 34.432) . "', 4326)");
+        } else {
+            $manhole->lng = 35.842;
+            $manhole->lat = 34.432;
+        }
         $manhole->save();
 
         $building = new Building();
         $building->name = 'Building A';
         $building->customers_count = 24;
-        $building->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.838, 34.428) . "', 4326)");
+        if ($driver === 'pgsql') {
+            $building->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.838, 34.428) . "', 4326)");
+        } else {
+            $building->lng = 35.838;
+            $building->lat = 34.428;
+        }
         $building->save();
 
         $prov = app(CableProvisioner::class);

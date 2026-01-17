@@ -68,6 +68,7 @@ class CableProvisioner
         }
 
         return DB::transaction(function () use ($payload, $route, $fiberCount, $tubeCount) {
+            $driver = DB::getDriverName();
             $cable = new Cable();
             $cable->name = $payload['name'];
             $cable->fiber_count = $fiberCount;
@@ -76,7 +77,11 @@ class CableProvisioner
             $cable->a_id = $payload['a']['id'];
             $cable->b_type = $payload['b']['type'];
             $cable->b_id = $payload['b']['id'];
-            $cable->geom = DB::raw("ST_GeomFromText('" . Gis::lineStringWkt($route) . "', 4326)");
+            if ($driver === 'pgsql') {
+                $cable->geom = DB::raw("ST_GeomFromText('" . Gis::lineStringWkt($route) . "', 4326)");
+            } else {
+                $cable->route = json_encode($route, JSON_PRESERVE_ZERO_FRACTION);
+            }
             $cable->save();
 
             // Create tubes

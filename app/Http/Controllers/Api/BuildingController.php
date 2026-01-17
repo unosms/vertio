@@ -39,7 +39,13 @@ class BuildingController extends Controller
         $b = new Building();
         $b->name = $data['name'] ?? null;
         $b->customers_count = (int)$data['customers_count'];
-        $b->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $b->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        } else {
+            $b->lng = $lng;
+            $b->lat = $lat;
+        }
         $b->save();
 
         return response()->json(['id' => $b->id], 201);

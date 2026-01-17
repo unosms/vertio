@@ -56,7 +56,13 @@ class ManholeController extends Controller
 
         $m = new Manhole();
         $m->name = $data['name'] ?? null;
-        $m->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $m->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        } else {
+            $m->lng = $lng;
+            $m->lat = $lat;
+        }
         $m->save();
 
         return response()->json(['id' => $m->id], 201);
