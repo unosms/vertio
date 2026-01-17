@@ -3,9 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Site;
-use App\Support\Gis;
 use Illuminate\Http\Request;
+use App\Models\Site;
 use Illuminate\Support\Facades\DB;
 
 class SiteController extends Controller
@@ -14,21 +13,23 @@ class SiteController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'type' => ['nullable', 'string', 'max:50'],
+            'type' => ['required', 'string', 'max:50'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
         ]);
 
-        $site = Site::create([
-            'name' => $data['name'],
-            'type' => $data['type'] ?? 'SITE',
+        $site = new Site();
+        $site->name = $data['name'];
+        $site->type = $data['type'];
+
+        // SRID 4326 (WGS84), store as PostGIS geometry(Point,4326)
+        $site->geom = DB::raw("ST_SetSRID(ST_MakePoint({$data['lng']}, {$data['lat']}), 4326)");
+
+        $site->save();
+
+        return response()->json([
+            'id' => $site->id,
+            'ok' => true,
         ]);
-
-        DB::statement(
-            "UPDATE sites SET geom = ST_GeomFromText(?, 4326) WHERE id = ?",
-            [Gis::pointWkt((float)$data['lng'], (float)$data['lat']), $site->id]
-        );
-
-        return response()->json(['id' => $site->id], 201);
     }
 }
