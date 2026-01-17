@@ -7,6 +7,22 @@ use Illuminate\Support\Facades\DB;
 
 class MapController extends Controller
 {
+    private function normalizeGeo($value): ?array
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            return json_last_error() === JSON_ERROR_NONE ? $decoded : null;
+        }
+        if (is_object($value)) {
+            return json_decode(json_encode($value), true);
+        }
+
+        return is_array($value) ? $value : null;
+    }
+
     public function features()
     {
         $sites = DB::select("SELECT id, name, type, ST_AsGeoJSON(geom)::json as geo FROM sites");
@@ -19,7 +35,7 @@ class MapController extends Controller
                 'type' => 'FeatureCollection',
                 'features' => array_map(fn($r) => [
                     'type' => 'Feature',
-                    'geometry' => $r->geo,
+                    'geometry' => $this->normalizeGeo($r->geo),
                     'properties' => [
                         'id' => $r->id,
                         'name' => $r->name,
@@ -32,7 +48,7 @@ class MapController extends Controller
                 'type' => 'FeatureCollection',
                 'features' => array_map(fn($r) => [
                     'type' => 'Feature',
-                    'geometry' => $r->geo,
+                    'geometry' => $this->normalizeGeo($r->geo),
                     'properties' => [
                         'id' => $r->id,
                         'name' => $r->name,
@@ -44,7 +60,7 @@ class MapController extends Controller
                 'type' => 'FeatureCollection',
                 'features' => array_map(fn($r) => [
                     'type' => 'Feature',
-                    'geometry' => $r->geo,
+                    'geometry' => $this->normalizeGeo($r->geo),
                     'properties' => [
                         'id' => $r->id,
                         'name' => $r->name,
@@ -57,7 +73,7 @@ class MapController extends Controller
                 'type' => 'FeatureCollection',
                 'features' => array_map(fn($r) => [
                     'type' => 'Feature',
-                    'geometry' => $r->geo,
+                    'geometry' => $this->normalizeGeo($r->geo),
                     'properties' => [
                         'id' => $r->id,
                         'name' => $r->name,
