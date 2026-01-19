@@ -37,6 +37,92 @@
       background: radial-gradient(circle at top left, #fff2d7 0%, rgba(255, 242, 215, 0.4) 35%, transparent 60%);
     }
     #map { flex:1; min-width: 0; }
+    .sidebar {
+      width: 64px;
+      background: #ffffff;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 12px 8px;
+      align-items: center;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+    }
+    .sidebar__section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: center;
+      width: 100%;
+    }
+    .sidebar__section--bottom { margin-top: auto; }
+    .sidebar__divider {
+      width: 28px;
+      height: 1px;
+      background: var(--border);
+      border-radius: 999px;
+      margin: 4px 0;
+    }
+    .sidebar__btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: #fff;
+      color: #4b5563;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      position: relative;
+      transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+    }
+    .sidebar__btn:hover {
+      border-color: rgba(249, 115, 22, 0.3);
+      background: rgba(249, 115, 22, 0.08);
+      color: #9a3412;
+    }
+    .sidebar__btn--active {
+      border-color: rgba(249, 115, 22, 0.45);
+      background: rgba(249, 115, 22, 0.15);
+      color: #9a3412;
+    }
+    .sidebar__btn--active::before {
+      content: "";
+      position: absolute;
+      left: -8px;
+      width: 4px;
+      height: 24px;
+      background: var(--accent);
+      border-radius: 999px;
+    }
+    .sidebar__btn:focus-visible {
+      outline: 2px solid rgba(14, 165, 164, 0.6);
+      outline-offset: 2px;
+    }
+    .sidebar__btn[data-tooltip]:hover::after {
+      content: attr(data-tooltip);
+      position: absolute;
+      left: 54px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: #111827;
+      color: #fff;
+      font-size: 11px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      white-space: nowrap;
+      z-index: 20;
+    }
+    .sidebar__icon {
+      width: 20px;
+      height: 20px;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
     .panel {
       width: 360px;
       border-left: 1px solid var(--border);
@@ -54,8 +140,33 @@
     }
     .panel-header {
       display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .panel-meta {
+      display: flex;
       flex-direction: column;
-      gap: 8px;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    .panel-meta__label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+    }
+    .panel-meta__value {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(14, 165, 164, 0.1);
+      color: #0f766e;
+      border: 1px solid rgba(14, 165, 164, 0.2);
+    }
+    .panel-clear {
+      align-self: flex-end;
     }
     .brand-title {
       font-family: "Space Grotesk", sans-serif;
@@ -72,6 +183,25 @@
       background: rgba(249, 115, 22, 0.12);
       color: #9a3412;
       border: 1px solid rgba(249, 115, 22, 0.2);
+    }
+    .panel-content {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .panel-view {
+      opacity: 0;
+      transform: translateY(6px);
+      max-height: 0;
+      overflow: hidden;
+      pointer-events: none;
+      transition: opacity 160ms ease, transform 160ms ease;
+    }
+    .panel-view.is-active {
+      opacity: 1;
+      transform: translateY(0);
+      max-height: 2000px;
+      pointer-events: auto;
     }
 
     .panel-section { display: flex; flex-direction: column; gap: 10px; }
@@ -186,7 +316,8 @@
       width: 32px;
       height: 32px;
     }
-    input {
+    input,
+    select {
       width:100%;
       padding:8px 10px;
       margin:6px 0;
@@ -195,10 +326,33 @@
       background: #fff;
       font-family: inherit;
     }
-    input:focus {
+    input:focus,
+    select:focus {
       outline: none;
       border-color: var(--accent-2);
       box-shadow: 0 0 0 3px rgba(14, 165, 164, 0.2);
+    }
+    .panel-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .panel-row__label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .layer-list {
+      display: grid;
+      gap: 8px;
+    }
+    .layer-toggle {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: #374151;
     }
     .section-title { margin: 10px 0 6px; font-size: 14px; }
     .odf-item { display:flex; align-items:center; justify-content:space-between; padding:6px; border:1px solid var(--border); border-radius:8px; margin:6px 0; background: #fff; }
@@ -243,13 +397,36 @@
 
     @media (max-width: 960px) {
       #app { flex-direction: column; }
-      #map { height: 55vh; }
+      #map { height: 55vh; order: 1; }
+      .sidebar {
+        width: 100%;
+        height: 64px;
+        flex-direction: row;
+        border-right: 0;
+        border-top: 1px solid var(--border);
+        padding: 8px 12px;
+        order: 2;
+        box-shadow: 0 -8px 20px rgba(15, 23, 42, 0.08);
+      }
+      .sidebar__section {
+        flex-direction: row;
+        gap: 6px;
+        justify-content: center;
+      }
+      .sidebar__section--bottom { margin-top: 0; }
+      .sidebar__divider { display: none; }
+      .sidebar__btn[data-tooltip]:hover::after {
+        left: 50%;
+        top: -6px;
+        transform: translate(-50%, -100%);
+      }
       .panel {
         width: 100%;
         height: 45vh;
         border-left: 0;
         border-top: 1px solid var(--border);
         box-shadow: 0 -14px 30px rgba(15, 23, 42, 0.12);
+        order: 3;
       }
     }
 
@@ -271,6 +448,73 @@
 </head>
 <body>
   <div id="app" class="layout">
+    <aside class="sidebar" aria-label="Primary tools">
+      <div class="sidebar__section">
+        <button class="sidebar__btn" data-sidebar-tool="layers" data-tooltip="Layers" aria-label="Layers" aria-pressed="false">
+          <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="4" rx="2"></rect>
+            <rect x="3" y="10" width="18" height="4" rx="2"></rect>
+            <rect x="3" y="16" width="18" height="4" rx="2"></rect>
+          </svg>
+        </button>
+        <button class="sidebar__btn sidebar__btn--active" data-sidebar-tool="info" data-tooltip="Info" aria-label="Info" aria-pressed="true">
+          <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <line x1="12" y1="10" x2="12" y2="16"></line>
+            <circle cx="12" cy="7" r="1" fill="currentColor" stroke="none"></circle>
+          </svg>
+        </button>
+        <button class="sidebar__btn" data-sidebar-tool="edit" data-tooltip="Add / Edit" aria-label="Add / Edit" aria-pressed="false">
+          <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 20l4.5-1 9-9-3.5-3.5-9 9L4 20z"></path>
+            <line x1="13.5" y1="6.5" x2="17" y2="10"></line>
+          </svg>
+        </button>
+        <button class="sidebar__btn" data-sidebar-tool="connect" data-tooltip="Connect / Splice" aria-label="Connect / Splice" aria-pressed="false">
+          <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 13a4 4 0 0 1 0-6l2-2a4 4 0 0 1 6 6l-1 1"></path>
+            <path d="M14 11a4 4 0 0 1 0 6l-2 2a4 4 0 0 1-6-6l1-1"></path>
+          </svg>
+        </button>
+        <button class="sidebar__btn" data-sidebar-tool="reports" data-tooltip="Reports" aria-label="Reports" aria-pressed="false">
+          <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <line x1="4" y1="20" x2="20" y2="20"></line>
+            <rect x="6" y="11" width="3" height="9" rx="1"></rect>
+            <rect x="11" y="7" width="3" height="13" rx="1"></rect>
+            <rect x="16" y="4" width="3" height="16" rx="1"></rect>
+          </svg>
+        </button>
+        <button class="sidebar__btn" data-sidebar-tool="settings" data-tooltip="Settings" aria-label="Settings" aria-pressed="false">
+          <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="4.9" y1="4.9" x2="7" y2="7"></line>
+            <line x1="17" y1="17" x2="19.1" y2="19.1"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <line x1="4.9" y1="19.1" x2="7" y2="17"></line>
+            <line x1="17" y1="7" x2="19.1" y2="4.9"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="sidebar__divider"></div>
+      <div class="sidebar__section sidebar__section--bottom">
+        <button class="sidebar__btn" data-action="zoom-in" data-tooltip="Zoom in" aria-label="Zoom in">
+          <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="8"></circle>
+            <line x1="12" y1="8" x2="12" y2="16"></line>
+            <line x1="8" y1="12" x2="16" y2="12"></line>
+          </svg>
+        </button>
+        <button class="sidebar__btn" data-action="zoom-out" data-tooltip="Zoom out" aria-label="Zoom out">
+          <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="8"></circle>
+            <line x1="8" y1="12" x2="16" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </aside>
     <div id="map"></div>
 
     <aside class="panel">
@@ -280,51 +524,109 @@
             <div class="brand-title">Fiber Studio</div>
             <div class="brand-sub">Plan, connect, and trace the network</div>
           </div>
-          <div class="chip-row">
-            <div id="tool-status" class="chip">Tool: None</div>
+          <div class="panel-meta">
+            <div class="panel-meta__label">Active Tool</div>
+            <div id="panel-title" class="panel-meta__value">Info</div>
+            <div id="tool-status" class="chip">Mode: None</div>
+            <button class="btn btn-ghost panel-clear" id="tool-cancel">Clear</button>
           </div>
         </header>
 
-        <section class="panel-section">
-          <div class="section-head">
-            <h3>Tools</h3>
-            <button class="btn btn-ghost" id="tool-cancel">Clear</button>
-          </div>
-          <div class="tool-grid">
-            <button class="tool-btn" id="tool-site" data-tool="site">Add Site</button>
-            <button class="tool-btn" id="tool-manhole" data-tool="manhole">Add Manhole</button>
-            <button class="tool-btn" id="tool-building" data-tool="building">Add Building</button>
-            <button class="tool-btn" id="tool-cable" data-tool="cable">Draw Cable</button>
-          </div>
-          <div class="small">Pick a tool, then click the map.</div>
-        </section>
+        <div class="panel-content">
+          <section class="panel-view is-active" data-panel="info">
+            <div class="section-head">
+              <h3>Info</h3>
+            </div>
+            <div id="details" class="card">
+              <div class="small">Click a site, manhole, building, or cable to view details.</div>
+            </div>
+            <div class="card">
+              <h4 class="section-title">Tips</h4>
+              <ul class="help-list">
+                <li>Draw cable: click start, click route points, then click end.</li>
+                <li>Click ODF or splitter ports to trace a path.</li>
+                <li>Use Clear to exit the current tool.</li>
+              </ul>
+            </div>
+          </section>
 
-        <section class="panel-section">
-          <div class="section-head">
-            <h3>Create</h3>
-          </div>
-          <div id="form" class="card">
-            <div class="small">Select a tool to start adding assets.</div>
-          </div>
-        </section>
+          <section class="panel-view" data-panel="layers">
+            <div class="section-head">
+              <h3>Layers</h3>
+            </div>
+            <div class="card">
+              <div class="panel-row">
+                <div class="panel-row__label">Basemap</div>
+                <button class="btn btn-inline" id="basemap-toggle" type="button">Satellite</button>
+              </div>
+              <div class="layer-list">
+                <label class="layer-toggle">
+                  <input type="checkbox" id="layer-sites" checked />
+                  Sites
+                </label>
+                <label class="layer-toggle">
+                  <input type="checkbox" id="layer-manholes" checked />
+                  Manholes
+                </label>
+                <label class="layer-toggle">
+                  <input type="checkbox" id="layer-buildings" checked />
+                  Buildings
+                </label>
+                <label class="layer-toggle">
+                  <input type="checkbox" id="layer-cables" checked />
+                  Cables
+                </label>
+              </div>
+            </div>
+          </section>
 
-        <section class="panel-section">
-          <div class="section-head">
-            <h3>Details</h3>
-          </div>
-          <div id="details" class="card">
-            <div class="small">Click a site, manhole, building, or cable to view details.</div>
-          </div>
-        </section>
+          <section class="panel-view" data-panel="edit">
+            <div class="section-head">
+              <h3>Add / Edit</h3>
+            </div>
+            <div class="tool-grid">
+              <button class="tool-btn panel-tool-btn" id="tool-site" data-tool="site">Add Site</button>
+              <button class="tool-btn panel-tool-btn" id="tool-manhole" data-tool="manhole">Add Manhole</button>
+              <button class="tool-btn panel-tool-btn" id="tool-building" data-tool="building">Add Building</button>
+            </div>
+            <div class="small">Pick a tool, then click the map.</div>
+          </section>
 
-        <section class="panel-section">
-          <h3>Tips</h3>
-          <ul class="help-list">
-            <li>Draw cable: click start, click route points, then click end.</li>
-            <li>Click ODF or splitter ports to trace a path.</li>
-            <li>Use Clear to exit the current tool.</li>
-          </ul>
-        </section>
+          <section class="panel-view" data-panel="connect">
+            <div class="section-head">
+              <h3>Connect / Splice</h3>
+            </div>
+            <button class="tool-btn panel-tool-btn" id="tool-cable" data-tool="cable">Draw Cable</button>
+            <div class="small">Draw cable: click start, click route points, then click end.</div>
+          </section>
+
+          <section class="panel-view" id="panel-create">
+            <div class="section-head">
+              <h3>Create</h3>
+            </div>
+            <div id="form" class="card">
+              <div class="small">Select a tool to start adding assets.</div>
+            </div>
+          </section>
+
+          <section class="panel-view" data-panel="reports">
+            <div class="section-head">
+              <h3>Reports</h3>
+            </div>
+            <div class="card">
+              <div class="small">Reports are coming soon.</div>
+            </div>
+          </section>
+
+          <section class="panel-view" data-panel="settings">
+            <div class="section-head">
+              <h3>Settings</h3>
+            </div>
+            <div class="card">
+              <div class="small">Settings are coming soon.</div>
+            </div>
+          </section>
+        </div>
       </div>
     </aside>
   </div>

@@ -15,7 +15,7 @@ class SiteController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'type' => ['required', 'string', 'max:50'],
+            'type' => ['nullable', 'string', 'max:50'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
         ], [
@@ -30,7 +30,7 @@ class SiteController extends Controller
 
         $site = new Site();
         $site->name = $data['name'];
-        $site->type = $data['type'];
+        $site->type = $data['type'] ?? 'SITE';
 
         $driver = DB::getDriverName();
         if ($driver === 'pgsql') {

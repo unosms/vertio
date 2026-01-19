@@ -3,7 +3,18 @@ import maplibregl from "maplibre-gl";
 const formEl = document.getElementById("form");
 const detailsEl = document.getElementById("details");
 const toolStatusEl = document.getElementById("tool-status");
-const toolButtons = document.querySelectorAll("[data-tool]");
+const toolButtons = document.querySelectorAll(".panel-tool-btn");
+const panelTitleEl = document.getElementById("panel-title");
+const panelViews = document.querySelectorAll("[data-panel]");
+const panelCreateView = document.getElementById("panel-create");
+const sidebarButtons = document.querySelectorAll("[data-sidebar-tool]");
+const basemapToggleBtn = document.getElementById("basemap-toggle");
+const layerToggles = {
+    sites: document.getElementById("layer-sites"),
+    manholes: document.getElementById("layer-manholes"),
+    buildings: document.getElementById("layer-buildings"),
+    cables: document.getElementById("layer-cables"),
+};
 
 let tool = null; // 'site'|'manhole'|'building'|'cable'
 let cableRoute = [];
@@ -12,8 +23,10 @@ let cableEnd = null;
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
+let currentTraceHighlight = null;
 
 let isSatellite = false;
+let activeSidebarTool = "info";
 
 const TOOL_LABELS = {
     site: "Add Site",
@@ -22,59 +35,109 @@ const TOOL_LABELS = {
     cable: "Draw Cable",
 };
 
+const SIDEBAR_TOOL_LABELS = {
+    layers: "Layers",
+    info: "Info",
+    edit: "Add / Edit",
+    connect: "Connect / Splice",
+    reports: "Reports",
+    settings: "Settings",
+};
+
+const LAYER_GROUPS = {
+    sites: ["sites"],
+    manholes: ["manholes"],
+    buildings: ["buildings"],
+    cables: ["cables", "cables-highlight"],
+};
+
+const layerVisibility = {
+    sites: true,
+    manholes: true,
+    buildings: true,
+    cables: true,
+};
+
 const PIN_COLORS = {
     site: "#f97316",
     manhole: "#0ea5a4",
     building: "#2563eb",
 };
 
-function pinSvg(color, innerSvg) {
-    return `
-    <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-      <path d="M32 2C21 2 12 11 12 22C12 36.5 32 62 32 62C32 62 52 36.5 52 22C52 11 43 2 32 2Z" fill="${color}" stroke="#ffffff" stroke-width="3"/>
-      <circle cx="32" cy="22" r="11" fill="#ffffff"/>
-      ${innerSvg}
-    </svg>
-  `;
+const PIN_PATH =
+    "M32 2C21 2 12 11 12 22C12 36.5 32 62 32 62C32 62 52 36.5 52 22C52 11 43 2 32 2Z";
+
+function drawSiteInner(ctx, color) {
+    ctx.fillStyle = color;
+    const triangle = new Path2D("M32 14L25 30H39Z");
+    ctx.fill(triangle);
+    ctx.fillRect(28, 30, 8, 4);
 }
 
-function siteInner(color) {
-    return `
-    <path d="M32 14L25 30H39L32 14Z" fill="${color}"/>
-    <rect x="28" y="30" width="8" height="4" rx="1" fill="${color}"/>
-  `;
+function drawManholeInner(ctx, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(32, 22, 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(25, 22);
+    ctx.lineTo(39, 22);
+    ctx.moveTo(32, 15);
+    ctx.lineTo(32, 29);
+    ctx.stroke();
 }
 
-function manholeInner(color) {
-    return `
-    <circle cx="32" cy="22" r="7" fill="none" stroke="${color}" stroke-width="2.4"/>
-    <path d="M25 22H39M32 15V29" stroke="${color}" stroke-width="2.4" stroke-linecap="round"/>
-  `;
+function drawBuildingInner(ctx, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(24, 14, 16, 18);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(27, 17, 3, 3);
+    ctx.fillRect(34, 17, 3, 3);
+    ctx.fillRect(27, 22, 3, 3);
+    ctx.fillRect(34, 22, 3, 3);
+    ctx.fillRect(30, 27, 4, 5);
 }
 
-function buildingInner(color) {
-    return `
-    <rect x="24" y="14" width="16" height="18" rx="2" fill="${color}"/>
-    <rect x="27" y="17" width="3" height="3" fill="#ffffff"/>
-    <rect x="34" y="17" width="3" height="3" fill="#ffffff"/>
-    <rect x="27" y="22" width="3" height="3" fill="#ffffff"/>
-    <rect x="34" y="22" width="3" height="3" fill="#ffffff"/>
-    <rect x="30" y="27" width="4" height="5" rx="1" fill="#ffffff"/>
-  `;
+function createPinImageData(color, drawInner) {
+    const size = 64;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    const pinPath = new Path2D(PIN_PATH);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 3;
+    ctx.fill(pinPath);
+    ctx.stroke(pinPath);
+
+    ctx.beginPath();
+    ctx.arc(32, 22, 11, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+
+    drawInner(ctx, color);
+    return ctx.getImageData(0, 0, size, size);
 }
 
 const PIN_ICONS = [
     {
         id: "pin-site",
-        svg: pinSvg(PIN_COLORS.site, siteInner(PIN_COLORS.site)),
+        color: PIN_COLORS.site,
+        drawInner: drawSiteInner,
     },
     {
         id: "pin-manhole",
-        svg: pinSvg(PIN_COLORS.manhole, manholeInner(PIN_COLORS.manhole)),
+        color: PIN_COLORS.manhole,
+        drawInner: drawManholeInner,
     },
     {
         id: "pin-building",
-        svg: pinSvg(PIN_COLORS.building, buildingInner(PIN_COLORS.building)),
+        color: PIN_COLORS.building,
+        drawInner: drawBuildingInner,
     },
 ];
 
@@ -122,22 +185,6 @@ const map = new maplibregl.Map({
 });
 
 map.addControl(new maplibregl.NavigationControl(), "top-right");
-
-// Basemap toggle button
-const btn = document.createElement("button");
-btn.textContent = "Satellite";
-btn.className = "map-toggle";
-document.body.appendChild(btn);
-
-btn.onclick = () => {
-    isSatellite = !isSatellite;
-    btn.textContent = isSatellite ? "Streets" : "Satellite";
-    map.setStyle(isSatellite ? satelliteStyle() : streetsStyle());
-    map.once("style.load", async () => {
-        await loadFeatures();
-        await ensureLayers();
-    });
-};
 
 // ---- API helper ----
 async function api(url, method = "GET", body = null) {
@@ -191,6 +238,7 @@ function emptyFeatureCollection() {
 }
 
 function setTraceHighlight(highlight) {
+    currentTraceHighlight = highlight;
     traceCableIds = (highlight?.cables || []).map((cableId) =>
         Number(cableId),
     );
@@ -231,12 +279,121 @@ function clearDetails() {
 function updateToolUi() {
     if (toolStatusEl) {
         const label = tool ? TOOL_LABELS[tool] || tool : "None";
-        toolStatusEl.textContent = `Tool: ${label}`;
+        toolStatusEl.textContent = `Mode: ${label}`;
     }
     toolButtons.forEach((btn) => {
         const isActive = btn.getAttribute("data-tool") === tool;
         btn.classList.toggle("is-active", isActive);
     });
+}
+
+function setActiveSidebarTool(toolKey) {
+    activeSidebarTool = toolKey;
+    if (panelTitleEl) {
+        panelTitleEl.textContent = SIDEBAR_TOOL_LABELS[toolKey] || "Tool";
+    }
+
+    sidebarButtons.forEach((btn) => {
+        const isActive = btn.getAttribute("data-sidebar-tool") === toolKey;
+        btn.classList.toggle("sidebar__btn--active", isActive);
+        btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+
+    panelViews.forEach((view) => {
+        const isActive = view.getAttribute("data-panel") === toolKey;
+        view.classList.toggle("is-active", isActive);
+    });
+
+    if (panelCreateView) {
+        const showCreate = toolKey === "edit" || toolKey === "connect";
+        panelCreateView.classList.toggle("is-active", showCreate);
+    }
+
+    if (toolKey === "connect") {
+        setTool("cable");
+        return;
+    }
+
+    if (toolKey === "edit" || toolKey === "info") {
+        setTool(null);
+        return;
+    }
+
+    setTool(null);
+}
+
+function setLayerVisibility(groupKey, isVisible) {
+    layerVisibility[groupKey] = isVisible;
+    const layers = LAYER_GROUPS[groupKey] || [];
+    layers.forEach((layerId) => {
+        if (map.getLayer(layerId)) {
+            map.setLayoutProperty(
+                layerId,
+                "visibility",
+                isVisible ? "visible" : "none",
+            );
+        }
+    });
+}
+
+function applyLayerVisibility() {
+    Object.keys(layerVisibility).forEach((key) => {
+        setLayerVisibility(key, layerVisibility[key]);
+    });
+}
+
+function updateBasemapToggleLabel() {
+    if (!basemapToggleBtn) return;
+    basemapToggleBtn.textContent = isSatellite ? "Streets" : "Satellite";
+}
+
+function setBasemap(nextSatellite) {
+    isSatellite = !!nextSatellite;
+    updateBasemapToggleLabel();
+    map.setStyle(isSatellite ? satelliteStyle() : streetsStyle());
+    map.once("style.load", async () => {
+        await loadFeatures();
+        await ensureLayers();
+        applyLayerVisibility();
+        setTraceHighlight(currentTraceHighlight);
+    });
+}
+
+function initSidebar() {
+    sidebarButtons.forEach((btn) => {
+        const toolKey = btn.getAttribute("data-sidebar-tool");
+        const action = btn.getAttribute("data-action");
+        btn.onclick = () => {
+            if (action === "zoom-in") {
+                map.zoomIn();
+                return;
+            }
+            if (action === "zoom-out") {
+                map.zoomOut();
+                return;
+            }
+            if (toolKey) {
+                setActiveSidebarTool(toolKey);
+            }
+        };
+    });
+
+    if (basemapToggleBtn) {
+        basemapToggleBtn.onclick = () => {
+            setBasemap(!isSatellite);
+        };
+        updateBasemapToggleLabel();
+    }
+
+    Object.entries(layerToggles).forEach(([key, input]) => {
+        if (!input) return;
+        input.checked = layerVisibility[key];
+        input.onchange = () => {
+            setLayerVisibility(key, input.checked);
+        };
+    });
+
+    setActiveSidebarTool(activeSidebarTool);
 }
 
 function renderTraceResult(trace) {
@@ -805,29 +962,13 @@ async function loadFeatures() {
     updateCableHighlight();
 }
 
-function svgToDataUri(svg) {
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-function loadMapImage(url) {
-    return new Promise((resolve, reject) => {
-        const image = new Image();
-        image.decoding = "async";
-        image.onload = () => resolve(image);
-        image.onerror = () =>
-            reject(new Error(`Failed to load map icon: ${url}`));
-        image.src = url;
-    });
-}
-
 async function ensureIcons() {
-    const tasks = PIN_ICONS.map(async ({ id, svg }) => {
+    PIN_ICONS.forEach(({ id, color, drawInner }) => {
         if (map.hasImage(id)) return;
-        const image = await loadMapImage(svgToDataUri(svg));
-        if (map.hasImage(id)) return;
-        map.addImage(id, image, { pixelRatio: 2 });
+        const imageData = createPinImageData(color, drawInner);
+        if (!imageData || map.hasImage(id)) return;
+        map.addImage(id, imageData, { pixelRatio: 2 });
     });
-    await Promise.all(tasks);
 }
 
 async function ensureLayers() {
@@ -971,6 +1112,8 @@ document.getElementById("tool-building").onclick = () => setTool("building");
 document.getElementById("tool-cable").onclick = () => setTool("cable");
 document.getElementById("tool-cancel").onclick = () => setTool(null);
 
+initSidebar();
+
 function renderForm(html) {
     formEl.innerHTML = html;
 }
@@ -980,13 +1123,12 @@ function assetCreateForm(kind, lngLat) {
         renderForm(`
       <h4>Add Site</h4>
       <input id="name" placeholder="Site name" />
-      <input id="type" placeholder="Type (SITE/POP)" value="SITE" />
       <button class="btn" id="save">Save</button>
     `);
         document.getElementById("save").onclick = async () => {
             await api("/api/sites", "POST", {
                 name: document.getElementById("name").value || "New Site",
-                type: document.getElementById("type").value || "SITE",
+                type: "SITE",
                 lng: lngLat.lng,
                 lat: lngLat.lat,
             });
@@ -1154,6 +1296,9 @@ function pickCableFromClick(e) {
 
 map.on("click", (e) => {
     if (!tool) {
+        if (activeSidebarTool !== "info") {
+            return;
+        }
         const site = pickSiteFromClick(e);
         if (site) {
             loadSiteDetails(site.id);
@@ -1221,6 +1366,7 @@ map.on("dblclick", (e) => {
 map.on("load", async () => {
     await loadFeatures();
     await ensureLayers();
+    applyLayerVisibility();
     setTool(null);
     clearDetails();
 });
