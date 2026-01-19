@@ -2693,8 +2693,9 @@ async function handlePortDrop(event, node) {
     if (dragSource.scope !== getPortScope(node)) {
         return;
     }
+    const source = dragSource;
     const target = getPortData(node);
-    if (!isPortType(target.type)) {
+    if (!target || !isPortType(target.type)) {
         return;
     }
     if (isPortConnected(target.type, target.id)) {
@@ -2702,25 +2703,25 @@ async function handlePortDrop(event, node) {
         clearDragState();
         return;
     }
-    if (dragSource.type === target.type && dragSource.id === target.id) {
+    if (source.type === target.type && source.id === target.id) {
         clearDragState();
         return;
     }
     event.preventDefault();
     setDropTarget(null);
-    if (!confirmConnection(dragSource, target)) {
+    if (!confirmConnection(source, target)) {
         updateConnectStatus("Connection cancelled.");
         clearDragState();
         return;
     }
     const note = promptConnectionNote();
     try {
-        const created = await connectEndpoints(dragSource, target, note);
+        const created = await connectEndpoints(source, target, note);
         if (created?.id) {
             siteConnections.push({
                 id: created.id,
-                a_type: dragSource.type,
-                a_id: dragSource.id,
+                a_type: source.type,
+                a_id: source.id,
                 b_type: target.type,
                 b_id: target.id,
                 note: note,
@@ -2730,16 +2731,16 @@ async function handlePortDrop(event, node) {
         }
         updateConnectStatus(
             `Connected ${formatEndpointLabel(
-                dragSource.type,
-                dragSource.id,
-                dragSource.label,
+                source.type,
+                source.id,
+                source.label,
             )} -> ${formatEndpointLabel(
                 target.type,
                 target.id,
                 target.label,
             )}`,
         );
-        runTrace(dragSource.type, dragSource.id);
+        runTrace(source.type, source.id);
     } catch (err) {
         console.error(err);
     } finally {
