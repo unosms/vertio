@@ -289,6 +289,16 @@
       color: #9a3412;
       box-shadow: none;
     }
+    .btn-inline.btn-danger {
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #b91c1c;
+      background: #fff;
+    }
+    .btn-inline.btn-danger:hover {
+      border-color: #ef4444;
+      color: #b91c1c;
+      background: rgba(239, 68, 68, 0.08);
+    }
 
     .small { font-size:12px; color:var(--muted); }
     .map-toggle {
@@ -359,6 +369,13 @@
     .odf-grid { display:grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap:10px 8px; }
     .odf-tray { margin: 8px 0 12px; }
     .odf-tray-title { font-size:12px; color:#374151; margin-bottom:6px; }
+    .panel-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 6px 0 10px;
+    }
+    .panel-actions--mini { margin: 6px 0 8px; }
     #details { position: relative; }
     .port-wires {
       position: absolute;
