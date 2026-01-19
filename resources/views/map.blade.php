@@ -605,6 +605,15 @@
       padding: 18px 20px 22px;
       overflow: auto;
     }
+    .cabinet-hint {
+      font-size: 12px;
+      color: #475569;
+      background: #f8fafc;
+      border: 1px dashed #cbd5f5;
+      border-radius: 10px;
+      padding: 8px 12px;
+      margin-bottom: 14px;
+    }
     .cabinet-grid {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

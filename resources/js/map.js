@@ -296,6 +296,32 @@ function updateToolUi() {
     });
 }
 
+function isCabinetModalOpen() {
+    const modal = document.getElementById("cabinet-modal");
+    return !!modal && modal.classList.contains("is-open");
+}
+
+function updatePortDragState() {
+    const modalOpen = isCabinetModalOpen();
+    const portNodes = document.querySelectorAll(
+        ".odf-port[data-trace-type][data-trace-id]",
+    );
+    portNodes.forEach((node) => {
+        const data = getPortData(node);
+        if (!isPortType(data.type)) {
+            return;
+        }
+        const connected = isPortConnected(data.type, data.id);
+        node.classList.toggle("port-connected", connected);
+        const inModal = node.closest("#cabinet-modal");
+        if (modalOpen && inModal) {
+            node.draggable = !connected;
+        } else {
+            node.draggable = tool === "connect-ports" && !connected;
+        }
+    });
+}
+
 function setActiveSidebarTool(toolKey) {
     activeSidebarTool = toolKey;
     if (panelTitleEl) {
@@ -486,7 +512,8 @@ async function runTrace(type, id) {
     renderTraceResult(trace);
 }
 
-function bindTraceHandlers(container) {
+function bindTraceHandlers(container, options = {}) {
+    const connectDrag = options.connectDrag === true;
     const nodes = container.querySelectorAll(
         "[data-trace-type][data-trace-id]",
     );
@@ -511,8 +538,11 @@ function bindTraceHandlers(container) {
         if (!isPortType(data.type)) {
             return;
         }
-        node.draggable = tool === "connect-ports";
-        node.ondragstart = (event) => handlePortDragStart(event, node);
+        const connected = isPortConnected(data.type, data.id);
+        node.classList.toggle("port-connected", connected);
+        node.draggable = (tool === "connect-ports" || connectDrag) && !connected;
+        node.ondragstart = (event) =>
+            handlePortDragStart(event, node, connectDrag);
         node.ondragover = (event) => handlePortDragOver(event, node);
         node.ondragleave = () => handlePortDragLeave(node);
         node.ondrop = (event) => handlePortDrop(event, node);
@@ -563,6 +593,7 @@ function updateConnectionIndex(connections) {
 function setSiteConnections(connections) {
     siteConnections = connections || [];
     updateConnectionIndex(siteConnections);
+    updatePortDragState();
     schedulePortWireRender();
 }
 
@@ -617,9 +648,7 @@ function renderPortWires() {
     }
 
     if (!siteConnections.length) {
-        portNodes.forEach((node) => {
-            node.classList.remove("port-connected");
-        });
+        updatePortDragState();
         if (svg) {
             svg.remove();
         }
@@ -633,15 +662,7 @@ function renderPortWires() {
         portMap.set(portKey(type, id), node);
     });
 
-    portNodes.forEach((node) => {
-        const type = node.getAttribute("data-trace-type");
-        const id = Number(node.getAttribute("data-trace-id"));
-        const connected = isPortConnected(type, id);
-        node.classList.toggle("port-connected", connected);
-        if (tool === "connect-ports") {
-            node.draggable = !connected;
-        }
-    });
+    updatePortDragState();
 
     const drawConnections = siteConnections.filter((conn) => {
         const aKey = portKey(conn.a_type, conn.a_id);
@@ -1078,6 +1099,7 @@ function renderCabinetModal(site) {
     `;
 
     contentEl.innerHTML = `
+      <div class="cabinet-hint">Drag a port onto another to connect. You will be asked to confirm.</div>
       <div class="cabinet-grid">
         <section class="cabinet-section">
           <div class="cabinet-section__head">
@@ -1096,7 +1118,8 @@ function renderCabinetModal(site) {
       </div>
     `;
 
-    bindTraceHandlers(contentEl);
+    bindTraceHandlers(contentEl, { connectDrag: true });
+    updatePortDragState();
 }
 
 function openCabinetModal(site) {
@@ -1108,6 +1131,7 @@ function openCabinetModal(site) {
     modal.classList.add("is-open");
     modal.setAttribute("aria-hidden", "false");
     document.body.classList.add("modal-open");
+    updatePortDragState();
 }
 
 function closeCabinetModal() {
@@ -1116,6 +1140,7 @@ function closeCabinetModal() {
     modal.classList.remove("is-open");
     modal.setAttribute("aria-hidden", "true");
     document.body.classList.remove("modal-open");
+    updatePortDragState();
 }
 
 function initCabinetModal() {
@@ -1844,12 +1869,7 @@ function setTool(t) {
 
     updateToolUi();
 
-    const portNodes = document.querySelectorAll(
-        ".odf-port[data-trace-type][data-trace-id]",
-    );
-    portNodes.forEach((node) => {
-        node.draggable = tool === "connect-ports";
-    });
+    updatePortDragState();
 
     if (map.getSource("tmp-route")) {
         map.getSource("tmp-route").setData({
@@ -1955,12 +1975,22 @@ function formatEndpointLabel(type, id, label) {
     return `${type} #${id}`;
 }
 
+function confirmConnection(a, b) {
+    const aLabel = formatEndpointLabel(a.type, a.id, a.label);
+    const bLabel = formatEndpointLabel(b.type, b.id, b.label);
+    return confirm(`Connect ${aLabel} to ${bLabel}?`);
+}
+
 function getPortData(node) {
     return {
         type: node.getAttribute("data-trace-type"),
         id: Number(node.getAttribute("data-trace-id")),
         label: node.getAttribute("data-trace-label"),
     };
+}
+
+function getPortScope(node) {
+    return node.closest("#cabinet-modal") ? "cabinet" : "details";
 }
 
 function setDropTarget(target) {
@@ -2039,6 +2069,11 @@ async function handleConnectClick(type, id, label) {
 
     const a = pendingConnection;
     const b = { type, id, label };
+    if (!confirmConnection(a, b)) {
+        clearPendingConnection();
+        updateConnectStatus("Connection cancelled.");
+        return;
+    }
     try {
         const created = await connectEndpoints(a, b);
         clearPendingConnection();
@@ -2067,8 +2102,9 @@ async function handleConnectClick(type, id, label) {
     }
 }
 
-function handlePortDragStart(event, node) {
-    if (tool !== "connect-ports") {
+function handlePortDragStart(event, node, connectDrag) {
+    const allowConnect = tool === "connect-ports" || connectDrag;
+    if (!allowConnect) {
         return;
     }
     const data = getPortData(node);
@@ -2080,7 +2116,7 @@ function handlePortDragStart(event, node) {
         return;
     }
     clearPendingConnection();
-    dragSource = { ...data, el: node };
+    dragSource = { ...data, el: node, scope: getPortScope(node) };
     node.classList.add("port-dragging");
     document.body.classList.add("port-drag-active");
     if (event.dataTransfer) {
@@ -2094,6 +2130,9 @@ function handlePortDragStart(event, node) {
 
 function handlePortDragOver(event, node) {
     if (!dragSource) return;
+    if (dragSource.scope !== getPortScope(node)) {
+        return;
+    }
     const target = getPortData(node);
     if (!isPortType(target.type)) {
         return;
@@ -2119,6 +2158,9 @@ function handlePortDragLeave(node) {
 
 async function handlePortDrop(event, node) {
     if (!dragSource) return;
+    if (dragSource.scope !== getPortScope(node)) {
+        return;
+    }
     const target = getPortData(node);
     if (!isPortType(target.type)) {
         return;
@@ -2134,6 +2176,11 @@ async function handlePortDrop(event, node) {
     }
     event.preventDefault();
     setDropTarget(null);
+    if (!confirmConnection(dragSource, target)) {
+        updateConnectStatus("Connection cancelled.");
+        clearDragState();
+        return;
+    }
     try {
         const created = await connectEndpoints(dragSource, target);
         if (created?.id) {
