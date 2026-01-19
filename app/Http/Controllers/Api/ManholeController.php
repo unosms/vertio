@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Connection;
 use App\Models\Manhole;
 use App\Support\Gis;
 use Illuminate\Http\Request;
@@ -66,5 +67,20 @@ class ManholeController extends Controller
         $m->save();
 
         return response()->json(['id' => $m->id], 201);
+    }
+
+    public function destroy(Manhole $manhole)
+    {
+        $portIds = DB::table('splitter_ports')
+            ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+            ->join('closures', 'closures.id', '=', 'splitters.closure_id')
+            ->where('closures.manhole_id', $manhole->id)
+            ->pluck('splitter_ports.id')
+            ->all();
+
+        Connection::deleteForTypeIds('SPLITTER_PORT', $portIds);
+        $manhole->delete();
+
+        return response()->json(['ok' => true]);
     }
 }

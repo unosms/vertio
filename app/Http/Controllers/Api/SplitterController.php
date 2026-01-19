@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Connection;
 use App\Models\ManholeClosure;
 use App\Models\Splitter;
 use App\Models\SplitterPort;
@@ -51,5 +52,17 @@ class SplitterController extends Controller
         });
 
         return response()->json(['id' => $splitter->id], 201);
+    }
+
+    public function destroy(Splitter $splitter)
+    {
+        $portIds = SplitterPort::where('splitter_id', $splitter->id)
+            ->pluck('id')
+            ->all();
+
+        Connection::deleteForTypeIds('SPLITTER_PORT', $portIds);
+        $splitter->delete();
+
+        return response()->json(['ok' => true]);
     }
 }

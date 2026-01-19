@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Connection;
 use App\Models\Odf;
 use App\Models\OdfPort;
 use App\Models\OdfTray;
@@ -53,5 +54,19 @@ class OdfController extends Controller
         });
 
         return response()->json(['id' => $odf->id], 201);
+    }
+
+    public function destroy(Odf $odf)
+    {
+        $portIds = DB::table('odf_ports')
+            ->join('odf_trays', 'odf_trays.id', '=', 'odf_ports.tray_id')
+            ->where('odf_trays.odf_id', $odf->id)
+            ->pluck('odf_ports.id')
+            ->all();
+
+        Connection::deleteForTypeIds('ODF_PORT', $portIds);
+        $odf->delete();
+
+        return response()->json(['ok' => true]);
     }
 }

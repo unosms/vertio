@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Cable;
+use App\Models\Connection;
 use App\Services\CableProvisioner;
 use Illuminate\Http\Request;
 
@@ -56,5 +57,14 @@ class CableController extends Controller
         $cable = $prov->createCable($data, $data['route']);
 
         return response()->json(['id' => $cable->id], 201);
+    }
+
+    public function destroy(Cable $cable)
+    {
+        $fiberIds = $cable->fibers()->pluck('id')->all();
+        Connection::deleteForTypeIds('FIBER', $fiberIds);
+        $cable->delete();
+
+        return response()->json(['ok' => true]);
     }
 }

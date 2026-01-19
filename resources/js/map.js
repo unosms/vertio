@@ -198,7 +198,7 @@ function clearDetails() {
     clearTrace();
     if (detailsEl) {
         detailsEl.innerHTML =
-            '<div class="small">Click a site, manhole, or building to view details.</div>';
+            '<div class="small">Click a site, manhole, building, or cable to view details.</div>';
     }
 }
 
@@ -341,7 +341,10 @@ function renderSiteDetails(site) {
               ${note}
               <div class="small">Trays: ${trayCount} | Ports: ${portCount}</div>
             </div>
-            <button class="btn btn-inline" data-odf-id="${odf.id}">View</button>
+            <div class="row">
+              <button class="btn btn-inline" data-odf-id="${odf.id}">View</button>
+              <button class="btn btn-inline" data-odf-delete="${odf.id}">Delete</button>
+            </div>
           </div>
         `;
               })
@@ -356,6 +359,7 @@ function renderSiteDetails(site) {
         <div>Type: ${escapeHtml(site.type)}</div>
       </div>
       <button class="btn" id="odf-add-btn">Add ODF</button>
+      <button class="btn btn-ghost" id="site-delete-btn">Delete Site</button>
       <div id="odf-form" style="display:none;">
         <h4 class="section-title">New ODF</h4>
         <input id="odf-name" placeholder="ODF name" value="ODF-${Date.now()}" />
@@ -378,6 +382,19 @@ function renderSiteDetails(site) {
         addBtn.onclick = () => {
             form.style.display =
                 form.style.display === "none" ? "block" : "none";
+        };
+    }
+
+    const deleteBtn = document.getElementById("site-delete-btn");
+    if (deleteBtn) {
+        deleteBtn.onclick = async () => {
+            if (!confirm("Delete this site and its ODFs?")) {
+                return;
+            }
+            await api(`/api/sites/${site.id}`, "DELETE");
+            await loadFeatures();
+            await ensureLayers();
+            clearDetails();
         };
     }
 
@@ -414,6 +431,18 @@ function renderSiteDetails(site) {
             renderOdfView(odf);
         };
     });
+
+    const odfDeleteButtons = detailsEl.querySelectorAll("[data-odf-delete]");
+    odfDeleteButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const odfId = Number(btn.getAttribute("data-odf-delete"));
+            if (!confirm("Delete this ODF and its trays/ports?")) {
+                return;
+            }
+            await api(`/api/odfs/${odfId}`, "DELETE");
+            await loadSiteDetails(site.id);
+        };
+    });
 }
 
 function renderManholeDetails(manhole) {
@@ -429,6 +458,9 @@ function renderManholeDetails(manhole) {
                                 return `
               <div class="splitter-item">
                 <div class="splitter-title">Splitter ${escapeHtml(splitter.ratio)} | In: ${escapeHtml(splitter.in_port_label)}</div>
+                <div class="closure-actions">
+                  <button class="btn btn-inline" data-splitter-delete="${splitter.id}">Delete Splitter</button>
+                </div>
                 ${renderSplitterPorts(splitter)}
               </div>
             `;
@@ -444,6 +476,7 @@ function renderManholeDetails(manhole) {
               <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:8">Add 1:8</button>
               <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:16">Add 1:16</button>
               <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:32">Add 1:32</button>
+              <button class="btn btn-inline" data-closure-delete="${closure.id}">Delete Closure</button>
             </div>
             ${splittersHtml}
           </div>
@@ -460,6 +493,7 @@ function renderManholeDetails(manhole) {
         <div>ID: ${manhole.id}</div>
       </div>
       <button class="btn" id="closure-add-btn">Add Closure</button>
+      <button class="btn btn-ghost" id="manhole-delete-btn">Delete Manhole</button>
       <div id="closure-form" style="display:none;">
         <h4 class="section-title">New Closure</h4>
         <input id="closure-name" placeholder="Closure name" value="Closure-${Date.now()}" />
@@ -476,6 +510,19 @@ function renderManholeDetails(manhole) {
         addBtn.onclick = () => {
             form.style.display =
                 form.style.display === "none" ? "block" : "none";
+        };
+    }
+
+    const deleteBtn = document.getElementById("manhole-delete-btn");
+    if (deleteBtn) {
+        deleteBtn.onclick = async () => {
+            if (!confirm("Delete this manhole and its closures?")) {
+                return;
+            }
+            await api(`/api/manholes/${manhole.id}`, "DELETE");
+            await loadFeatures();
+            await ensureLayers();
+            clearDetails();
         };
     }
 
@@ -506,6 +553,34 @@ function renderManholeDetails(manhole) {
         };
     });
 
+    const closureDeleteButtons = detailsEl.querySelectorAll(
+        "[data-closure-delete]",
+    );
+    closureDeleteButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const closureId = Number(btn.getAttribute("data-closure-delete"));
+            if (!confirm("Delete this closure and its splitters?")) {
+                return;
+            }
+            await api(`/api/closures/${closureId}`, "DELETE");
+            await loadManholeDetails(manhole.id);
+        };
+    });
+
+    const splitterDeleteButtons = detailsEl.querySelectorAll(
+        "[data-splitter-delete]",
+    );
+    splitterDeleteButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const splitterId = Number(btn.getAttribute("data-splitter-delete"));
+            if (!confirm("Delete this splitter and its ports?")) {
+                return;
+            }
+            await api(`/api/splitters/${splitterId}`, "DELETE");
+            await loadManholeDetails(manhole.id);
+        };
+    });
+
     bindTraceHandlers(detailsEl);
 }
 
@@ -520,6 +595,7 @@ function renderBuildingDetails(building) {
         <div>Customers: ${building.customers_count ?? "-"}</div>
       </div>
       <button class="btn" id="building-trace">Trace from Building</button>
+      <button class="btn btn-ghost" id="building-delete-btn">Delete Building</button>
       <div id="trace"></div>
     `;
 
@@ -527,6 +603,19 @@ function renderBuildingDetails(building) {
     if (traceBtn) {
         traceBtn.onclick = () => {
             runTrace("BUILDING", building.id);
+        };
+    }
+
+    const deleteBtn = document.getElementById("building-delete-btn");
+    if (deleteBtn) {
+        deleteBtn.onclick = async () => {
+            if (!confirm("Delete this building?")) {
+                return;
+            }
+            await api(`/api/buildings/${building.id}`, "DELETE");
+            await loadFeatures();
+            await ensureLayers();
+            clearDetails();
         };
     }
 }
@@ -557,6 +646,7 @@ function renderCableDetails(cable) {
         <div>Fibers: ${cable.fiber_count ?? "-"}</div>
         <div>Tubes: ${cable.tube_count ?? "-"}</div>
       </div>
+      <button class="btn btn-ghost" id="cable-delete-btn">Delete Cable</button>
       <div class="section-title">Trace fiber</div>
       ${
           fibers.length
@@ -578,6 +668,19 @@ function renderCableDetails(cable) {
                 }
             };
         }
+    }
+
+    const deleteBtn = document.getElementById("cable-delete-btn");
+    if (deleteBtn) {
+        deleteBtn.onclick = async () => {
+            if (!confirm("Delete this cable and its fibers?")) {
+                return;
+            }
+            await api(`/api/cables/${cable.id}`, "DELETE");
+            await loadFeatures();
+            await ensureLayers();
+            clearDetails();
+        };
     }
 }
 
@@ -850,13 +953,27 @@ function cableForm() {
     const saveBtn = document.getElementById("save");
     if (saveBtn) {
         saveBtn.onclick = async () => {
+            const fiberCount = parseInt(
+                document.getElementById("fib").value,
+                10,
+            );
+            const tubeCount = parseInt(
+                document.getElementById("tubes").value,
+                10,
+            );
+            if (
+                !Number.isFinite(fiberCount) ||
+                fiberCount < 1 ||
+                !Number.isFinite(tubeCount) ||
+                tubeCount < 1
+            ) {
+                alert("Fiber count and tube count must be greater than 0.");
+                return;
+            }
             await api("/api/cables", "POST", {
                 name: document.getElementById("name").value,
-                fiber_count: parseInt(document.getElementById("fib").value, 10),
-                tube_count: parseInt(
-                    document.getElementById("tubes").value,
-                    10,
-                ),
+                fiber_count: fiberCount,
+                tube_count: tubeCount,
                 a: { type: cableStart.kind.toUpperCase(), id: cableStart.id },
                 b: { type: cableEnd.kind.toUpperCase(), id: cableEnd.id },
                 route: cableRoute,

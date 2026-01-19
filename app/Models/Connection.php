@@ -13,4 +13,20 @@ class Connection extends Model
         'b_id',
         'note',
     ];
+
+    public static function deleteForTypeIds(string $type, array $ids): void
+    {
+        if (!$ids) {
+            return;
+        }
+
+        static::query()
+            ->where(function ($query) use ($type, $ids) {
+                $query->where('a_type', $type)->whereIn('a_id', $ids);
+            })
+            ->orWhere(function ($query) use ($type, $ids) {
+                $query->where('b_type', $type)->whereIn('b_id', $ids);
+            })
+            ->delete();
+    }
 }

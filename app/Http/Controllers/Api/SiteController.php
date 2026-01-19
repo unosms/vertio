@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use App\Models\Connection;
 use App\Models\Site;
 use App\Support\Gis;
 use Illuminate\Support\Facades\DB;
@@ -75,5 +76,20 @@ class SiteController extends Controller
                 ];
             })->values(),
         ]);
+    }
+
+    public function destroy(Site $site)
+    {
+        $portIds = DB::table('odf_ports')
+            ->join('odf_trays', 'odf_trays.id', '=', 'odf_ports.tray_id')
+            ->join('odfs', 'odfs.id', '=', 'odf_trays.odf_id')
+            ->where('odfs.site_id', $site->id)
+            ->pluck('odf_ports.id')
+            ->all();
+
+        Connection::deleteForTypeIds('ODF_PORT', $portIds);
+        $site->delete();
+
+        return response()->json(['ok' => true]);
     }
 }

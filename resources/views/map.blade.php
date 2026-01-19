@@ -303,7 +303,7 @@
             <h3>Details</h3>
           </div>
           <div id="details" class="card">
-            <div class="small">Click a site, manhole, or building to view details.</div>
+            <div class="small">Click a site, manhole, building, or cable to view details.</div>
           </div>
         </section>
 

@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Connection;
 use App\Models\Manhole;
 use App\Models\ManholeClosure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ManholeClosureController extends Controller
 {
@@ -21,5 +23,19 @@ class ManholeClosureController extends Controller
         ]);
 
         return response()->json(['id' => $closure->id], 201);
+    }
+
+    public function destroy(ManholeClosure $closure)
+    {
+        $portIds = DB::table('splitter_ports')
+            ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+            ->where('splitters.closure_id', $closure->id)
+            ->pluck('splitter_ports.id')
+            ->all();
+
+        Connection::deleteForTypeIds('SPLITTER_PORT', $portIds);
+        $closure->delete();
+
+        return response()->json(['ok' => true]);
     }
 }

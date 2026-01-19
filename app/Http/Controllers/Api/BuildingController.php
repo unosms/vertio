@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Connection;
 use App\Models\Building;
 use App\Support\Gis;
 use Illuminate\Http\Request;
@@ -49,5 +50,13 @@ class BuildingController extends Controller
         $b->save();
 
         return response()->json(['id' => $b->id], 201);
+    }
+
+    public function destroy(Building $building)
+    {
+        Connection::deleteForTypeIds('BUILDING', [$building->id]);
+        $building->delete();
+
+        return response()->json(['ok' => true]);
     }
 }
