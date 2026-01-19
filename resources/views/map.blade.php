@@ -296,6 +296,12 @@
       background: linear-gradient(120deg, rgba(249, 115, 22, 0.18), rgba(249, 115, 22, 0.02));
       color: #9a3412;
     }
+    .tool-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      box-shadow: none;
+      transform: none;
+    }
 
     .card {
       background: var(--card-bg);
@@ -334,6 +340,13 @@
       transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
     }
     .btn:hover { transform: translateY(-1px); box-shadow: 0 14px 20px rgba(249, 115, 22, 0.3); }
+    .btn:disabled,
+    .btn[disabled] {
+      opacity: 0.55;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
     .btn.btn-danger {
       border-color: #f87171;
       background: linear-gradient(135deg, #ef4444, #f87171);
@@ -1170,6 +1183,14 @@
     }
     @media (max-width: 520px) {
       .form-grid { grid-template-columns: 1fr; }
+      .panel-header {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .panel-meta {
+        align-items: flex-start;
+        width: 100%;
+      }
     }
     .odf-meta { display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
     .row { display:flex; gap:8px; }

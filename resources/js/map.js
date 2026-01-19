@@ -3627,7 +3627,7 @@ async function handlePortDrop(event, node) {
 function renderConnectForm() {
     renderForm(`
       <div class="small">Pick two ports to connect (click or drag).</div>
-      <div class="small" id="connect-status">No port selected.</div>
+      <div class="chip" id="connect-status">No port selected.</div>
       <button class="btn btn-ghost" id="connect-clear">Clear selection</button>
     `);
 
