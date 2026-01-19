@@ -19,18 +19,21 @@ class TraceController extends Controller
 {
     private const TRACE_TYPES = [
         'FIBER',
-        'ODF_PORT',
-        'SPLITTER_PORT',
-        'BUILDING',
         'CABLE',
+        'ODF_PORT',
+        'ODF',
+        'SPLITTER_PORT',
+        'SPLITTER',
+        'CLOSURE',
+        'BUILDING',
         'MANHOLE',
         'SITE',
         'OLT_PORT',
-        'SPLITTER',
     ];
 
     private array $neighborCache = [];
     private array $labelCache = [];
+    private array $geometryCache = [];
 
     public function trace(Request $request)
     {
@@ -85,17 +88,17 @@ class TraceController extends Controller
 
         $pathKeys = $this->expandCableNodes($pathKeys);
 
-        $path = array_map(function ($key) {
+        $nodes = array_map(function ($key) {
             $node = $this->parseKey($key);
             return [
                 'type' => $node['type'],
                 'id' => $node['id'],
-                'label' => $this->labelFor($node['type'], $node['id']),
+                'props' => $this->propsForNode($node['type'], $node['id']),
             ];
         }, $pathKeys);
 
         $cableIds = [];
-        foreach ($path as $node) {
+        foreach ($nodes as $node) {
             if ($node['type'] === 'CABLE') {
                 $cableIds[] = $node['id'];
             }
@@ -108,8 +111,24 @@ class TraceController extends Controller
         }
         $cableIds = array_values(array_unique($cableIds));
 
+        $edges = $this->edgesFromPath($pathKeys);
+        $highlight = [
+            'cables' => $cableIds,
+            'segments_geojson' => $this->cableFeatureCollection($cableIds),
+            'points_geojson' => $this->pointsFeatureCollection($nodes),
+        ];
+
         return response()->json([
-            'path' => $path,
+            'nodes' => $nodes,
+            'edges' => $edges,
+            'highlight' => $highlight,
+            'path' => array_map(function ($node) {
+                return [
+                    'type' => $node['type'],
+                    'id' => $node['id'],
+                    'label' => $node['props']['label'] ?? null,
+                ];
+            }, $nodes),
             'cables' => $cableIds,
         ]);
     }
@@ -379,6 +398,372 @@ class TraceController extends Controller
         $this->labelCache[$key] = $label;
 
         return $label;
+    }
+
+    private function propsForNode(string $type, int $id): array
+    {
+        $props = ['label' => $this->labelFor($type, $id)];
+        $geometry = $this->geometryForNode($type, $id);
+        if ($geometry) {
+            $props['geometry'] = $geometry;
+        }
+
+        return $props;
+    }
+
+    private function edgesFromPath(array $pathKeys): array
+    {
+        $edges = [];
+        $count = count($pathKeys);
+        for ($i = 0; $i < $count - 1; $i++) {
+            $a = $this->parseKey($pathKeys[$i]);
+            $b = $this->parseKey($pathKeys[$i + 1]);
+            $edges[] = [
+                'a' => $a,
+                'b' => $b,
+                'kind' => $this->edgeKind($a['type'], $b['type']),
+            ];
+        }
+
+        return $edges;
+    }
+
+    private function edgeKind(string $aType, string $bType): string
+    {
+        if ($aType === 'BUILDING' || $bType === 'BUILDING') {
+            return 'terminate';
+        }
+        if ($aType === 'OLT_PORT' || $bType === 'OLT_PORT') {
+            return 'terminate';
+        }
+        if ($aType === 'CABLE' || $bType === 'CABLE') {
+            return 'cable_end';
+        }
+        if ($this->isPortType($aType) || $this->isPortType($bType)) {
+            return 'patch';
+        }
+
+        return 'splice';
+    }
+
+    private function isPortType(string $type): bool
+    {
+        return str_ends_with($type, '_PORT');
+    }
+
+    private function geometryForNode(string $type, int $id): ?array
+    {
+        $key = $this->nodeKey($type, $id);
+        if (isset($this->geometryCache[$key])) {
+            return $this->geometryCache[$key];
+        }
+
+        $geometry = null;
+        switch ($type) {
+            case 'SITE':
+                $geometry = $this->siteGeometry($id);
+                break;
+            case 'MANHOLE':
+                $geometry = $this->manholeGeometry($id);
+                break;
+            case 'BUILDING':
+                $geometry = $this->buildingGeometry($id);
+                break;
+            case 'CABLE':
+                $geometry = $this->cableGeometry($id);
+                break;
+            case 'FIBER':
+                $cableId = $this->fiberCableId($id);
+                $geometry = $cableId ? $this->cableGeometry($cableId) : null;
+                break;
+            case 'ODF_PORT':
+                $geometry = $this->odfPortGeometry($id);
+                break;
+            case 'SPLITTER_PORT':
+                $geometry = $this->splitterPortGeometry($id);
+                break;
+            case 'ODF':
+                $geometry = $this->odfGeometry($id);
+                break;
+            case 'CLOSURE':
+                $geometry = $this->closureGeometry($id);
+                break;
+            case 'SPLITTER':
+                $geometry = $this->splitterGeometry($id);
+                break;
+        }
+
+        $this->geometryCache[$key] = $geometry;
+
+        return $geometry;
+    }
+
+    private function pointsFeatureCollection(array $nodes): array
+    {
+        $features = [];
+        $seen = [];
+        foreach ($nodes as $node) {
+            $geometry = $node['props']['geometry'] ?? null;
+            if (!$geometry || ($geometry['type'] ?? null) !== 'Point') {
+                continue;
+            }
+            $key = $this->nodeKey($node['type'], $node['id']);
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $features[] = [
+                'type' => 'Feature',
+                'geometry' => $geometry,
+                'properties' => [
+                    'type' => $node['type'],
+                    'id' => $node['id'],
+                    'label' => $node['props']['label'] ?? null,
+                ],
+            ];
+        }
+
+        return [
+            'type' => 'FeatureCollection',
+            'features' => $features,
+        ];
+    }
+
+    private function cableFeatureCollection(array $cableIds): array
+    {
+        if (!$cableIds) {
+            return ['type' => 'FeatureCollection', 'features' => []];
+        }
+
+        $features = [];
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $rows = DB::table('cables')
+                ->select('id', DB::raw('ST_AsGeoJSON(geom)::json as geo'))
+                ->whereIn('id', $cableIds)
+                ->get();
+            foreach ($rows as $row) {
+                $geometry = $this->normalizeGeo($row->geo ?? null);
+                if (!$this->isValidGeometry($geometry)) {
+                    continue;
+                }
+                $features[] = [
+                    'type' => 'Feature',
+                    'geometry' => $geometry,
+                    'properties' => ['id' => $row->id],
+                ];
+            }
+        } else {
+            $rows = DB::table('cables')
+                ->select('id', 'route')
+                ->whereIn('id', $cableIds)
+                ->get();
+            foreach ($rows as $row) {
+                $geometry = $this->lineGeometry($row->route);
+                if (!$this->isValidGeometry($geometry)) {
+                    continue;
+                }
+                $features[] = [
+                    'type' => 'Feature',
+                    'geometry' => $geometry,
+                    'properties' => ['id' => $row->id],
+                ];
+            }
+        }
+
+        return [
+            'type' => 'FeatureCollection',
+            'features' => $features,
+        ];
+    }
+
+    private function siteGeometry(int $id): ?array
+    {
+        return $this->pointGeometryForTable('sites', $id);
+    }
+
+    private function manholeGeometry(int $id): ?array
+    {
+        return $this->pointGeometryForTable('manholes', $id);
+    }
+
+    private function buildingGeometry(int $id): ?array
+    {
+        return $this->pointGeometryForTable('buildings', $id);
+    }
+
+    private function odfGeometry(int $id): ?array
+    {
+        $driver = DB::getDriverName();
+        $query = DB::table('odfs')
+            ->join('sites', 'sites.id', '=', 'odfs.site_id')
+            ->where('odfs.id', $id);
+
+        return $this->pointGeometryFromJoin($query, 'sites', $driver);
+    }
+
+    private function closureGeometry(int $id): ?array
+    {
+        $driver = DB::getDriverName();
+        $query = DB::table('closures')
+            ->join('manholes', 'manholes.id', '=', 'closures.manhole_id')
+            ->where('closures.id', $id);
+
+        return $this->pointGeometryFromJoin($query, 'manholes', $driver);
+    }
+
+    private function splitterGeometry(int $id): ?array
+    {
+        $driver = DB::getDriverName();
+        $query = DB::table('splitters')
+            ->join('closures', 'closures.id', '=', 'splitters.closure_id')
+            ->join('manholes', 'manholes.id', '=', 'closures.manhole_id')
+            ->where('splitters.id', $id);
+
+        return $this->pointGeometryFromJoin($query, 'manholes', $driver);
+    }
+
+    private function odfPortGeometry(int $id): ?array
+    {
+        $driver = DB::getDriverName();
+        $query = DB::table('odf_ports')
+            ->join('odf_trays', 'odf_trays.id', '=', 'odf_ports.tray_id')
+            ->join('odfs', 'odfs.id', '=', 'odf_trays.odf_id')
+            ->join('sites', 'sites.id', '=', 'odfs.site_id')
+            ->where('odf_ports.id', $id);
+
+        return $this->pointGeometryFromJoin($query, 'sites', $driver);
+    }
+
+    private function splitterPortGeometry(int $id): ?array
+    {
+        $driver = DB::getDriverName();
+        $query = DB::table('splitter_ports')
+            ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+            ->join('closures', 'closures.id', '=', 'splitters.closure_id')
+            ->join('manholes', 'manholes.id', '=', 'closures.manhole_id')
+            ->where('splitter_ports.id', $id);
+
+        return $this->pointGeometryFromJoin($query, 'manholes', $driver);
+    }
+
+    private function pointGeometryForTable(string $table, int $id): ?array
+    {
+        $driver = DB::getDriverName();
+        $query = DB::table($table)->where('id', $id);
+
+        return $this->pointGeometryFromJoin($query, $table, $driver);
+    }
+
+    private function pointGeometryFromJoin($query, string $table, string $driver): ?array
+    {
+        if ($driver === 'pgsql') {
+            $row = $query
+                ->select(DB::raw("ST_AsGeoJSON({$table}.geom)::json as geo"))
+                ->first();
+            $geometry = $this->normalizeGeo($row->geo ?? null);
+            return $this->isValidGeometry($geometry) ? $geometry : null;
+        }
+
+        $row = $query->select("{$table}.lng", "{$table}.lat")->first();
+        if (!$row) {
+            return null;
+        }
+
+        return $this->pointGeometry($row->lng ?? null, $row->lat ?? null);
+    }
+
+    private function cableGeometry(int $id): ?array
+    {
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $row = DB::table('cables')
+                ->select(DB::raw('ST_AsGeoJSON(geom)::json as geo'))
+                ->where('id', $id)
+                ->first();
+            $geometry = $this->normalizeGeo($row->geo ?? null);
+            return $this->isValidGeometry($geometry) ? $geometry : null;
+        }
+
+        $row = DB::table('cables')->select('route')->where('id', $id)->first();
+        if (!$row) {
+            return null;
+        }
+
+        $geometry = $this->lineGeometry($row->route);
+        return $this->isValidGeometry($geometry) ? $geometry : null;
+    }
+
+    private function pointGeometry($lng, $lat): ?array
+    {
+        if ($lng === null || $lat === null) {
+            return null;
+        }
+        return [
+            'type' => 'Point',
+            'coordinates' => [(float)$lng, (float)$lat],
+        ];
+    }
+
+    private function lineGeometry($route): ?array
+    {
+        if ($route === null) {
+            return null;
+        }
+        $coords = $route;
+        if (is_string($coords)) {
+            $decoded = json_decode($coords, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $coords = $decoded;
+            }
+        }
+        if (!is_array($coords) || count($coords) < 2) {
+            return null;
+        }
+
+        $clean = [];
+        foreach ($coords as $pair) {
+            if (!is_array($pair) || count($pair) < 2) {
+                continue;
+            }
+            $clean[] = [(float)$pair[0], (float)$pair[1]];
+        }
+        if (count($clean) < 2) {
+            return null;
+        }
+
+        return [
+            'type' => 'LineString',
+            'coordinates' => $clean,
+        ];
+    }
+
+    private function normalizeGeo($value): ?array
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            return json_last_error() === JSON_ERROR_NONE ? $decoded : null;
+        }
+        if (is_object($value)) {
+            return json_decode(json_encode($value), true);
+        }
+
+        return is_array($value) ? $value : null;
+    }
+
+    private function isValidGeometry(?array $geometry): bool
+    {
+        if (!$geometry || !isset($geometry['type'])) {
+            return false;
+        }
+        if ($geometry['type'] === 'GeometryCollection') {
+            return isset($geometry['geometries']) && is_array($geometry['geometries']);
+        }
+
+        return isset($geometry['coordinates']);
     }
 
     private function fiberCableId(int $fiberId): ?int

@@ -10,29 +10,41 @@ use Illuminate\Validation\ValidationException;
 
 class ConnectionController extends Controller
 {
-    private const PORT_TYPES = ['ODF_PORT', 'SPLITTER_PORT', 'OLT_PORT'];
     private const ALLOWED_TYPES = [
-        'FIBER',
-        'ODF_PORT',
-        'SPLITTER_PORT',
+        'SITE',
+        'MANHOLE',
         'BUILDING',
+        'CABLE',
+        'FIBER',
+        'ODF',
+        'ODF_PORT',
+        'CLOSURE',
+        'SPLITTER',
+        'SPLITTER_PORT',
         'OLT_PORT',
+        'CUSTOMER',
     ];
 
     public function store(Request $request)
     {
         $data = $request->validate([
-            'a_type' => ['required', 'string', Rule::in(self::ALLOWED_TYPES)],
-            'a_id' => ['required', 'integer', 'min:1'],
-            'b_type' => ['required', 'string', Rule::in(self::ALLOWED_TYPES)],
-            'b_id' => ['required', 'integer', 'min:1'],
+            'a_type' => ['required_without:a', 'string', Rule::in(self::ALLOWED_TYPES)],
+            'a_id' => ['required_without:a', 'integer', 'min:1'],
+            'b_type' => ['required_without:b', 'string', Rule::in(self::ALLOWED_TYPES)],
+            'b_id' => ['required_without:b', 'integer', 'min:1'],
+            'a' => ['required_without:a_type', 'array'],
+            'a.type' => ['required_with:a', 'string', Rule::in(self::ALLOWED_TYPES)],
+            'a.id' => ['required_with:a', 'integer', 'min:1'],
+            'b' => ['required_without:b_type', 'array'],
+            'b.type' => ['required_with:b', 'string', Rule::in(self::ALLOWED_TYPES)],
+            'b.id' => ['required_with:b', 'integer', 'min:1'],
             'note' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $aType = strtoupper($data['a_type']);
-        $bType = strtoupper($data['b_type']);
-        $aId = (int)$data['a_id'];
-        $bId = (int)$data['b_id'];
+        $aType = strtoupper($data['a']['type'] ?? $data['a_type']);
+        $bType = strtoupper($data['b']['type'] ?? $data['b_type']);
+        $aId = (int)($data['a']['id'] ?? $data['a_id']);
+        $bId = (int)($data['b']['id'] ?? $data['b_id']);
 
         if ($aType === $bType && $aId === $bId) {
             throw ValidationException::withMessages([
@@ -40,23 +52,20 @@ class ConnectionController extends Controller
             ]);
         }
 
-        $aIsPort = in_array($aType, self::PORT_TYPES, true);
-        $bIsPort = in_array($bType, self::PORT_TYPES, true);
+        [$aType, $aId, $bType, $bId] = $this->canonicalize(
+            $aType,
+            $aId,
+            $bType,
+            $bId,
+        );
 
-        if (!$aIsPort && $bIsPort) {
-            [$aType, $bType] = [$bType, $aType];
-            [$aId, $bId] = [$bId, $aId];
-            $aIsPort = true;
-            $bIsPort = false;
-        }
-
-        if ($aIsPort && $this->portAlreadyConnected($aType, $aId)) {
+        if ($this->isPortType($aType) && $this->portAlreadyConnected($aType, $aId)) {
             throw ValidationException::withMessages([
                 'a_id' => 'Port is already connected',
             ]);
         }
 
-        if ($bIsPort && $this->portAlreadyConnected($bType, $bId)) {
+        if ($this->isPortType($bType) && $this->portAlreadyConnected($bType, $bId)) {
             throw ValidationException::withMessages([
                 'b_id' => 'Port is already connected',
             ]);
@@ -94,8 +103,44 @@ class ConnectionController extends Controller
         return response()->json(['id' => $connection->id], 201);
     }
 
+    public function destroy(Connection $connection)
+    {
+        $connection->delete();
+
+        return response()->json(['ok' => true]);
+    }
+
+    private function canonicalize(
+        string $aType,
+        int $aId,
+        string $bType,
+        int $bId
+    ): array {
+        $aKey = $this->nodeKey($aType, $aId);
+        $bKey = $this->nodeKey($bType, $bId);
+        if (strcmp($aKey, $bKey) <= 0) {
+            return [$aType, $aId, $bType, $bId];
+        }
+
+        return [$bType, $bId, $aType, $aId];
+    }
+
+    private function nodeKey(string $type, int $id): string
+    {
+        return $type . ':' . $id;
+    }
+
+    private function isPortType(string $type): bool
+    {
+        return str_ends_with($type, '_PORT');
+    }
+
     private function portAlreadyConnected(string $type, int $id): bool
     {
+        if (!$this->isPortType($type)) {
+            return false;
+        }
+
         return Connection::query()
             ->where(function ($query) use ($type, $id) {
                 $query->where('a_type', $type)->where('a_id', $id);

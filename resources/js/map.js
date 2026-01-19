@@ -11,6 +11,7 @@ let cableStart = null;
 let cableEnd = null;
 
 let traceCableIds = [];
+let traceNodeGeometry = {};
 
 let isSatellite = false;
 
@@ -185,9 +186,34 @@ function updateCableHighlight() {
     ]);
 }
 
-function clearTrace() {
-    traceCableIds = [];
+function emptyFeatureCollection() {
+    return { type: "FeatureCollection", features: [] };
+}
+
+function setTraceHighlight(highlight) {
+    traceCableIds = (highlight?.cables || []).map((cableId) =>
+        Number(cableId),
+    );
     updateCableHighlight();
+
+    const lineSource = map.getSource("trace-line");
+    if (lineSource) {
+        lineSource.setData(
+            highlight?.segments_geojson || emptyFeatureCollection(),
+        );
+    }
+
+    const pointSource = map.getSource("trace-points");
+    if (pointSource) {
+        pointSource.setData(
+            highlight?.points_geojson || emptyFeatureCollection(),
+        );
+    }
+}
+
+function clearTrace() {
+    traceNodeGeometry = {};
+    setTraceHighlight(null);
     const traceEl = document.getElementById("trace");
     if (traceEl) {
         traceEl.innerHTML = "";
@@ -217,25 +243,80 @@ function renderTraceResult(trace) {
     const traceEl = document.getElementById("trace");
     if (!traceEl) return;
 
-    if (!trace || !trace.path || !trace.path.length) {
+    const nodes = trace?.nodes || trace?.path || [];
+    if (!nodes.length) {
         traceEl.innerHTML = '<div class="small">No trace found.</div>';
         return;
     }
 
-    const items = trace.path
-        .map((node) => `<li class="trace-item">${escapeHtml(node.label)}</li>`)
+    traceNodeGeometry = {};
+    const items = nodes
+        .map((node) => {
+            const props = node.props || {};
+            const label = props.label || node.label || `${node.type} #${node.id}`;
+            const key = `${node.type}:${node.id}`;
+            if (props.geometry) {
+                traceNodeGeometry[key] = props.geometry;
+            }
+            return `<li class="trace-item"><button class="trace-link" data-trace-node="${key}">${escapeHtml(label)}</button></li>`;
+        })
         .join("");
 
     traceEl.innerHTML = `
-      <h4 class="section-title">Trace</h4>
+      <h4 class="section-title">Trace from selected node</h4>
       <ol class="trace-list">${items}</ol>
     `;
+
+    const nodeButtons = traceEl.querySelectorAll("[data-trace-node]");
+    nodeButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const key = btn.getAttribute("data-trace-node");
+            focusTraceNode(key);
+        };
+    });
+}
+
+function focusTraceNode(key) {
+    const geometry = traceNodeGeometry[key];
+    if (!geometry) return;
+
+    if (geometry.type === "Point" && geometry.coordinates) {
+        map.flyTo({ center: geometry.coordinates, zoom: 16 });
+        return;
+    }
+
+    if (geometry.type === "LineString" && geometry.coordinates) {
+        const bounds = geometry.coordinates.reduce(
+            (b, coord) => b.extend(coord),
+            new maplibregl.LngLatBounds(
+                geometry.coordinates[0],
+                geometry.coordinates[0],
+            ),
+        );
+        map.fitBounds(bounds, { padding: 40 });
+        return;
+    }
+
+    if (geometry.type === "MultiLineString" && geometry.coordinates) {
+        let bounds = null;
+        geometry.coordinates.forEach((line) => {
+            line.forEach((coord) => {
+                if (!bounds) {
+                    bounds = new maplibregl.LngLatBounds(coord, coord);
+                } else {
+                    bounds.extend(coord);
+                }
+            });
+        });
+        if (bounds) {
+            map.fitBounds(bounds, { padding: 40 });
+        }
+    }
 }
 
 async function runTrace(type, id) {
     const trace = await api(`/api/trace?type=${type}&id=${id}`);
-    traceCableIds = (trace.cables || []).map((cableId) => Number(cableId));
-    updateCableHighlight();
+    setTraceHighlight(trace.highlight);
     renderTraceResult(trace);
 }
 
@@ -687,21 +768,25 @@ function renderCableDetails(cable) {
 async function loadCableDetails(cableId) {
     const cable = await api(`/api/cables/${cableId}`);
     renderCableDetails(cable);
+    await runTrace("CABLE", cable.id);
 }
 
 async function loadSiteDetails(siteId) {
     const site = await api(`/api/sites/${siteId}`);
     renderSiteDetails(site);
+    await runTrace("SITE", site.id);
 }
 
 async function loadBuildingDetails(buildingId) {
     const building = await api(`/api/buildings/${buildingId}`);
     renderBuildingDetails(building);
+    await runTrace("BUILDING", building.id);
 }
 
 async function loadManholeDetails(manholeId) {
     const manhole = await api(`/api/manholes/${manholeId}`);
     renderManholeDetails(manhole);
+    await runTrace("MANHOLE", manhole.id);
 }
 
 // ---- Sources/Layers ----
@@ -806,6 +891,44 @@ async function ensureLayers() {
     addSymbol("sites", "src-sites", "pin-site");
     addSymbol("manholes", "src-manholes", "pin-manhole");
     addSymbol("buildings", "src-buildings", "pin-building");
+
+    if (!map.getSource("trace-line")) {
+        map.addSource("trace-line", {
+            type: "geojson",
+            data: emptyFeatureCollection(),
+        });
+    }
+    if (!map.getLayer("trace-line")) {
+        map.addLayer({
+            id: "trace-line",
+            type: "line",
+            source: "trace-line",
+            paint: {
+                "line-width": 5,
+                "line-color": "#f97316",
+            },
+        });
+    }
+
+    if (!map.getSource("trace-points")) {
+        map.addSource("trace-points", {
+            type: "geojson",
+            data: emptyFeatureCollection(),
+        });
+    }
+    if (!map.getLayer("trace-points")) {
+        map.addLayer({
+            id: "trace-points",
+            type: "circle",
+            source: "trace-points",
+            paint: {
+                "circle-radius": 6,
+                "circle-color": "#f97316",
+                "circle-stroke-width": 2,
+                "circle-stroke-color": "#ffffff",
+            },
+        });
+    }
 
     updateCableHighlight();
 }

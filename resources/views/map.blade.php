@@ -220,6 +220,16 @@
     .splitter-title { font-size:12px; color:#374151; margin-bottom:6px; }
     .trace-list { margin:6px 0 10px 18px; padding:0; }
     .trace-item { margin:4px 0; font-size:12px; color:#111827; }
+    .trace-link {
+      background: none;
+      border: 0;
+      padding: 0;
+      font-size: 12px;
+      color: #111827;
+      text-align: left;
+      cursor: pointer;
+    }
+    .trace-link:hover { color: #f97316; }
     #trace { margin-top: 10px; }
 
     .help-list {
