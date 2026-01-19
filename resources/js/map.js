@@ -132,7 +132,7 @@ btn.onclick = () => {
     isSatellite = !isSatellite;
     btn.textContent = isSatellite ? "Streets" : "Satellite";
     map.setStyle(isSatellite ? satelliteStyle() : streetsStyle());
-    map.once("styledata", async () => {
+    map.once("style.load", async () => {
         await loadFeatures();
         await ensureLayers();
     });
@@ -568,13 +568,12 @@ function svgToDataUri(svg) {
 
 function loadMapImage(url) {
     return new Promise((resolve, reject) => {
-        map.loadImage(url, (err, image) => {
-            if (err) {
-                reject(err);
-                return;
-            }
-            resolve(image);
-        });
+        const image = new Image();
+        image.decoding = "async";
+        image.onload = () => resolve(image);
+        image.onerror = () =>
+            reject(new Error(`Failed to load map icon: ${url}`));
+        image.src = url;
     });
 }
 
@@ -582,6 +581,7 @@ async function ensureIcons() {
     const tasks = PIN_ICONS.map(async ({ id, svg }) => {
         if (map.hasImage(id)) return;
         const image = await loadMapImage(svgToDataUri(svg));
+        if (map.hasImage(id)) return;
         map.addImage(id, image, { pixelRatio: 2 });
     });
     await Promise.all(tasks);
