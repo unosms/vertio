@@ -375,6 +375,7 @@
       stroke: #ffffff;
       stroke-width: 3;
       paint-order: stroke;
+      text-anchor: middle;
     }
     .odf-port { position: relative; z-index: 2; }
     .port {
@@ -533,6 +534,51 @@
     .panel-ports {
       margin-top: 18px;
     }
+    .maplibregl-popup.hover-popup { pointer-events: none; }
+    .maplibregl-popup.hover-popup .maplibregl-popup-content {
+      background: linear-gradient(160deg, #ffffff, #f8fafc);
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 10px 12px;
+      box-shadow: 0 16px 32px rgba(15, 23, 42, 0.18);
+      color: #0f172a;
+      min-width: 180px;
+    }
+    .maplibregl-popup.hover-popup .maplibregl-popup-tip {
+      border-top-color: #0f172a;
+      border-bottom-color: #0f172a;
+    }
+    .hover-card {
+      border-left: 3px solid #94a3b8;
+      padding-left: 10px;
+    }
+    .hover-card__eyebrow {
+      font-size: 10px;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #64748b;
+    }
+    .hover-card__title {
+      font-size: 13px;
+      font-weight: 600;
+      margin: 2px 0 6px;
+    }
+    .hover-card__rows {
+      display: grid;
+      gap: 4px;
+      font-size: 11px;
+    }
+    .hover-card__row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      color: #475569;
+    }
+    .hover-card__row span:first-child { color: #64748b; }
+    .hover-card--site { border-color: #f97316; }
+    .hover-card--manhole { border-color: #0ea5a4; }
+    .hover-card--building { border-color: #2563eb; }
+    .hover-card--cable { border-color: #475569; }
     body.modal-open { overflow: hidden; }
     .cabinet-modal {
       position: fixed;
@@ -605,6 +651,7 @@
       padding: 18px 20px 22px;
       overflow: auto;
     }
+    #cabinet-content { position: relative; }
     .cabinet-hint {
       font-size: 12px;
       color: #475569;

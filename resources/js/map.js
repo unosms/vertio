@@ -194,6 +194,12 @@ const map = new maplibregl.Map({
 });
 
 map.addControl(new maplibregl.NavigationControl(), "top-right");
+const hoverPopup = new maplibregl.Popup({
+    closeButton: false,
+    closeOnClick: false,
+    className: "hover-popup",
+});
+let hoverPopupOpen = false;
 
 // ---- API helper ----
 async function api(url, method = "GET", body = null) {
@@ -225,6 +231,78 @@ function escapeHtml(value) {
         .replace(/'/g, "&#39;");
 }
 
+function formatHoverValue(value, fallback = "-") {
+    if (value === null || value === undefined || value === "") {
+        return fallback;
+    }
+    return escapeHtml(value);
+}
+
+function hoverRow(label, value) {
+    if (value === null || value === undefined || value === "") {
+        return "";
+    }
+    return `
+      <div class="hover-card__row">
+        <span>${escapeHtml(label)}</span>
+        <span>${formatHoverValue(value)}</span>
+      </div>
+    `;
+}
+
+function buildHoverPopup(feature) {
+    const props = feature?.properties || {};
+    const kind = String(props.kind || "").toUpperCase();
+    const id = props.id;
+    let title = props.name;
+    if (!title) {
+        const label =
+            kind === "MANHOLE"
+                ? "Manhole"
+                : kind === "BUILDING"
+                  ? "Building"
+                  : kind === "CABLE"
+                    ? "Cable"
+                    : "Site";
+        title = `${label} ${id ?? ""}`.trim();
+    }
+
+    let rows = "";
+    if (kind === "SITE") {
+        rows += hoverRow("ID", id);
+        rows += hoverRow("Type", props.type);
+    } else if (kind === "MANHOLE") {
+        rows += hoverRow("ID", id);
+    } else if (kind === "BUILDING") {
+        rows += hoverRow("ID", id);
+        rows += hoverRow("Customers", props.customers_count);
+    } else if (kind === "CABLE") {
+        rows += hoverRow("ID", id);
+        rows += hoverRow("Fibers", props.fiber_count);
+        rows += hoverRow("Tubes", props.tube_count);
+        if (props.a_type && props.a_id) {
+            rows += hoverRow("From", `${props.a_type} #${props.a_id}`);
+        }
+        if (props.b_type && props.b_id) {
+            rows += hoverRow("To", `${props.b_type} #${props.b_id}`);
+        }
+    } else {
+        rows += hoverRow("ID", id);
+    }
+
+    const kindLabel = kind
+        ? kind.replace("_", " ")
+        : "Asset";
+    const kindClass = kind ? ` hover-card--${kind.toLowerCase()}` : "";
+    return `
+      <div class="hover-card${kindClass}">
+        <div class="hover-card__eyebrow">${escapeHtml(kindLabel)}</div>
+        <div class="hover-card__title">${escapeHtml(title)}</div>
+        <div class="hover-card__rows">${rows}</div>
+      </div>
+    `;
+}
+
 function updateCableHighlight() {
     if (!map.getSource("src-cables")) return;
     const layerId = "cables-highlight";
@@ -240,6 +318,49 @@ function updateCableHighlight() {
         ["get", "id"],
         ["literal", traceCableIds],
     ]);
+}
+
+function showHoverPopup(e) {
+    const feature = e.features?.[0];
+    if (!feature) return;
+    const html = buildHoverPopup(feature);
+    if (!html) return;
+    hoverPopup.setLngLat(e.lngLat).setHTML(html).addTo(map);
+    hoverPopupOpen = true;
+}
+
+function moveHoverPopup(e) {
+    if (!hoverPopupOpen) return;
+    hoverPopup.setLngLat(e.lngLat);
+}
+
+function hideHoverPopup() {
+    if (!hoverPopupOpen) return;
+    hoverPopup.remove();
+    hoverPopupOpen = false;
+}
+
+function handleHoverEnter(e) {
+    map.getCanvas().style.cursor = "pointer";
+    showHoverPopup(e);
+}
+
+function handleHoverLeave() {
+    map.getCanvas().style.cursor = "";
+    hideHoverPopup();
+}
+
+function bindHoverPopups() {
+    const layers = ["sites", "manholes", "buildings", "cables"];
+    layers.forEach((layerId) => {
+        if (!map.getLayer(layerId)) return;
+        map.off("mouseenter", layerId, handleHoverEnter);
+        map.off("mousemove", layerId, moveHoverPopup);
+        map.off("mouseleave", layerId, handleHoverLeave);
+        map.on("mouseenter", layerId, handleHoverEnter);
+        map.on("mousemove", layerId, moveHoverPopup);
+        map.on("mouseleave", layerId, handleHoverLeave);
+    });
 }
 
 function emptyFeatureCollection() {
@@ -391,6 +512,7 @@ function setBasemap(nextSatellite) {
         await ensureLayers();
         applyLayerVisibility();
         setTraceHighlight(currentTraceHighlight);
+        bindHoverPopups();
     });
 }
 
@@ -628,7 +750,15 @@ function shortPortLabel(label) {
 }
 
 function renderPortWires() {
-    const container = document.getElementById("details");
+    updatePortDragState();
+    renderPortWiresFor(document.getElementById("details"), "port-wires-details");
+    renderPortWiresFor(
+        document.getElementById("cabinet-content"),
+        "port-wires-cabinet",
+    );
+}
+
+function renderPortWiresFor(container, svgId) {
     if (!container) {
         return;
     }
@@ -637,7 +767,6 @@ function renderPortWires() {
         container.querySelectorAll(".odf-port[data-trace-type][data-trace-id]"),
     );
 
-    const svgId = "port-wires";
     let svg = container.querySelector(`#${svgId}`);
 
     if (!portNodes.length) {
@@ -648,7 +777,6 @@ function renderPortWires() {
     }
 
     if (!siteConnections.length) {
-        updatePortDragState();
         if (svg) {
             svg.remove();
         }
@@ -661,8 +789,6 @@ function renderPortWires() {
         const id = Number(node.getAttribute("data-trace-id"));
         portMap.set(portKey(type, id), node);
     });
-
-    updatePortDragState();
 
     const drawConnections = siteConnections.filter((conn) => {
         const aKey = portKey(conn.a_type, conn.a_id);
@@ -684,15 +810,16 @@ function renderPortWires() {
         container.appendChild(svg);
     }
 
-    svg.setAttribute("width", `${container.scrollWidth}`);
-    svg.setAttribute("height", `${container.scrollHeight}`);
-    svg.setAttribute(
-        "viewBox",
-        `0 0 ${container.scrollWidth} ${container.scrollHeight}`,
-    );
+    const width = container.scrollWidth || container.clientWidth;
+    const height = container.scrollHeight || container.clientHeight;
+    svg.setAttribute("width", `${width}`);
+    svg.setAttribute("height", `${height}`);
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     svg.innerHTML = "";
 
     const containerRect = container.getBoundingClientRect();
+    const scrollLeft = container.scrollLeft || 0;
+    const scrollTop = container.scrollTop || 0;
 
     drawConnections.forEach((conn) => {
         const aNode = portMap.get(portKey(conn.a_type, conn.a_id));
@@ -703,10 +830,26 @@ function renderPortWires() {
 
         const aRect = aNode.getBoundingClientRect();
         const bRect = bNode.getBoundingClientRect();
-        const ax = aRect.left - containerRect.left + aRect.width / 2;
-        const ay = aRect.top - containerRect.top + aRect.height / 2;
-        const bx = bRect.left - containerRect.left + bRect.width / 2;
-        const by = bRect.top - containerRect.top + bRect.height / 2;
+        const ax =
+            aRect.left -
+            containerRect.left +
+            aRect.width / 2 +
+            scrollLeft;
+        const ay =
+            aRect.top -
+            containerRect.top +
+            aRect.height / 2 +
+            scrollTop;
+        const bx =
+            bRect.left -
+            containerRect.left +
+            bRect.width / 2 +
+            scrollLeft;
+        const by =
+            bRect.top -
+            containerRect.top +
+            bRect.height / 2 +
+            scrollTop;
         const curve = Math.max(24, Math.min(80, Math.abs(bx - ax) / 2));
 
         const path = document.createElementNS(
@@ -1120,6 +1263,7 @@ function renderCabinetModal(site) {
 
     bindTraceHandlers(contentEl, { connectDrag: true });
     updatePortDragState();
+    schedulePortWireRender();
 }
 
 function openCabinetModal(site) {
@@ -1150,6 +1294,12 @@ function initCabinetModal() {
     closeEls.forEach((el) => {
         el.onclick = () => closeCabinetModal();
     });
+    const body = modal.querySelector(".cabinet-modal__body");
+    if (body) {
+        body.addEventListener("scroll", schedulePortWireRender, {
+            passive: true,
+        });
+    }
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
             closeCabinetModal();
@@ -1981,6 +2131,15 @@ function confirmConnection(a, b) {
     return confirm(`Connect ${aLabel} to ${bLabel}?`);
 }
 
+function promptConnectionNote() {
+    const note = prompt("Cable label (optional)", "");
+    if (note === null) {
+        return null;
+    }
+    const trimmed = note.trim();
+    return trimmed ? trimmed : null;
+}
+
 function getPortData(node) {
     return {
         type: node.getAttribute("data-trace-type"),
@@ -2038,10 +2197,11 @@ function clearPendingConnection() {
     updateConnectStatus();
 }
 
-async function connectEndpoints(a, b) {
+async function connectEndpoints(a, b, note) {
     return api("/api/connections", "POST", {
         a: { type: a.type, id: a.id },
         b: { type: b.type, id: b.id },
+        note: note || null,
     });
 }
 
@@ -2074,8 +2234,9 @@ async function handleConnectClick(type, id, label) {
         updateConnectStatus("Connection cancelled.");
         return;
     }
+    const note = promptConnectionNote();
     try {
-        const created = await connectEndpoints(a, b);
+        const created = await connectEndpoints(a, b, note);
         clearPendingConnection();
         if (created?.id) {
             siteConnections.push({
@@ -2084,7 +2245,7 @@ async function handleConnectClick(type, id, label) {
                 a_id: a.id,
                 b_type: b.type,
                 b_id: b.id,
-                note: null,
+                note: note,
             });
             updateConnectionIndex(siteConnections);
             schedulePortWireRender();
@@ -2181,8 +2342,9 @@ async function handlePortDrop(event, node) {
         clearDragState();
         return;
     }
+    const note = promptConnectionNote();
     try {
-        const created = await connectEndpoints(dragSource, target);
+        const created = await connectEndpoints(dragSource, target, note);
         if (created?.id) {
             siteConnections.push({
                 id: created.id,
@@ -2190,7 +2352,7 @@ async function handlePortDrop(event, node) {
                 a_id: dragSource.id,
                 b_type: target.type,
                 b_id: target.id,
-                note: null,
+                note: note,
             });
             updateConnectionIndex(siteConnections);
             schedulePortWireRender();
@@ -2413,6 +2575,7 @@ map.on("load", async () => {
     await loadFeatures();
     await ensureLayers();
     applyLayerVisibility();
+    bindHoverPopups();
     setTool(null);
     clearDetails();
 });
