@@ -21,6 +21,62 @@ const TOOL_LABELS = {
     cable: "Draw Cable",
 };
 
+const PIN_COLORS = {
+    site: "#f97316",
+    manhole: "#0ea5a4",
+    building: "#2563eb",
+};
+
+function pinSvg(color, innerSvg) {
+    return `
+    <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+      <path d="M32 2C21 2 12 11 12 22C12 36.5 32 62 32 62C32 62 52 36.5 52 22C52 11 43 2 32 2Z" fill="${color}" stroke="#ffffff" stroke-width="3"/>
+      <circle cx="32" cy="22" r="11" fill="#ffffff"/>
+      ${innerSvg}
+    </svg>
+  `;
+}
+
+function siteInner(color) {
+    return `
+    <path d="M32 14L25 30H39L32 14Z" fill="${color}"/>
+    <rect x="28" y="30" width="8" height="4" rx="1" fill="${color}"/>
+  `;
+}
+
+function manholeInner(color) {
+    return `
+    <circle cx="32" cy="22" r="7" fill="none" stroke="${color}" stroke-width="2.4"/>
+    <path d="M25 22H39M32 15V29" stroke="${color}" stroke-width="2.4" stroke-linecap="round"/>
+  `;
+}
+
+function buildingInner(color) {
+    return `
+    <rect x="24" y="14" width="16" height="18" rx="2" fill="${color}"/>
+    <rect x="27" y="17" width="3" height="3" fill="#ffffff"/>
+    <rect x="34" y="17" width="3" height="3" fill="#ffffff"/>
+    <rect x="27" y="22" width="3" height="3" fill="#ffffff"/>
+    <rect x="34" y="22" width="3" height="3" fill="#ffffff"/>
+    <rect x="30" y="27" width="4" height="5" rx="1" fill="#ffffff"/>
+  `;
+}
+
+const PIN_ICONS = [
+    {
+        id: "pin-site",
+        svg: pinSvg(PIN_COLORS.site, siteInner(PIN_COLORS.site)),
+    },
+    {
+        id: "pin-manhole",
+        svg: pinSvg(PIN_COLORS.manhole, manholeInner(PIN_COLORS.manhole)),
+    },
+    {
+        id: "pin-building",
+        svg: pinSvg(PIN_COLORS.building, buildingInner(PIN_COLORS.building)),
+    },
+];
+
 function streetsStyle() {
     return {
         version: 8,
@@ -78,7 +134,7 @@ btn.onclick = () => {
     map.setStyle(isSatellite ? satelliteStyle() : streetsStyle());
     map.once("styledata", async () => {
         await loadFeatures();
-        ensureLayers();
+        await ensureLayers();
     });
 };
 
@@ -506,7 +562,33 @@ async function loadFeatures() {
     updateCableHighlight();
 }
 
-function ensureLayers() {
+function svgToDataUri(svg) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function loadMapImage(url) {
+    return new Promise((resolve, reject) => {
+        map.loadImage(url, (err, image) => {
+            if (err) {
+                reject(err);
+                return;
+            }
+            resolve(image);
+        });
+    });
+}
+
+async function ensureIcons() {
+    const tasks = PIN_ICONS.map(async ({ id, svg }) => {
+        if (map.hasImage(id)) return;
+        const image = await loadMapImage(svgToDataUri(svg));
+        map.addImage(id, image, { pixelRatio: 2 });
+    });
+    await Promise.all(tasks);
+}
+
+async function ensureLayers() {
+    await ensureIcons();
     // temp route
     if (!map.getSource("tmp-route")) {
         map.addSource("tmp-route", {
@@ -546,24 +628,26 @@ function ensureLayers() {
         });
     }
 
-    const addCircle = (id, src, radius) => {
+    const addSymbol = (id, src, iconId) => {
         if (map.getSource(src) && !map.getLayer(id)) {
             map.addLayer({
                 id,
-                type: "circle",
+                type: "symbol",
                 source: src,
-                paint: {
-                    "circle-radius": radius,
-                    "circle-stroke-width": 2,
-                    "circle-stroke-color": "#ffffff",
+                layout: {
+                    "icon-image": iconId,
+                    "icon-size": 1,
+                    "icon-anchor": "bottom",
+                    "icon-allow-overlap": true,
+                    "icon-ignore-placement": true,
                 },
             });
         }
     };
 
-    addCircle("sites", "src-sites", 7);
-    addCircle("manholes", "src-manholes", 6);
-    addCircle("buildings", "src-buildings", 7);
+    addSymbol("sites", "src-sites", "pin-site");
+    addSymbol("manholes", "src-manholes", "pin-manhole");
+    addSymbol("buildings", "src-buildings", "pin-building");
 
     updateCableHighlight();
 }
@@ -627,7 +711,7 @@ function assetCreateForm(kind, lngLat) {
             });
 
             await loadFeatures();
-            ensureLayers();
+            await ensureLayers();
             setTool(null);
         };
     }
@@ -646,7 +730,7 @@ function assetCreateForm(kind, lngLat) {
             });
 
             await loadFeatures();
-            ensureLayers();
+            await ensureLayers();
             setTool(null);
         };
     }
@@ -670,7 +754,7 @@ function assetCreateForm(kind, lngLat) {
             });
 
             await loadFeatures();
-            ensureLayers();
+            await ensureLayers();
             setTool(null);
         };
     }
@@ -728,7 +812,7 @@ function cableForm() {
                 features: [],
             });
             await loadFeatures();
-            ensureLayers();
+            await ensureLayers();
             setTool(null);
         };
     }
@@ -829,7 +913,7 @@ map.on("dblclick", (e) => {
 // ---- Initial load ----
 map.on("load", async () => {
     await loadFeatures();
-    ensureLayers();
+    await ensureLayers();
     setTool(null);
     clearDetails();
 });
