@@ -51,7 +51,7 @@ class SiteController extends Controller
 
     public function show(Site $site)
     {
-        $site->load(['odfs.trays.ports']);
+        $site->load(['odfs.trays.ports', 'olts.boards.ports']);
 
         return response()->json([
             'id' => $site->id,
@@ -62,6 +62,10 @@ class SiteController extends Controller
                     'id' => $odf->id,
                     'name' => $odf->name,
                     'location_note' => $odf->location_note,
+                    'rack' => $odf->rack,
+                    'u_position' => $odf->u_position,
+                    'capacity_ports' => $odf->capacity_ports,
+                    'notes' => $odf->notes,
                     'trays' => $odf->trays->map(function ($tray) {
                         return [
                             'id' => $tray->id,
@@ -70,6 +74,38 @@ class SiteController extends Controller
                                 'id' => $port->id,
                                 'port_no' => $port->port_no,
                                 'status' => $port->status,
+                            ])->values(),
+                        ];
+                    })->values(),
+                ];
+            })->values(),
+            'olts' => $site->olts->map(function ($olt) {
+                return [
+                    'id' => $olt->id,
+                    'name' => $olt->name,
+                    'vendor' => $olt->vendor,
+                    'model' => $olt->model,
+                    'mgmt_ip' => $olt->mgmt_ip,
+                    'rack' => $olt->rack,
+                    'u_position' => $olt->u_position,
+                    'status' => $olt->status,
+                    'notes' => $olt->notes,
+                    'boards' => $olt->boards->map(function ($board) {
+                        return [
+                            'id' => $board->id,
+                            'slot_number' => $board->slot_number,
+                            'board_type' => $board->board_type,
+                            'model' => $board->model,
+                            'serial_number' => $board->serial_number,
+                            'status' => $board->status,
+                            'notes' => $board->notes,
+                            'ports' => $board->ports->map(fn($port) => [
+                                'id' => $port->id,
+                                'port_number' => $port->port_number,
+                                'port_role' => $port->port_role,
+                                'label' => $port->label,
+                                'status' => $port->status,
+                                'notes' => $port->notes,
                             ])->values(),
                         ];
                     })->values(),
@@ -88,6 +124,15 @@ class SiteController extends Controller
             ->all();
 
         Connection::deleteForTypeIds('ODF_PORT', $portIds);
+
+        $oltPortIds = DB::table('olt_ports')
+            ->join('olt_boards', 'olt_boards.id', '=', 'olt_ports.olt_board_id')
+            ->join('olts', 'olts.id', '=', 'olt_boards.olt_id')
+            ->where('olts.site_id', $site->id)
+            ->pluck('olt_ports.id')
+            ->all();
+
+        Connection::deleteForTypeIds('OLT_PORT', $oltPortIds);
         $site->delete();
 
         return response()->json(['ok' => true]);

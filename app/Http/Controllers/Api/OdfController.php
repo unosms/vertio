@@ -18,35 +18,64 @@ class OdfController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'location_note' => ['nullable', 'string', 'max:255'],
-            'trays_count' => ['nullable', 'integer', 'min:1', 'max:96'],
-            'ports_per_tray' => ['nullable', 'integer', 'min:1', 'max:96'],
+            'rack' => ['nullable', 'string', 'max:50'],
+            'u_position' => ['nullable', 'string', 'max:20'],
+            'capacity_ports' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'panels_count' => ['nullable', 'integer', 'min:0', 'max:96'],
+            'ports_per_panel' => ['nullable', 'integer', 'min:0', 'max:96'],
+            'trays_count' => ['nullable', 'integer', 'min:0', 'max:96'],
+            'ports_per_tray' => ['nullable', 'integer', 'min:0', 'max:96'],
         ], [
-            'trays_count.min' => 'trays_count must be > 0',
-            'ports_per_tray.min' => 'ports_per_tray must be > 0',
+            'panels_count.min' => 'panels_count must be >= 0',
+            'ports_per_panel.min' => 'ports_per_panel must be >= 0',
+            'trays_count.min' => 'trays_count must be >= 0',
+            'ports_per_tray.min' => 'ports_per_tray must be >= 0',
         ]);
 
-        $trayCount = isset($data['trays_count']) ? (int)$data['trays_count'] : 1;
-        $portsPerTray = isset($data['ports_per_tray']) ? (int)$data['ports_per_tray'] : 12;
+        $trayCount = (int)($data['panels_count'] ?? $data['trays_count'] ?? 1);
+        $portsPerTray = (int)($data['ports_per_panel'] ?? $data['ports_per_tray'] ?? 12);
+        $trayCount = max(0, $trayCount);
+        $portsPerTray = max(0, $portsPerTray);
 
-        $odf = DB::transaction(function () use ($site, $data, $trayCount, $portsPerTray) {
+        $locationNote = $data['location_note'] ?? null;
+        if ($locationNote === null) {
+            $parts = array_filter([
+                $data['rack'] ?? null,
+                $data['u_position'] ?? null,
+            ], fn($part) => $part !== null && $part !== '');
+            if ($parts) {
+                $locationNote = trim(implode(' ', $parts));
+            }
+        }
+
+        $odf = DB::transaction(function () use ($site, $data, $trayCount, $portsPerTray, $locationNote) {
             $odf = Odf::create([
                 'site_id' => $site->id,
                 'name' => $data['name'],
-                'location_note' => $data['location_note'] ?? null,
+                'location_note' => $locationNote,
+                'rack' => $data['rack'] ?? null,
+                'u_position' => $data['u_position'] ?? null,
+                'capacity_ports' => (int)($data['capacity_ports'] ?? 0),
+                'notes' => $data['notes'] ?? null,
             ]);
 
-            for ($trayNo = 1; $trayNo <= $trayCount; $trayNo++) {
-                $tray = OdfTray::create([
-                    'odf_id' => $odf->id,
-                    'tray_no' => $trayNo,
-                ]);
-
-                for ($portNo = 1; $portNo <= $portsPerTray; $portNo++) {
-                    OdfPort::create([
-                        'tray_id' => $tray->id,
-                        'port_no' => $portNo,
-                        'status' => 'free',
+            if ($trayCount > 0) {
+                for ($trayNo = 1; $trayNo <= $trayCount; $trayNo++) {
+                    $tray = OdfTray::create([
+                        'odf_id' => $odf->id,
+                        'tray_no' => $trayNo,
                     ]);
+
+                    if ($portsPerTray > 0) {
+                        for ($portNo = 1; $portNo <= $portsPerTray; $portNo++) {
+                            OdfPort::create([
+                                'tray_id' => $tray->id,
+                                'port_no' => $portNo,
+                                'status' => 'free',
+                            ]);
+                        }
+                    }
                 }
             }
 

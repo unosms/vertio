@@ -391,7 +391,25 @@ class TraceController extends Controller
                 }
                 break;
             case 'OLT_PORT':
-                $label = 'OLT Port: ' . $id;
+                $port = DB::table('olt_ports')
+                    ->join('olt_boards', 'olt_boards.id', '=', 'olt_ports.olt_board_id')
+                    ->join('olts', 'olts.id', '=', 'olt_boards.olt_id')
+                    ->leftJoin('sites', 'sites.id', '=', 'olts.site_id')
+                    ->select(
+                        'olt_ports.port_number',
+                        'olt_boards.slot_number',
+                        'olts.name as olt_name',
+                        'sites.name as site_name'
+                    )
+                    ->where('olt_ports.id', $id)
+                    ->first();
+                if ($port) {
+                    $oltName = $port->olt_name ?: 'OLT';
+                    $label = 'OLT Port: ' . $oltName . ' S' . ($port->slot_number ?? '?') . ' P' . $port->port_number;
+                    if (!empty($port->site_name)) {
+                        $label .= ' (' . $port->site_name . ')';
+                    }
+                }
                 break;
         }
 
@@ -490,6 +508,9 @@ class TraceController extends Controller
                 break;
             case 'SPLITTER':
                 $geometry = $this->splitterGeometry($id);
+                break;
+            case 'OLT_PORT':
+                $geometry = $this->oltPortGeometry($id);
                 break;
         }
 
@@ -645,6 +666,18 @@ class TraceController extends Controller
             ->where('splitter_ports.id', $id);
 
         return $this->pointGeometryFromJoin($query, 'manholes', $driver);
+    }
+
+    private function oltPortGeometry(int $id): ?array
+    {
+        $driver = DB::getDriverName();
+        $query = DB::table('olt_ports')
+            ->join('olt_boards', 'olt_boards.id', '=', 'olt_ports.olt_board_id')
+            ->join('olts', 'olts.id', '=', 'olt_boards.olt_id')
+            ->join('sites', 'sites.id', '=', 'olts.site_id')
+            ->where('olt_ports.id', $id);
+
+        return $this->pointGeometryFromJoin($query, 'sites', $driver);
     }
 
     private function pointGeometryForTable(string $table, int $id): ?array

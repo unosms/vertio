@@ -13,4 +13,9 @@ class Site extends Model
     {
         return $this->hasMany(Odf::class);
     }
+
+    public function olts(): HasMany
+    {
+        return $this->hasMany(Olt::class);
+    }
 }

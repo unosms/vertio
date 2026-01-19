@@ -9,6 +9,9 @@ use App\Models\Building;
 use App\Models\Odf;
 use App\Models\OdfTray;
 use App\Models\OdfPort;
+use App\Models\Olt;
+use App\Models\OltBoard;
+use App\Models\OltPort;
 use App\Models\Connection;
 use App\Models\Fiber;
 use App\Models\ManholeClosure;
@@ -113,6 +116,34 @@ class DatabaseSeeder extends Seeder
                 'tray_id' => $tray->id,
                 'port_no' => $portNo,
                 'status' => 'free',
+            ]);
+        }
+
+        $olt = Olt::create([
+            'site_id' => $site->id,
+            'name' => 'OLT-1',
+            'vendor' => 'FiberHome',
+            'model' => 'AN5516-01',
+            'mgmt_ip' => '10.0.0.10',
+            'rack' => 'Rack B',
+            'u_position' => 'U12',
+            'status' => 'active',
+            'notes' => 'Seed OLT',
+        ]);
+
+        $board = OltBoard::create([
+            'olt_id' => $olt->id,
+            'slot_number' => 1,
+            'board_type' => 'PON',
+            'status' => 'active',
+        ]);
+
+        for ($portNo = 1; $portNo <= 16; $portNo++) {
+            OltPort::create([
+                'olt_board_id' => $board->id,
+                'port_number' => $portNo,
+                'port_role' => 'PON',
+                'status' => 'available',
             ]);
         }
 

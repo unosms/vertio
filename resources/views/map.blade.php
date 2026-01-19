@@ -544,7 +544,7 @@
               <h4 class="section-title">Tips</h4>
               <ul class="help-list">
                 <li>Draw cable: click start, click route points, then click end.</li>
-                <li>Click ODF or splitter ports to trace a path.</li>
+                <li>Click ODF, OLT, or splitter ports to trace a path.</li>
                 <li>Use Clear to exit the current tool.</li>
               </ul>
             </div>
