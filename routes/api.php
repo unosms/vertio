@@ -24,5 +24,6 @@ Route::post('/manholes', [ManholeController::class, 'store']);
 Route::get('/buildings/{building}', [BuildingController::class, 'show']);
 Route::post('/buildings', [BuildingController::class, 'store']);
 Route::post('/cables', [CableController::class, 'store']);
+Route::get('/cables/{cable}', [CableController::class, 'show']);
 Route::post('/connections', [ConnectionController::class, 'store']);
 Route::get('/trace', [TraceController::class, 'trace']);

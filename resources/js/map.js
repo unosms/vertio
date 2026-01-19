@@ -531,6 +531,61 @@ function renderBuildingDetails(building) {
     }
 }
 
+function renderCableDetails(cable) {
+    clearTrace();
+    if (!cable) {
+        detailsEl.innerHTML =
+            '<div class="small">Click a site, manhole, building, or cable to view details.</div>';
+        return;
+    }
+
+    const fibers = cable.fibers || [];
+    const fiberOptions = fibers.length
+        ? fibers
+              .map((fiber) => {
+                  const color = fiber.color ? ` (${fiber.color})` : "";
+                  return `<option value="${fiber.id}">Fiber ${fiber.fiber_no}${color}</option>`;
+              })
+              .join("")
+        : "";
+
+    detailsEl.innerHTML = `
+      <h3>Cable</h3>
+      <div><b>${escapeHtml(cable.name || `Cable-${cable.id}`)}</b></div>
+      <div class="odf-meta">
+        <div>ID: ${cable.id}</div>
+        <div>Fibers: ${cable.fiber_count ?? "-"}</div>
+        <div>Tubes: ${cable.tube_count ?? "-"}</div>
+      </div>
+      <div class="section-title">Trace fiber</div>
+      ${
+          fibers.length
+              ? `<select id="fiber-select">${fiberOptions}</select>
+                 <button class="btn" id="fiber-trace-btn">Trace Selected Fiber</button>`
+              : '<div class="small">No fibers found for this cable.</div>'
+      }
+      <div id="trace"></div>
+    `;
+
+    if (fibers.length) {
+        const traceBtn = document.getElementById("fiber-trace-btn");
+        if (traceBtn) {
+            traceBtn.onclick = () => {
+                const select = document.getElementById("fiber-select");
+                const fiberId = select ? Number(select.value) : null;
+                if (fiberId) {
+                    runTrace("FIBER", fiberId);
+                }
+            };
+        }
+    }
+}
+
+async function loadCableDetails(cableId) {
+    const cable = await api(`/api/cables/${cableId}`);
+    renderCableDetails(cable);
+}
+
 async function loadSiteDetails(siteId) {
     const site = await api(`/api/sites/${siteId}`);
     renderSiteDetails(site);
@@ -850,6 +905,13 @@ function pickBuildingFromClick(e) {
     return { id: Number(f.properties.id) };
 }
 
+function pickCableFromClick(e) {
+    const features = map.queryRenderedFeatures(e.point, { layers: ["cables"] });
+    if (!features.length) return null;
+    const f = features[0];
+    return { id: Number(f.properties.id) };
+}
+
 map.on("click", (e) => {
     if (!tool) {
         const site = pickSiteFromClick(e);
@@ -864,7 +926,12 @@ map.on("click", (e) => {
                 if (building) {
                     loadBuildingDetails(building.id);
                 } else {
-                    clearDetails();
+                    const cable = pickCableFromClick(e);
+                    if (cable) {
+                        loadCableDetails(cable.id);
+                    } else {
+                        clearDetails();
+                    }
                 }
             }
         }
