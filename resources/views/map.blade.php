@@ -597,7 +597,9 @@
               <h3>Connect / Splice</h3>
             </div>
             <button class="tool-btn panel-tool-btn" id="tool-cable" data-tool="cable">Draw Cable</button>
+            <button class="tool-btn panel-tool-btn" id="tool-connect-ports" data-tool="connect-ports">Connect Ports</button>
             <div class="small">Draw cable: click start, click route points, then click end.</div>
+            <div class="small">Connect ports: select a port, then select another port.</div>
           </section>
 
           <section class="panel-view" id="panel-create">

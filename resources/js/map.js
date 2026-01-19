@@ -16,10 +16,12 @@ const layerToggles = {
     cables: document.getElementById("layer-cables"),
 };
 
-let tool = null; // 'site'|'manhole'|'building'|'cable'
+let tool = null; // 'site'|'manhole'|'building'|'cable'|'connect-ports'
 let cableRoute = [];
 let cableStart = null;
 let cableEnd = null;
+
+let pendingConnection = null;
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
@@ -33,6 +35,7 @@ const TOOL_LABELS = {
     manhole: "Add Manhole",
     building: "Add Building",
     cable: "Draw Cable",
+    "connect-ports": "Connect Ports",
 };
 
 const SIDEBAR_TOOL_LABELS = {
@@ -310,7 +313,7 @@ function setActiveSidebarTool(toolKey) {
     }
 
     if (toolKey === "connect") {
-        setTool("cable");
+        setTool(null);
         return;
     }
 
@@ -485,6 +488,11 @@ function bindTraceHandlers(container) {
         node.onclick = () => {
             const type = node.getAttribute("data-trace-type");
             const id = Number(node.getAttribute("data-trace-id"));
+            const label = node.getAttribute("data-trace-label");
+            if (tool === "connect-ports") {
+                handleConnectClick(type, id, label);
+                return;
+            }
             runTrace(type, id);
         };
     });
@@ -527,7 +535,8 @@ function renderOdfView(odf) {
                       ? ports
                             .map((port) => {
                                 const status = portStatusClass(port.status);
-                                return `<div class="odf-port ${status} traceable" title="${escapeHtml(status)}" data-trace-type="ODF_PORT" data-trace-id="${port.id}">${port.port_no}</div>`;
+                                const portLabel = `${odf.name} / Panel ${tray.tray_no} / Port ${port.port_no}`;
+                                return `<div class="odf-port ${status} traceable" title="${escapeHtml(status)}" data-trace-type="ODF_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}">${port.port_no}</div>`;
                             })
                             .join("")
                       : '<div class="small">No ports yet.</div>';
@@ -584,7 +593,8 @@ function renderOltView(olt) {
                                     port.port_role ||
                                     status ||
                                     "free";
-                                return `<div class="odf-port ${status} traceable" title="${escapeHtml(title)}" data-trace-type="OLT_PORT" data-trace-id="${port.id}">${port.port_number}</div>`;
+                                const portLabel = `${olt.name} / Slot ${board.slot_number ?? "-"} / Port ${port.port_number}`;
+                                return `<div class="odf-port ${status} traceable" title="${escapeHtml(title)}" data-trace-type="OLT_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}">${port.port_number}</div>`;
                             })
                             .join("")
                       : '<div class="small">No ports yet.</div>';
@@ -651,7 +661,11 @@ function renderSplitterPorts(splitter) {
     const portsHtml = outputPorts
         .map((port) => {
             const status = portStatusClass(port.status);
-            return `<div class="odf-port ${status} traceable" title="${escapeHtml(status)}" data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}">${port.port_no}</div>`;
+            const portLabel =
+                port.port_no === 0
+                    ? `Splitter ${splitter.ratio} Input`
+                    : `Splitter ${splitter.ratio} Port ${port.port_no}`;
+            return `<div class="odf-port ${status} traceable" title="${escapeHtml(status)}" data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}">${port.port_no}</div>`;
         })
         .join("");
 
@@ -1333,9 +1347,14 @@ function setTool(t) {
     cableRoute = [];
     cableStart = null;
     cableEnd = null;
+    if (tool !== "connect-ports") {
+        clearPendingConnection();
+    }
     if (!tool) {
         formEl.innerHTML =
             '<div class="small">Select a tool to start adding assets.</div>';
+    } else if (tool === "connect-ports") {
+        renderConnectForm();
     } else {
         const label = TOOL_LABELS[tool] || tool;
         const hint =
@@ -1345,7 +1364,7 @@ function setTool(t) {
         formEl.innerHTML = `<div class="small">Selected tool: <b>${label}</b></div><div class="small">${hint}</div>`;
     }
 
-    if (tool) {
+    if (tool && tool !== "connect-ports") {
         clearDetails();
     }
 
@@ -1363,6 +1382,10 @@ document.getElementById("tool-site").onclick = () => setTool("site");
 document.getElementById("tool-manhole").onclick = () => setTool("manhole");
 document.getElementById("tool-building").onclick = () => setTool("building");
 document.getElementById("tool-cable").onclick = () => setTool("cable");
+const connectPortsBtn = document.getElementById("tool-connect-ports");
+if (connectPortsBtn) {
+    connectPortsBtn.onclick = () => setTool("connect-ports");
+}
 document.getElementById("tool-cancel").onclick = () => setTool(null);
 
 initSidebar();
@@ -1434,6 +1457,96 @@ function assetCreateForm(kind, lngLat) {
             setTool(null);
         };
     }
+}
+
+function formatEndpointLabel(type, id, label) {
+    if (label) {
+        return `${label} (${type} #${id})`;
+    }
+    return `${type} #${id}`;
+}
+
+function updateConnectStatus(message) {
+    const statusEl = document.getElementById("connect-status");
+    if (!statusEl) return;
+
+    if (message) {
+        statusEl.textContent = message;
+        return;
+    }
+
+    if (!pendingConnection) {
+        statusEl.textContent = "No port selected.";
+        return;
+    }
+
+    statusEl.textContent = `Selected: ${formatEndpointLabel(
+        pendingConnection.type,
+        pendingConnection.id,
+        pendingConnection.label,
+    )}`;
+}
+
+function clearPendingConnection() {
+    pendingConnection = null;
+    updateConnectStatus();
+}
+
+async function connectEndpoints(a, b) {
+    await api("/api/connections", "POST", {
+        a: { type: a.type, id: a.id },
+        b: { type: b.type, id: b.id },
+    });
+}
+
+async function handleConnectClick(type, id, label) {
+    if (!type.endsWith("_PORT")) {
+        alert("Please select port endpoints only.");
+        return;
+    }
+
+    if (!pendingConnection) {
+        pendingConnection = { type, id, label };
+        updateConnectStatus();
+        return;
+    }
+
+    if (pendingConnection.type === type && pendingConnection.id === id) {
+        clearPendingConnection();
+        return;
+    }
+
+    const a = pendingConnection;
+    const b = { type, id, label };
+    try {
+        await connectEndpoints(a, b);
+        clearPendingConnection();
+        updateConnectStatus(
+            `Connected ${formatEndpointLabel(a.type, a.id, a.label)} -> ${formatEndpointLabel(
+                b.type,
+                b.id,
+                b.label,
+            )}`,
+        );
+        runTrace(a.type, a.id);
+    } catch (err) {
+        console.error(err);
+    }
+}
+
+function renderConnectForm() {
+    renderForm(`
+      <div class="small">Pick two ports to connect.</div>
+      <div class="small" id="connect-status">No port selected.</div>
+      <button class="btn btn-ghost" id="connect-clear">Clear selection</button>
+    `);
+
+    const clearBtn = document.getElementById("connect-clear");
+    if (clearBtn) {
+        clearBtn.onclick = () => clearPendingConnection();
+    }
+
+    updateConnectStatus();
 }
 
 // ---- Cable drawing ----
