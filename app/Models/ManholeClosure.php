@@ -19,6 +19,6 @@ class ManholeClosure extends Model
 
     public function splitters(): HasMany
     {
-        return $this->hasMany(Splitter::class)->orderBy('id');
+        return $this->hasMany(Splitter::class, 'closure_id')->orderBy('id');
     }
 }

@@ -79,7 +79,7 @@ class MapController extends Controller
         return is_array($value) ? $value : null;
     }
 
-    private function featureCollection(array $rows, callable $properties): array
+    private function featureCollection(iterable $rows, callable $properties): array
     {
         $features = [];
         foreach ($rows as $row) {
