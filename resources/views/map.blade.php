@@ -376,6 +376,74 @@
       margin: 6px 0 10px;
     }
     .panel-actions--mini { margin: 6px 0 8px; }
+    .asset-form { margin: 12px 0 16px; }
+    .asset-form.is-open { animation: form-pop 180ms ease; }
+    .form-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 14px 26px rgba(15, 23, 42, 0.08);
+    }
+    .form-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .form-title {
+      font-family: "Space Grotesk", sans-serif;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin: 0;
+    }
+    .form-subtitle { font-size: 12px; color: var(--muted); }
+    .form-chip {
+      font-size: 10px;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(249, 115, 22, 0.12);
+      color: #9a3412;
+      border: 1px solid rgba(249, 115, 22, 0.25);
+    }
+    .form-body {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .form-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #6b7280;
+    }
+    .form-required { color: #f97316; margin-left: 4px; }
+    .form-hint { font-size: 11px; color: #94a3b8; }
+    .form-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .form-actions .btn { width: auto; flex: 1; margin: 0; }
+    .form-actions .btn.btn-ghost { flex: 0; }
+    .form-field input,
+    .form-field select {
+      margin: 0;
+    }
     #details { position: relative; }
     .port-wires {
       position: absolute;
@@ -833,6 +901,10 @@
       from { opacity: 0; }
       to { opacity: 1; }
     }
+    @keyframes form-pop {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
     @media (max-width: 980px) {
       .cabinet-grid { grid-template-columns: 1fr; }
       .cabinet-modal__panel {
@@ -840,6 +912,9 @@
         max-height: calc(100vh - 32px);
         width: min(100%, calc(100% - 24px));
       }
+    }
+    @media (max-width: 520px) {
+      .form-grid { grid-template-columns: 1fr; }
     }
     .odf-meta { display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
     .row { display:flex; gap:8px; }
