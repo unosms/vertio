@@ -464,6 +464,70 @@
     .odf-port.used { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25); }
     .odf-port.reserved { box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.25); }
     .odf-port.port-connected { box-shadow: 0 0 0 2px rgba(14, 165, 164, 0.5); }
+    .panel-frame,
+    .board-frame {
+      border-radius: 14px;
+      border: 1px solid #cbd5f5;
+      background: linear-gradient(180deg, #f8fafc, #e2e8f0);
+      padding: 8px;
+      position: relative;
+      box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+    .board-frame {
+      background: linear-gradient(180deg, #0f172a, #1e293b);
+      border-color: #334155;
+    }
+    .panel-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: linear-gradient(90deg, #111827, #374151);
+      color: #e5e7eb;
+      font-size: 11px;
+      letter-spacing: 0.3px;
+      margin-bottom: 8px;
+    }
+    .panel-strip--board {
+      background: linear-gradient(90deg, #0f172a, #1f2937);
+      color: #cbd5f5;
+    }
+    .panel-strip__title {
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .panel-strip__meta {
+      font-size: 10px;
+      opacity: 0.75;
+    }
+    .panel-face {
+      border-radius: 12px;
+      background: linear-gradient(180deg, #ffffff, #f1f5f9);
+      border: 1px solid #cbd5f5;
+      padding: 10px;
+      position: relative;
+    }
+    .panel-face--board {
+      background: linear-gradient(180deg, #111827, #1f2937);
+      border-color: #334155;
+    }
+    .panel-face__label {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      font-size: 10px;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      color: #6b7280;
+    }
+    .panel-face--board .panel-face__label {
+      color: #94a3b8;
+    }
+    .panel-ports {
+      margin-top: 18px;
+    }
     .odf-meta { display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
     .row { display:flex; gap:8px; }
     .row input { margin:6px 0; flex:1; }

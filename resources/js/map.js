@@ -746,13 +746,19 @@ function renderOdfView(odf) {
                       : '<div class="small">No ports yet.</div>';
 
                   return `
-            <div class="odf-tray">
-              <div class="odf-tray-title">Panel ${tray.tray_no}</div>
-              ${
-                  ports.length
-                      ? `<div class="odf-grid">${portsHtml}</div>`
-                      : portsHtml
-              }
+            <div class="odf-tray panel-frame">
+              <div class="panel-strip">
+                <span class="panel-strip__title">ODF Panel ${tray.tray_no}</span>
+                <span class="panel-strip__meta">${ports.length} ports</span>
+              </div>
+              <div class="panel-face">
+                <div class="panel-face__label">P${tray.tray_no}</div>
+                ${
+                    ports.length
+                        ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
+                        : portsHtml
+                }
+              </div>
             </div>
           `;
               })
@@ -821,17 +827,23 @@ function renderOltView(olt) {
                       : "";
 
                   return `
-            <div class="odf-tray">
-              <div class="odf-tray-title">${escapeHtml(
-                  boardTitleParts.join(" / "),
-              )}</div>
+            <div class="odf-tray board-frame">
+              <div class="panel-strip panel-strip--board">
+                <span class="panel-strip__title">${escapeHtml(
+                    boardTitleParts.join(" / "),
+                )}</span>
+                <span class="panel-strip__meta">${ports.length} ports</span>
+              </div>
               ${boardMetaLine}
               ${boardNotes}
-              ${
-                  ports.length
-                      ? `<div class="odf-grid">${portsHtml}</div>`
-                      : portsHtml
-              }
+              <div class="panel-face panel-face--board">
+                <div class="panel-face__label">S${board.slot_number ?? "-"}</div>
+                ${
+                    ports.length
+                        ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
+                        : portsHtml
+                }
+              </div>
             </div>
           `;
               })
