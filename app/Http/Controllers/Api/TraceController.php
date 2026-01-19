@@ -11,6 +11,7 @@ use App\Models\Manhole;
 use App\Models\Site;
 use App\Models\Splitter;
 use App\Models\SplitterPort;
+use App\Models\Tower;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -27,6 +28,7 @@ class TraceController extends Controller
         'CLOSURE',
         'BUILDING',
         'MANHOLE',
+        'TOWER',
         'SITE',
         'OLT_PORT',
     ];
@@ -312,6 +314,12 @@ class TraceController extends Controller
                     $label = 'Manhole: ' . ($manhole->name ?: 'MH-' . $manhole->id);
                 }
                 break;
+            case 'TOWER':
+                $tower = Tower::find($id);
+                if ($tower) {
+                    $label = 'Tower: ' . ($tower->name ?: 'Tower-' . $tower->id);
+                }
+                break;
             case 'BUILDING':
                 $building = Building::find($id);
                 if ($building) {
@@ -362,12 +370,14 @@ class TraceController extends Controller
                     ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
                     ->leftJoin('closures', 'closures.id', '=', 'splitters.closure_id')
                     ->leftJoin('manholes', 'manholes.id', '=', 'closures.manhole_id')
+                    ->leftJoin('towers', 'towers.id', '=', 'closures.tower_id')
                     ->select(
                         'splitter_ports.port_no',
                         'splitters.ratio',
                         'splitters.in_port_label',
                         'closures.name as closure_name',
-                        'manholes.name as manhole_name'
+                        'manholes.name as manhole_name',
+                        'towers.name as tower_name'
                     )
                     ->where('splitter_ports.id', $id)
                     ->first();
@@ -381,6 +391,8 @@ class TraceController extends Controller
                         $label .= ' (' . $port->closure_name . ')';
                     } elseif (!empty($port->manhole_name)) {
                         $label .= ' (' . $port->manhole_name . ')';
+                    } elseif (!empty($port->tower_name)) {
+                        $label .= ' (' . $port->tower_name . ')';
                     }
                 }
                 break;
@@ -483,6 +495,9 @@ class TraceController extends Controller
                 break;
             case 'MANHOLE':
                 $geometry = $this->manholeGeometry($id);
+                break;
+            case 'TOWER':
+                $geometry = $this->towerGeometry($id);
                 break;
             case 'BUILDING':
                 $geometry = $this->buildingGeometry($id);
@@ -613,6 +628,11 @@ class TraceController extends Controller
         return $this->pointGeometryForTable('buildings', $id);
     }
 
+    private function towerGeometry(int $id): ?array
+    {
+        return $this->pointGeometryForTable('towers', $id);
+    }
+
     private function odfGeometry(int $id): ?array
     {
         $driver = DB::getDriverName();
@@ -627,10 +647,29 @@ class TraceController extends Controller
     {
         $driver = DB::getDriverName();
         $query = DB::table('closures')
-            ->join('manholes', 'manholes.id', '=', 'closures.manhole_id')
+            ->leftJoin('manholes', 'manholes.id', '=', 'closures.manhole_id')
+            ->leftJoin('towers', 'towers.id', '=', 'closures.tower_id')
             ->where('closures.id', $id);
 
-        return $this->pointGeometryFromJoin($query, 'manholes', $driver);
+        if ($driver === 'pgsql') {
+            $row = $query
+                ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom))::json as geo"))
+                ->first();
+            $geometry = $this->normalizeGeo($row->geo ?? null);
+            return $this->isValidGeometry($geometry) ? $geometry : null;
+        }
+
+        $row = $query
+            ->select(
+                DB::raw('COALESCE(manholes.lng, towers.lng) as lng'),
+                DB::raw('COALESCE(manholes.lat, towers.lat) as lat'),
+            )
+            ->first();
+        if (!$row) {
+            return null;
+        }
+
+        return $this->pointGeometry($row->lng ?? null, $row->lat ?? null);
     }
 
     private function splitterGeometry(int $id): ?array
@@ -638,10 +677,29 @@ class TraceController extends Controller
         $driver = DB::getDriverName();
         $query = DB::table('splitters')
             ->join('closures', 'closures.id', '=', 'splitters.closure_id')
-            ->join('manholes', 'manholes.id', '=', 'closures.manhole_id')
+            ->leftJoin('manholes', 'manholes.id', '=', 'closures.manhole_id')
+            ->leftJoin('towers', 'towers.id', '=', 'closures.tower_id')
             ->where('splitters.id', $id);
 
-        return $this->pointGeometryFromJoin($query, 'manholes', $driver);
+        if ($driver === 'pgsql') {
+            $row = $query
+                ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom))::json as geo"))
+                ->first();
+            $geometry = $this->normalizeGeo($row->geo ?? null);
+            return $this->isValidGeometry($geometry) ? $geometry : null;
+        }
+
+        $row = $query
+            ->select(
+                DB::raw('COALESCE(manholes.lng, towers.lng) as lng'),
+                DB::raw('COALESCE(manholes.lat, towers.lat) as lat'),
+            )
+            ->first();
+        if (!$row) {
+            return null;
+        }
+
+        return $this->pointGeometry($row->lng ?? null, $row->lat ?? null);
     }
 
     private function odfPortGeometry(int $id): ?array
@@ -662,10 +720,29 @@ class TraceController extends Controller
         $query = DB::table('splitter_ports')
             ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
             ->join('closures', 'closures.id', '=', 'splitters.closure_id')
-            ->join('manholes', 'manholes.id', '=', 'closures.manhole_id')
+            ->leftJoin('manholes', 'manholes.id', '=', 'closures.manhole_id')
+            ->leftJoin('towers', 'towers.id', '=', 'closures.tower_id')
             ->where('splitter_ports.id', $id);
 
-        return $this->pointGeometryFromJoin($query, 'manholes', $driver);
+        if ($driver === 'pgsql') {
+            $row = $query
+                ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom))::json as geo"))
+                ->first();
+            $geometry = $this->normalizeGeo($row->geo ?? null);
+            return $this->isValidGeometry($geometry) ? $geometry : null;
+        }
+
+        $row = $query
+            ->select(
+                DB::raw('COALESCE(manholes.lng, towers.lng) as lng'),
+                DB::raw('COALESCE(manholes.lat, towers.lat) as lat'),
+            )
+            ->first();
+        if (!$row) {
+            return null;
+        }
+
+        return $this->pointGeometry($row->lng ?? null, $row->lat ?? null);
     }
 
     private function oltPortGeometry(int $id): ?array

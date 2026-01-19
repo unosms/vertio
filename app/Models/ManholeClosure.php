@@ -10,11 +10,16 @@ class ManholeClosure extends Model
 {
     protected $table = 'closures';
 
-    protected $fillable = ['manhole_id', 'name'];
+    protected $fillable = ['manhole_id', 'tower_id', 'name'];
 
     public function manhole(): BelongsTo
     {
         return $this->belongsTo(Manhole::class);
+    }
+
+    public function tower(): BelongsTo
+    {
+        return $this->belongsTo(Tower::class);
     }
 
     public function splitters(): HasMany

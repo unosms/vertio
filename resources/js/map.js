@@ -8,10 +8,16 @@ const panelTitleEl = document.getElementById("panel-title");
 const panelViews = document.querySelectorAll("[data-panel]");
 const panelCreateView = document.getElementById("panel-create");
 const sidebarButtons = document.querySelectorAll("[data-sidebar-tool]");
+const sidebarActionButtons = document.querySelectorAll("[data-action]");
 const basemapToggleBtn = document.getElementById("basemap-toggle");
+const searchInput = document.getElementById("map-search-input");
+const searchBtn = document.getElementById("map-search-btn");
+const searchResultsEl = document.getElementById("map-search-results");
+const searchWrap = document.getElementById("map-search");
 const layerToggles = {
     sites: document.getElementById("layer-sites"),
     manholes: document.getElementById("layer-manholes"),
+    towers: document.getElementById("layer-towers"),
     buildings: document.getElementById("layer-buildings"),
     cables: document.getElementById("layer-cables"),
 };
@@ -32,6 +38,10 @@ let currentSite = null;
 let traceCableIds = [];
 let traceNodeGeometry = {};
 let currentTraceHighlight = null;
+let searchDebounce = null;
+let searchMarker = null;
+let searchToken = 0;
+let searchResults = [];
 
 let isSatellite = false;
 let activeSidebarTool = "info";
@@ -39,6 +49,7 @@ let activeSidebarTool = "info";
 const TOOL_LABELS = {
     site: "Add Site",
     manhole: "Add Manhole",
+    tower: "Add Tower",
     building: "Add Building",
     cable: "Draw Cable",
     "connect-ports": "Connect Ports",
@@ -56,6 +67,7 @@ const SIDEBAR_TOOL_LABELS = {
 const LAYER_GROUPS = {
     sites: ["sites"],
     manholes: ["manholes"],
+    towers: ["towers"],
     buildings: ["buildings"],
     cables: ["cables", "cables-highlight"],
 };
@@ -63,6 +75,7 @@ const LAYER_GROUPS = {
 const layerVisibility = {
     sites: true,
     manholes: true,
+    towers: true,
     buildings: true,
     cables: true,
 };
@@ -70,6 +83,7 @@ const layerVisibility = {
 const PIN_COLORS = {
     site: "#f97316",
     manhole: "#0ea5a4",
+    tower: "#84cc16",
     building: "#2563eb",
 };
 
@@ -108,6 +122,24 @@ function drawBuildingInner(ctx, color) {
     ctx.fillRect(30, 27, 4, 5);
 }
 
+function drawTowerInner(ctx, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(32, 12);
+    ctx.lineTo(32, 32);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(26, 22);
+    ctx.lineTo(38, 22);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(32, 12, 4, 0, Math.PI);
+    ctx.stroke();
+}
+
 function createPinImageData(color, drawInner) {
     const size = 64;
     const canvas = document.createElement("canvas");
@@ -142,6 +174,11 @@ const PIN_ICONS = [
         id: "pin-manhole",
         color: PIN_COLORS.manhole,
         drawInner: drawManholeInner,
+    },
+    {
+        id: "pin-tower",
+        color: PIN_COLORS.tower,
+        drawInner: drawTowerInner,
     },
     {
         id: "pin-building",
@@ -259,11 +296,13 @@ function buildHoverPopup(feature) {
         const label =
             kind === "MANHOLE"
                 ? "Manhole"
-                : kind === "BUILDING"
-                  ? "Building"
-                  : kind === "CABLE"
-                    ? "Cable"
-                    : "Site";
+                : kind === "TOWER"
+                  ? "Tower"
+                  : kind === "BUILDING"
+                    ? "Building"
+                    : kind === "CABLE"
+                      ? "Cable"
+                      : "Site";
         title = `${label} ${id ?? ""}`.trim();
     }
 
@@ -272,6 +311,8 @@ function buildHoverPopup(feature) {
         rows += hoverRow("ID", id);
         rows += hoverRow("Type", props.type);
     } else if (kind === "MANHOLE") {
+        rows += hoverRow("ID", id);
+    } else if (kind === "TOWER") {
         rows += hoverRow("ID", id);
     } else if (kind === "BUILDING") {
         rows += hoverRow("ID", id);
@@ -320,6 +361,155 @@ function updateCableHighlight() {
     ]);
 }
 
+function setSearchResults(items) {
+    searchResults = items || [];
+    if (!searchResultsEl) {
+        return;
+    }
+    if (!searchResults.length) {
+        searchResultsEl.innerHTML =
+            '<div class="panel-search__empty">No results found.</div>';
+        searchResultsEl.classList.add("is-open");
+        return;
+    }
+
+    searchResultsEl.innerHTML = searchResults
+        .map((item, index) => {
+            const name = item.display_name || "Result";
+            const type = item.type || item.class || "";
+            const label = type ? `${type}` : "";
+            return `
+        <button class="panel-search__item" data-search-index="${index}" type="button">
+          ${escapeHtml(name)}
+          ${label ? `<small>${escapeHtml(label)}</small>` : ""}
+        </button>
+      `;
+        })
+        .join("");
+    searchResultsEl.classList.add("is-open");
+
+    const buttons = searchResultsEl.querySelectorAll("[data-search-index]");
+    buttons.forEach((btn) => {
+        btn.onclick = () => {
+            const idx = Number(btn.getAttribute("data-search-index"));
+            const result = searchResults[idx];
+            if (result) {
+                selectSearchResult(result);
+            }
+        };
+    });
+}
+
+function clearSearchResults() {
+    searchResults = [];
+    if (!searchResultsEl) return;
+    searchResultsEl.innerHTML = "";
+    searchResultsEl.classList.remove("is-open");
+}
+
+function setSearchMarker(lng, lat) {
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+    if (!searchMarker) {
+        searchMarker = new maplibregl.Marker({ color: "#f97316" });
+    }
+    searchMarker.setLngLat([lng, lat]).addTo(map);
+}
+
+function selectSearchResult(result) {
+    const lng = Number(result.lon);
+    const lat = Number(result.lat);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+        return;
+    }
+    map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 16) });
+    setSearchMarker(lng, lat);
+    if (searchInput) {
+        searchInput.value = result.display_name || searchInput.value;
+    }
+    clearSearchResults();
+}
+
+async function searchLocations(query) {
+    if (!query) {
+        clearSearchResults();
+        return;
+    }
+    const token = ++searchToken;
+    const url =
+        "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&addressdetails=1&q=" +
+        encodeURIComponent(query);
+    try {
+        const res = await fetch(url, {
+            headers: {
+                Accept: "application/json",
+            },
+        });
+        if (!res.ok) {
+            throw new Error(`Search failed (${res.status})`);
+        }
+        const results = await res.json();
+        if (token !== searchToken) {
+            return;
+        }
+        setSearchResults(results || []);
+    } catch (err) {
+        console.error(err);
+        if (token !== searchToken) {
+            return;
+        }
+        if (searchResultsEl) {
+            searchResultsEl.innerHTML =
+                '<div class="panel-search__empty">Search is unavailable right now.</div>';
+            searchResultsEl.classList.add("is-open");
+        }
+    }
+}
+
+function initMapSearch() {
+    if (!searchInput || !searchBtn) return;
+
+    searchBtn.onclick = () => {
+        const query = searchInput.value.trim();
+        searchLocations(query);
+    };
+
+    searchInput.addEventListener("input", () => {
+        const query = searchInput.value.trim();
+        if (!query) {
+            clearSearchResults();
+            return;
+        }
+        if (searchDebounce) {
+            window.clearTimeout(searchDebounce);
+        }
+        searchDebounce = window.setTimeout(() => {
+            searchLocations(query);
+        }, 300);
+    });
+
+    searchInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            if (searchResults.length) {
+                selectSearchResult(searchResults[0]);
+                return;
+            }
+            searchLocations(searchInput.value.trim());
+        }
+        if (event.key === "Escape") {
+            clearSearchResults();
+        }
+    });
+
+    if (searchWrap) {
+        document.addEventListener("click", (event) => {
+            if (!searchWrap.contains(event.target)) {
+                clearSearchResults();
+            }
+        });
+    }
+}
+
 function showHoverPopup(e) {
     const feature = e.features?.[0];
     if (!feature) return;
@@ -351,7 +541,7 @@ function handleHoverLeave() {
 }
 
 function bindHoverPopups() {
-    const layers = ["sites", "manholes", "buildings", "cables"];
+    const layers = ["sites", "manholes", "towers", "buildings", "cables"];
     layers.forEach((layerId) => {
         if (!map.getLayer(layerId)) return;
         map.off("mouseenter", layerId, handleHoverEnter);
@@ -402,7 +592,7 @@ function clearDetails() {
     clearTrace();
     if (detailsEl) {
         detailsEl.innerHTML =
-            '<div class="small">Click a site, manhole, building, or cable to view details.</div>';
+            '<div class="small">Click a site, manhole, tower, building, or cable to view details.</div>';
     }
 }
 
@@ -519,6 +709,13 @@ function setBasemap(nextSatellite) {
 function initSidebar() {
     sidebarButtons.forEach((btn) => {
         const toolKey = btn.getAttribute("data-sidebar-tool");
+        btn.onclick = () => {
+            if (toolKey) {
+                setActiveSidebarTool(toolKey);
+            }
+        };
+    });
+    sidebarActionButtons.forEach((btn) => {
         const action = btn.getAttribute("data-action");
         btn.onclick = () => {
             if (action === "zoom-in") {
@@ -527,10 +724,6 @@ function initSidebar() {
             }
             if (action === "zoom-out") {
                 map.zoomOut();
-                return;
-            }
-            if (toolKey) {
-                setActiveSidebarTool(toolKey);
             }
         };
     });
@@ -1736,6 +1929,153 @@ function renderManholeDetails(manhole) {
     bindTraceHandlers(detailsEl);
 }
 
+function renderTowerDetails(tower) {
+    clearTrace();
+    const closures = tower.closures || [];
+    const closuresHtml = closures.length
+        ? closures
+              .map((closure) => {
+                  const splitters = closure.splitters || [];
+                  const splittersHtml = splitters.length
+                      ? splitters
+                            .map((splitter) => {
+                                return `
+              <div class="splitter-item">
+                <div class="splitter-title">Splitter ${escapeHtml(splitter.ratio)} | In: ${escapeHtml(splitter.in_port_label)}</div>
+                <div class="closure-actions">
+                  <button class="btn btn-inline" data-splitter-delete="${splitter.id}">Delete Splitter</button>
+                </div>
+                ${renderSplitterPorts(splitter)}
+              </div>
+            `;
+                            })
+                            .join("")
+                      : '<div class="small">No splitters yet.</div>';
+
+                  return `
+          <div class="closure-item">
+            <div><b>${escapeHtml(closure.name)}</b></div>
+            <div class="small">ID: ${closure.id} | Splitters: ${splitters.length}</div>
+            <div class="closure-actions">
+              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:8">Add 1:8</button>
+              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:16">Add 1:16</button>
+              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:32">Add 1:32</button>
+              <button class="btn btn-inline" data-closure-delete="${closure.id}">Delete Box</button>
+            </div>
+            ${splittersHtml}
+          </div>
+        `;
+              })
+              .join("")
+        : '<div class="small">No boxes yet.</div>';
+
+    const towerName = tower.name || `Tower-${tower.id}`;
+    detailsEl.innerHTML = `
+      <h3>Tower</h3>
+      <div><b>${escapeHtml(towerName)}</b></div>
+      <div class="odf-meta">
+        <div>ID: ${tower.id}</div>
+      </div>
+      <button class="btn" id="tower-closure-add-btn">Add Box</button>
+      <button class="btn" id="tower-trace">Trace from Tower</button>
+      <button class="btn btn-ghost" id="tower-delete-btn">Delete Tower</button>
+      <div id="tower-closure-form" style="display:none;">
+        <h4 class="section-title">New Box</h4>
+        <input id="tower-closure-name" placeholder="Box name" value="Box-${Date.now()}" />
+        <button class="btn" id="tower-closure-save">Save Box</button>
+      </div>
+      <h4 class="section-title">Boxes</h4>
+      <div id="tower-closure-list">${closuresHtml}</div>
+      <div id="trace"></div>
+    `;
+
+    const addBtn = document.getElementById("tower-closure-add-btn");
+    const form = document.getElementById("tower-closure-form");
+    if (addBtn && form) {
+        addBtn.onclick = () => {
+            form.style.display =
+                form.style.display === "none" ? "block" : "none";
+        };
+    }
+
+    const traceBtn = document.getElementById("tower-trace");
+    if (traceBtn) {
+        traceBtn.onclick = () => {
+            runTrace("TOWER", tower.id);
+        };
+    }
+
+    const deleteBtn = document.getElementById("tower-delete-btn");
+    if (deleteBtn) {
+        deleteBtn.onclick = async () => {
+            if (!confirm("Delete this tower and its boxes?")) {
+                return;
+            }
+            await api(`/api/towers/${tower.id}`, "DELETE");
+            await loadFeatures();
+            await ensureLayers();
+            clearDetails();
+        };
+    }
+
+    const saveBtn = document.getElementById("tower-closure-save");
+    if (saveBtn) {
+        saveBtn.onclick = async () => {
+            const name =
+                document.getElementById("tower-closure-name").value || "Box";
+            await api(`/api/towers/${tower.id}/closures`, "POST", {
+                name,
+            });
+            await loadTowerDetails(tower.id);
+        };
+    }
+
+    const splitterButtons = detailsEl.querySelectorAll(
+        "[data-closure-id][data-ratio]",
+    );
+    splitterButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const closureId = Number(btn.getAttribute("data-closure-id"));
+            const ratio = btn.getAttribute("data-ratio");
+            await api(`/api/closures/${closureId}/splitters`, "POST", {
+                ratio,
+                in_port_label: "IN",
+            });
+            await loadTowerDetails(tower.id);
+        };
+    });
+
+    const closureDeleteButtons = detailsEl.querySelectorAll(
+        "[data-closure-delete]",
+    );
+    closureDeleteButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const closureId = Number(btn.getAttribute("data-closure-delete"));
+            if (!confirm("Delete this box and its splitters?")) {
+                return;
+            }
+            await api(`/api/closures/${closureId}`, "DELETE");
+            await loadTowerDetails(tower.id);
+        };
+    });
+
+    const splitterDeleteButtons = detailsEl.querySelectorAll(
+        "[data-splitter-delete]",
+    );
+    splitterDeleteButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const splitterId = Number(btn.getAttribute("data-splitter-delete"));
+            if (!confirm("Delete this splitter and its ports?")) {
+                return;
+            }
+            await api(`/api/splitters/${splitterId}`, "DELETE");
+            await loadTowerDetails(tower.id);
+        };
+    });
+
+    bindTraceHandlers(detailsEl);
+}
+
 function renderBuildingDetails(building) {
     clearTrace();
     const name = building.name || `Building-${building.id}`;
@@ -1776,7 +2116,7 @@ function renderCableDetails(cable) {
     clearTrace();
     if (!cable) {
         detailsEl.innerHTML =
-            '<div class="small">Click a site, manhole, building, or cable to view details.</div>';
+            '<div class="small">Click a site, manhole, tower, building, or cable to view details.</div>';
         return;
     }
 
@@ -1855,6 +2195,12 @@ async function loadBuildingDetails(buildingId) {
     await runTrace("BUILDING", building.id);
 }
 
+async function loadTowerDetails(towerId) {
+    const tower = await api(`/api/towers/${towerId}`);
+    renderTowerDetails(tower);
+    await runTrace("TOWER", tower.id);
+}
+
 async function loadManholeDetails(manholeId) {
     const manhole = await api(`/api/manholes/${manholeId}`);
     renderManholeDetails(manhole);
@@ -1865,7 +2211,7 @@ async function loadManholeDetails(manholeId) {
 async function loadFeatures() {
     const data = await api("/api/map/features");
 
-    for (const key of ["sites", "manholes", "buildings", "cables"]) {
+    for (const key of ["sites", "manholes", "towers", "buildings", "cables"]) {
         const srcId = `src-${key}`;
         if (map.getSource(srcId)) {
             map.getSource(srcId).setData(data[key]);
@@ -1946,6 +2292,7 @@ async function ensureLayers() {
 
     addSymbol("sites", "src-sites", "pin-site");
     addSymbol("manholes", "src-manholes", "pin-manhole");
+    addSymbol("towers", "src-towers", "pin-tower");
     addSymbol("buildings", "src-buildings", "pin-building");
 
     if (!map.getSource("trace-line")) {
@@ -2031,6 +2378,7 @@ function setTool(t) {
 
 document.getElementById("tool-site").onclick = () => setTool("site");
 document.getElementById("tool-manhole").onclick = () => setTool("manhole");
+document.getElementById("tool-tower").onclick = () => setTool("tower");
 document.getElementById("tool-building").onclick = () => setTool("building");
 document.getElementById("tool-cable").onclick = () => setTool("cable");
 const connectPortsBtn = document.getElementById("tool-connect-ports");
@@ -2041,6 +2389,7 @@ document.getElementById("tool-cancel").onclick = () => setTool(null);
 
 initSidebar();
 initCabinetModal();
+initMapSearch();
 const panelEl = document.querySelector(".panel");
 if (panelEl) {
     panelEl.addEventListener("scroll", schedulePortWireRender, {
@@ -2093,6 +2442,25 @@ function assetCreateForm(kind, lngLat) {
         };
     }
 
+    if (kind === "tower") {
+        renderForm(`
+      <h4>Add Tower</h4>
+      <input id="name" placeholder="Tower name (optional)" />
+      <button class="btn" id="save">Save</button>
+    `);
+        document.getElementById("save").onclick = async () => {
+            await api("/api/towers", "POST", {
+                name: document.getElementById("name").value || null,
+                lng: lngLat.lng,
+                lat: lngLat.lat,
+            });
+
+            await loadFeatures();
+            await ensureLayers();
+            setTool(null);
+        };
+    }
+
     if (kind === "building") {
         renderForm(`
       <h4>Add Building</h4>
@@ -2126,6 +2494,9 @@ function formatEndpointLabel(type, id, label) {
 }
 
 function confirmConnection(a, b) {
+    if (!a || !b || !a.type || !b.type) {
+        return false;
+    }
     const aLabel = formatEndpointLabel(a.type, a.id, a.label);
     const bLabel = formatEndpointLabel(b.type, b.id, b.label);
     return confirm(`Connect ${aLabel} to ${bLabel}?`);
@@ -2295,7 +2666,7 @@ function handlePortDragOver(event, node) {
         return;
     }
     const target = getPortData(node);
-    if (!isPortType(target.type)) {
+    if (!target || !isPortType(target.type)) {
         return;
     }
     if (isPortConnected(target.type, target.id)) {
@@ -2464,7 +2835,7 @@ function cableForm() {
 }
 
 function pickAssetFromClick(e) {
-    const layers = ["sites", "manholes", "buildings"];
+    const layers = ["sites", "manholes", "towers", "buildings"];
     const features = map.queryRenderedFeatures(e.point, { layers });
     if (!features.length) return null;
     const f = features[0];
@@ -2483,6 +2854,13 @@ function pickSiteFromClick(e) {
 
 function pickManholeFromClick(e) {
     const features = map.queryRenderedFeatures(e.point, { layers: ["manholes"] });
+    if (!features.length) return null;
+    const f = features[0];
+    return { id: Number(f.properties.id) };
+}
+
+function pickTowerFromClick(e) {
+    const features = map.queryRenderedFeatures(e.point, { layers: ["towers"] });
     if (!features.length) return null;
     const f = features[0];
     return { id: Number(f.properties.id) };
@@ -2508,30 +2886,40 @@ map.on("click", (e) => {
             return;
         }
         const site = pickSiteFromClick(e);
-        if (site) {
-            loadSiteDetails(site.id);
-        } else {
-            const manhole = pickManholeFromClick(e);
-            if (manhole) {
-                loadManholeDetails(manhole.id);
+            if (site) {
+                loadSiteDetails(site.id);
             } else {
-                const building = pickBuildingFromClick(e);
-                if (building) {
-                    loadBuildingDetails(building.id);
+                const manhole = pickManholeFromClick(e);
+                if (manhole) {
+                    loadManholeDetails(manhole.id);
                 } else {
-                    const cable = pickCableFromClick(e);
-                    if (cable) {
-                        loadCableDetails(cable.id);
+                    const tower = pickTowerFromClick(e);
+                    if (tower) {
+                        loadTowerDetails(tower.id);
                     } else {
-                        clearDetails();
+                        const building = pickBuildingFromClick(e);
+                        if (building) {
+                            loadBuildingDetails(building.id);
+                        } else {
+                            const cable = pickCableFromClick(e);
+                            if (cable) {
+                                loadCableDetails(cable.id);
+                            } else {
+                                clearDetails();
+                            }
+                        }
                     }
                 }
             }
-        }
         return;
     }
 
-    if (tool === "site" || tool === "manhole" || tool === "building") {
+    if (
+        tool === "site" ||
+        tool === "manhole" ||
+        tool === "tower" ||
+        tool === "building"
+    ) {
         assetCreateForm(tool, e.lngLat);
         return;
     }

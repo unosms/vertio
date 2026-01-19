@@ -14,6 +14,7 @@ class ConnectionController extends Controller
         'SITE',
         'MANHOLE',
         'BUILDING',
+        'TOWER',
         'CABLE',
         'FIBER',
         'ODF',

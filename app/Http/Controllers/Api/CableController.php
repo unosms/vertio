@@ -40,9 +40,9 @@ class CableController extends Controller
             'fiber_count' => ['required', 'integer', 'min:1', 'max:1728'],
             'tube_count'  => ['required', 'integer', 'min:1', 'max:144'],
 
-            'a.type' => ['required', 'in:SITE,MANHOLE,BUILDING'],
+            'a.type' => ['required', 'in:SITE,MANHOLE,BUILDING,TOWER'],
             'a.id'   => ['required', 'integer', 'min:1'],
-            'b.type' => ['required', 'in:SITE,MANHOLE,BUILDING'],
+            'b.type' => ['required', 'in:SITE,MANHOLE,BUILDING,TOWER'],
             'b.id'   => ['required', 'integer', 'min:1'],
 
             'route' => ['required', 'array', 'min:2'],

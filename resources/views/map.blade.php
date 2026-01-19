@@ -534,6 +534,61 @@
     .panel-ports {
       margin-top: 18px;
     }
+    .panel-search {
+      position: relative;
+      padding: 10px 16px 6px;
+      border-bottom: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .panel-search__field {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .panel-search__field input {
+      flex: 1;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      padding: 0 12px;
+      font-size: 12px;
+      color: #0f172a;
+      background: #ffffff;
+    }
+    .panel-search__results {
+      position: absolute;
+      top: calc(100% - 4px);
+      left: 16px;
+      right: 16px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      box-shadow: 0 18px 36px rgba(15, 23, 42, 0.18);
+      padding: 6px;
+      display: none;
+      z-index: 40;
+      max-height: 260px;
+      overflow: auto;
+    }
+    .panel-search__results.is-open { display: block; }
+    .panel-search__item {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 12px;
+      color: #0f172a;
+    }
+    .panel-search__item:hover { background: #f1f5f9; }
+    .panel-search__item small { display: block; color: #64748b; font-size: 10px; }
+    .panel-search__empty {
+      padding: 8px 10px;
+      font-size: 12px;
+      color: #64748b;
+    }
     .maplibregl-popup.hover-popup { pointer-events: none; }
     .maplibregl-popup.hover-popup .maplibregl-popup-content {
       background: linear-gradient(160deg, #ffffff, #f8fafc);
@@ -577,6 +632,7 @@
     .hover-card__row span:first-child { color: #64748b; }
     .hover-card--site { border-color: #f97316; }
     .hover-card--manhole { border-color: #0ea5a4; }
+    .hover-card--tower { border-color: #84cc16; }
     .hover-card--building { border-color: #2563eb; }
     .hover-card--cable { border-color: #475569; }
     body.modal-open { overflow: hidden; }
@@ -918,6 +974,13 @@
             <button class="btn btn-ghost panel-clear" id="tool-cancel">Clear</button>
           </div>
         </header>
+        <div class="panel-search" id="map-search">
+          <div class="panel-search__field">
+            <input id="map-search-input" placeholder="Search location..." autocomplete="off" />
+            <button class="btn btn-inline" id="map-search-btn" type="button">Search</button>
+          </div>
+          <div id="map-search-results" class="panel-search__results"></div>
+        </div>
 
         <div class="panel-content">
           <section class="panel-view is-active" data-panel="info">
@@ -925,7 +988,7 @@
               <h3>Info</h3>
             </div>
             <div id="details" class="card">
-              <div class="small">Click a site, manhole, building, or cable to view details.</div>
+              <div class="small">Click a site, manhole, tower, building, or cable to view details.</div>
             </div>
             <div class="card">
               <h4 class="section-title">Tips</h4>
@@ -956,6 +1019,10 @@
                   Manholes
                 </label>
                 <label class="layer-toggle">
+                  <input type="checkbox" id="layer-towers" checked />
+                  Towers
+                </label>
+                <label class="layer-toggle">
                   <input type="checkbox" id="layer-buildings" checked />
                   Buildings
                 </label>
@@ -974,6 +1041,7 @@
             <div class="tool-grid">
               <button class="tool-btn panel-tool-btn" id="tool-site" data-tool="site">Add Site</button>
               <button class="tool-btn panel-tool-btn" id="tool-manhole" data-tool="manhole">Add Manhole</button>
+              <button class="tool-btn panel-tool-btn" id="tool-tower" data-tool="tower">Add Tower</button>
               <button class="tool-btn panel-tool-btn" id="tool-building" data-tool="building">Add Building</button>
             </div>
             <div class="small">Pick a tool, then click the map.</div>
