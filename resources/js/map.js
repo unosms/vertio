@@ -14,6 +14,17 @@ const searchInput = document.getElementById("map-search-input");
 const searchBtn = document.getElementById("map-search-btn");
 const searchResultsEl = document.getElementById("map-search-results");
 const searchWrap = document.getElementById("map-search");
+const actionModal = document.getElementById("action-modal");
+const actionModalTitle = document.getElementById("action-modal-title");
+const actionModalMessage = document.getElementById("action-modal-message");
+const actionModalEyebrow = document.getElementById("action-modal-eyebrow");
+const actionModalCancel = document.getElementById("action-modal-cancel");
+const actionModalConfirm = document.getElementById("action-modal-confirm");
+const actionModalField = document.getElementById("action-modal-field");
+const actionModalInput = document.getElementById("action-modal-input");
+const actionModalLabel = document.getElementById("action-modal-label");
+const actionModalHint = document.getElementById("action-modal-hint");
+const actionModalError = document.getElementById("action-modal-error");
 const layerToggles = {
     sites: document.getElementById("layer-sites"),
     manholes: document.getElementById("layer-manholes"),
@@ -42,6 +53,7 @@ let searchDebounce = null;
 let searchMarker = null;
 let searchToken = 0;
 let searchResults = [];
+let actionModalState = null;
 
 let isSatellite = false;
 let activeSidebarTool = "info";
@@ -252,7 +264,12 @@ async function api(url, method = "GET", body = null) {
     if (!res.ok) {
         const txt = await res.text();
         console.error("API error:", url, txt);
-        alert("API error:\n" + url + "\n" + txt.slice(0, 300));
+        await showAlert(`API error:\n${url}\n${txt.slice(0, 300)}`, {
+            title: "API error",
+            tone: "danger",
+            eyebrow: "Request failed",
+            confirmText: "Close",
+        });
         throw new Error(txt);
     }
     return res.json();
@@ -508,6 +525,286 @@ function initMapSearch() {
             }
         });
     }
+}
+
+function updateModalLock() {
+    const cabinetOpen = document.querySelector(".cabinet-modal.is-open");
+    const actionOpen =
+        actionModal && actionModal.classList.contains("is-open");
+    document.body.classList.toggle("modal-open", !!(cabinetOpen || actionOpen));
+}
+
+function setActionModalError(message) {
+    if (!actionModalError) return;
+    if (message) {
+        actionModalError.textContent = message;
+        actionModalError.classList.add("is-visible");
+        return;
+    }
+    actionModalError.textContent = "";
+    actionModalError.classList.remove("is-visible");
+}
+
+function setActionModalOpen(open) {
+    if (!actionModal) return;
+    actionModal.classList.toggle("is-open", open);
+    actionModal.setAttribute("aria-hidden", open ? "false" : "true");
+    updateModalLock();
+}
+
+function closeActionModal(result) {
+    if (!actionModalState) return;
+    const resolver = actionModalState.resolve;
+    actionModalState = null;
+    setActionModalError(null);
+    setActionModalOpen(false);
+    if (resolver) {
+        resolver(result);
+    }
+}
+
+function applyActionModalTone(tone) {
+    if (!actionModal) return;
+    actionModal.classList.remove("action-modal--danger", "action-modal--info");
+    if (tone === "danger") {
+        actionModal.classList.add("action-modal--danger");
+        return;
+    }
+    actionModal.classList.add("action-modal--info");
+}
+
+function openActionModal(options = {}) {
+    if (!actionModal || !actionModalConfirm || !actionModalCancel) {
+        console.warn("Action modal not found, skipping modal prompt.");
+        return Promise.resolve({ confirmed: false, value: null });
+    }
+
+    if (actionModalState?.resolve) {
+        actionModalState.resolve({ confirmed: false, value: null });
+    }
+
+    const tone = options.tone || "info";
+    applyActionModalTone(tone);
+    actionModal.classList.toggle("action-modal--single", !!options.hideCancel);
+
+    if (actionModalTitle) {
+        actionModalTitle.textContent = options.title || "Confirm";
+    }
+    if (actionModalMessage) {
+        actionModalMessage.textContent = options.message || "";
+    }
+    if (actionModalEyebrow) {
+        actionModalEyebrow.textContent =
+            options.eyebrow || (tone === "danger" ? "Please confirm" : "Action required");
+    }
+
+    actionModalConfirm.textContent = options.confirmText || "Confirm";
+    actionModalConfirm.classList.toggle("btn-danger", tone === "danger");
+    actionModalCancel.textContent = options.cancelText || "Cancel";
+    actionModalCancel.style.display = options.hideCancel ? "none" : "";
+
+    const inputConfig = options.input || null;
+    if (actionModalField && actionModalInput) {
+        if (inputConfig) {
+            actionModalField.style.display = "flex";
+            actionModalInput.type = inputConfig.type || "text";
+            actionModalInput.value =
+                inputConfig.value === null || inputConfig.value === undefined
+                    ? ""
+                    : String(inputConfig.value);
+            actionModalInput.placeholder = inputConfig.placeholder || "";
+            if (actionModalInput.type === "number") {
+                actionModalInput.step = "1";
+            } else {
+                actionModalInput.removeAttribute("step");
+            }
+            if (inputConfig.min !== undefined && inputConfig.min !== null) {
+                actionModalInput.min = String(inputConfig.min);
+            } else {
+                actionModalInput.removeAttribute("min");
+            }
+            if (inputConfig.max !== undefined && inputConfig.max !== null) {
+                actionModalInput.max = String(inputConfig.max);
+            } else {
+                actionModalInput.removeAttribute("max");
+            }
+            if (actionModalLabel) {
+                actionModalLabel.textContent = inputConfig.label || "Value";
+            }
+            if (actionModalHint) {
+                actionModalHint.textContent = inputConfig.hint || "";
+                actionModalHint.style.display = inputConfig.hint ? "block" : "none";
+            }
+        } else {
+            actionModalField.style.display = "none";
+            actionModalInput.value = "";
+        }
+    }
+
+    setActionModalError(null);
+    setActionModalOpen(true);
+
+    window.setTimeout(() => {
+        if (inputConfig && actionModalInput) {
+            actionModalInput.focus();
+            actionModalInput.select();
+            return;
+        }
+        actionModalConfirm.focus();
+    }, 0);
+
+    return new Promise((resolve) => {
+        actionModalState = { resolve, options };
+    });
+}
+
+function submitActionModal() {
+    if (!actionModalState) return;
+    const options = actionModalState.options || {};
+    const inputConfig = options.input || null;
+    let value = null;
+
+    if (inputConfig && actionModalInput) {
+        const raw = actionModalInput.value ?? "";
+        const trimmed = String(raw).trim();
+        if (inputConfig.required && !trimmed) {
+            setActionModalError("This field is required.");
+            actionModalInput.focus();
+            return;
+        }
+        if (inputConfig.type === "number") {
+            const parsed = Number.parseInt(trimmed, 10);
+            if (!Number.isFinite(parsed)) {
+                setActionModalError("Enter a valid number.");
+                actionModalInput.focus();
+                return;
+            }
+            if (inputConfig.min !== undefined && parsed < inputConfig.min) {
+                setActionModalError(`Enter a value >= ${inputConfig.min}.`);
+                actionModalInput.focus();
+                return;
+            }
+            if (inputConfig.max !== undefined && parsed > inputConfig.max) {
+                setActionModalError(`Enter a value <= ${inputConfig.max}.`);
+                actionModalInput.focus();
+                return;
+            }
+            value = parsed;
+        } else {
+            value = trimmed ? trimmed : null;
+        }
+    }
+
+    closeActionModal({ confirmed: true, value });
+}
+
+function initActionModal() {
+    if (!actionModal) return;
+    const backdrop = actionModal.querySelector("[data-action-dismiss]");
+    if (backdrop) {
+        backdrop.onclick = () =>
+            closeActionModal({ confirmed: false, value: null });
+    }
+    if (actionModalCancel) {
+        actionModalCancel.onclick = () =>
+            closeActionModal({ confirmed: false, value: null });
+    }
+    if (actionModalConfirm) {
+        actionModalConfirm.onclick = () => submitActionModal();
+    }
+    if (actionModalInput) {
+        actionModalInput.addEventListener("input", () => setActionModalError(null));
+    }
+    document.addEventListener("keydown", (event) => {
+        if (!actionModal.classList.contains("is-open")) {
+            return;
+        }
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeActionModal({ confirmed: false, value: null });
+            return;
+        }
+        if (event.key === "Enter") {
+            event.preventDefault();
+            submitActionModal();
+        }
+    });
+}
+
+async function showAlert(message, options = {}) {
+    await openActionModal({
+        title: options.title || "Notice",
+        message,
+        confirmText: options.confirmText || "OK",
+        cancelText: "",
+        hideCancel: true,
+        tone: options.tone || "info",
+        eyebrow: options.eyebrow || "System message",
+    });
+}
+
+async function confirmAction(message, options = {}) {
+    const result = await openActionModal({
+        title: options.title || "Confirm action",
+        message,
+        confirmText: options.confirmText || "Confirm",
+        cancelText: options.cancelText || "Cancel",
+        tone: options.tone || "info",
+        eyebrow: options.eyebrow || "Please confirm",
+    });
+    return !!result.confirmed;
+}
+
+async function confirmDanger(message, options = {}) {
+    return confirmAction(message, {
+        title: options.title || "Confirm deletion",
+        confirmText: options.confirmText || "Delete",
+        cancelText: options.cancelText || "Cancel",
+        tone: "danger",
+        eyebrow: options.eyebrow || "Destructive action",
+    });
+}
+
+async function promptText(message, options = {}) {
+    const result = await openActionModal({
+        title: options.title || "Add note",
+        message,
+        confirmText: options.confirmText || "Save",
+        cancelText: options.cancelText || "Cancel",
+        tone: options.tone || "info",
+        eyebrow: options.eyebrow || "Input required",
+        input: {
+            type: "text",
+            label: options.label || "Value",
+            placeholder: options.placeholder || "",
+            value: options.value || "",
+            hint: options.hint || "",
+            required: !!options.required,
+        },
+    });
+    return result.confirmed ? result.value : null;
+}
+
+async function promptInteger(label, defaultValue, options = {}) {
+    const result = await openActionModal({
+        title: options.title || "Enter value",
+        message: label,
+        confirmText: options.confirmText || "Save",
+        cancelText: options.cancelText || "Cancel",
+        tone: options.tone || "info",
+        eyebrow: options.eyebrow || "Input required",
+        input: {
+            type: "number",
+            label: options.label || label,
+            placeholder: options.placeholder || "",
+            value: defaultValue ?? "",
+            min: options.min,
+            max: options.max,
+            hint: options.hint || "",
+            required: true,
+        },
+    });
+    return result.confirmed ? result.value : null;
 }
 
 function showHoverPopup(e) {
@@ -1258,14 +1555,14 @@ function renderOdfView(odf) {
                 trays[0]?.ports?.length !== undefined
                     ? trays[0].ports.length
                     : 12;
-            const trayNo = promptInteger("Panel number", defaultTrayNo, {
+            const trayNo = await promptInteger("Panel number", defaultTrayNo, {
                 min: 1,
                 max: 96,
             });
             if (trayNo === null) {
                 return;
             }
-            const portsCount = promptInteger(
+            const portsCount = await promptInteger(
                 "Ports in this panel",
                 defaultPorts,
                 { min: 0, max: 96 },
@@ -1298,14 +1595,14 @@ function renderOdfView(odf) {
                 return;
             }
             const ports = tray.ports || [];
-            const trayNo = promptInteger("Panel number", tray.tray_no, {
+            const trayNo = await promptInteger("Panel number", tray.tray_no, {
                 min: 1,
                 max: 96,
             });
             if (trayNo === null) {
                 return;
             }
-            const portsCount = promptInteger(
+            const portsCount = await promptInteger(
                 "Ports in this panel",
                 ports.length,
                 { min: 0, max: 96 },
@@ -1323,7 +1620,12 @@ function renderOdfView(odf) {
                 const message = hasConnections
                     ? "This will remove connected ports and their cables. Continue?"
                     : "Remove extra ports from this panel?";
-                if (!confirm(message)) {
+                const confirmed = await confirmAction(message, {
+                    title: "Reduce ports",
+                    confirmText: hasConnections ? "Remove" : "Continue",
+                    tone: "danger",
+                });
+                if (!confirmed) {
                     return;
                 }
             }
@@ -1358,7 +1660,10 @@ function renderOdfView(odf) {
             const message = hasConnections
                 ? "Delete this panel and remove connected cables?"
                 : "Delete this panel and its ports?";
-            if (!confirm(message)) {
+            const confirmed = await confirmDanger(message, {
+                confirmText: "Delete",
+            });
+            if (!confirmed) {
                 return;
             }
             await api(`/api/odf-trays/${trayId}`, "DELETE");
@@ -1488,7 +1793,7 @@ function renderOltView(olt) {
                 boards[0]?.ports?.length !== undefined
                     ? boards[0].ports.length
                     : 16;
-            const slotNumber = promptInteger(
+            const slotNumber = await promptInteger(
                 "Board slot number",
                 defaultSlot,
                 { min: 1, max: 96 },
@@ -1496,7 +1801,7 @@ function renderOltView(olt) {
             if (slotNumber === null) {
                 return;
             }
-            const portsCount = promptInteger(
+            const portsCount = await promptInteger(
                 "Ports in this board",
                 defaultPorts,
                 { min: 0, max: 96 },
@@ -1529,7 +1834,7 @@ function renderOltView(olt) {
                 return;
             }
             const ports = board.ports || [];
-            const slotNumber = promptInteger(
+            const slotNumber = await promptInteger(
                 "Board slot number",
                 board.slot_number,
                 { min: 1, max: 96 },
@@ -1537,7 +1842,7 @@ function renderOltView(olt) {
             if (slotNumber === null) {
                 return;
             }
-            const portsCount = promptInteger(
+            const portsCount = await promptInteger(
                 "Ports in this board",
                 ports.length,
                 { min: 0, max: 96 },
@@ -1555,7 +1860,12 @@ function renderOltView(olt) {
                 const message = hasConnections
                     ? "This will remove connected ports and their cables. Continue?"
                     : "Remove extra ports from this board?";
-                if (!confirm(message)) {
+                const confirmed = await confirmAction(message, {
+                    title: "Reduce ports",
+                    confirmText: hasConnections ? "Remove" : "Continue",
+                    tone: "danger",
+                });
+                if (!confirmed) {
                     return;
                 }
             }
@@ -1590,7 +1900,10 @@ function renderOltView(olt) {
             const message = hasConnections
                 ? "Delete this board and remove connected cables?"
                 : "Delete this board and its ports?";
-            if (!confirm(message)) {
+            const confirmed = await confirmDanger(message, {
+                confirmText: "Delete",
+            });
+            if (!confirmed) {
                 return;
             }
             await api(`/api/olt-boards/${boardId}`, "DELETE");
@@ -1847,7 +2160,7 @@ function openCabinetModal(site) {
     renderCabinetModal(targetSite);
     modal.classList.add("is-open");
     modal.setAttribute("aria-hidden", "false");
-    document.body.classList.add("modal-open");
+    updateModalLock();
     updatePortDragState();
 }
 
@@ -1856,7 +2169,7 @@ function closeCabinetModal() {
     if (!modal) return;
     modal.classList.remove("is-open");
     modal.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("modal-open");
+    updateModalLock();
     updatePortDragState();
 }
 
@@ -1875,6 +2188,9 @@ function initCabinetModal() {
     }
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
+            if (actionModal && actionModal.classList.contains("is-open")) {
+                return;
+            }
             closeCabinetModal();
         }
     });
@@ -2151,7 +2467,10 @@ function renderSiteDetails(site) {
     const deleteBtn = document.getElementById("site-delete-btn");
     if (deleteBtn) {
         deleteBtn.onclick = async () => {
-            if (!confirm("Delete this site and its ODFs/OLTs?")) {
+            const confirmed = await confirmDanger(
+                "Delete this site and its ODFs/OLTs?",
+            );
+            if (!confirmed) {
                 return;
             }
             await api(`/api/sites/${site.id}`, "DELETE");
@@ -2250,7 +2569,10 @@ function renderSiteDetails(site) {
     odfDeleteButtons.forEach((btn) => {
         btn.onclick = async () => {
             const odfId = Number(btn.getAttribute("data-odf-delete"));
-            if (!confirm("Delete this ODF and its panels/ports?")) {
+            const confirmed = await confirmDanger(
+                "Delete this ODF and its panels/ports?",
+            );
+            if (!confirmed) {
                 return;
             }
             await api(`/api/odfs/${odfId}`, "DELETE");
@@ -2262,7 +2584,10 @@ function renderSiteDetails(site) {
     oltDeleteButtons.forEach((btn) => {
         btn.onclick = async () => {
             const oltId = Number(btn.getAttribute("data-olt-delete"));
-            if (!confirm("Delete this OLT and its boards/ports?")) {
+            const confirmed = await confirmDanger(
+                "Delete this OLT and its boards/ports?",
+            );
+            if (!confirmed) {
                 return;
             }
             await api(`/api/olts/${oltId}`, "DELETE");
@@ -2347,7 +2672,10 @@ function renderManholeDetails(manhole) {
     const deleteBtn = document.getElementById("manhole-delete-btn");
     if (deleteBtn) {
         deleteBtn.onclick = async () => {
-            if (!confirm("Delete this manhole and its closures?")) {
+            const confirmed = await confirmDanger(
+                "Delete this manhole and its closures?",
+            );
+            if (!confirmed) {
                 return;
             }
             await api(`/api/manholes/${manhole.id}`, "DELETE");
@@ -2390,7 +2718,10 @@ function renderManholeDetails(manhole) {
     closureDeleteButtons.forEach((btn) => {
         btn.onclick = async () => {
             const closureId = Number(btn.getAttribute("data-closure-delete"));
-            if (!confirm("Delete this closure and its splitters?")) {
+            const confirmed = await confirmDanger(
+                "Delete this closure and its splitters?",
+            );
+            if (!confirmed) {
                 return;
             }
             await api(`/api/closures/${closureId}`, "DELETE");
@@ -2404,7 +2735,10 @@ function renderManholeDetails(manhole) {
     splitterDeleteButtons.forEach((btn) => {
         btn.onclick = async () => {
             const splitterId = Number(btn.getAttribute("data-splitter-delete"));
-            if (!confirm("Delete this splitter and its ports?")) {
+            const confirmed = await confirmDanger(
+                "Delete this splitter and its ports?",
+            );
+            if (!confirmed) {
                 return;
             }
             await api(`/api/splitters/${splitterId}`, "DELETE");
@@ -2494,7 +2828,10 @@ function renderTowerDetails(tower) {
     const deleteBtn = document.getElementById("tower-delete-btn");
     if (deleteBtn) {
         deleteBtn.onclick = async () => {
-            if (!confirm("Delete this tower and its boxes?")) {
+            const confirmed = await confirmDanger(
+                "Delete this tower and its boxes?",
+            );
+            if (!confirmed) {
                 return;
             }
             await api(`/api/towers/${tower.id}`, "DELETE");
@@ -2537,7 +2874,10 @@ function renderTowerDetails(tower) {
     closureDeleteButtons.forEach((btn) => {
         btn.onclick = async () => {
             const closureId = Number(btn.getAttribute("data-closure-delete"));
-            if (!confirm("Delete this box and its splitters?")) {
+            const confirmed = await confirmDanger(
+                "Delete this box and its splitters?",
+            );
+            if (!confirmed) {
                 return;
             }
             await api(`/api/closures/${closureId}`, "DELETE");
@@ -2551,7 +2891,10 @@ function renderTowerDetails(tower) {
     splitterDeleteButtons.forEach((btn) => {
         btn.onclick = async () => {
             const splitterId = Number(btn.getAttribute("data-splitter-delete"));
-            if (!confirm("Delete this splitter and its ports?")) {
+            const confirmed = await confirmDanger(
+                "Delete this splitter and its ports?",
+            );
+            if (!confirmed) {
                 return;
             }
             await api(`/api/splitters/${splitterId}`, "DELETE");
@@ -2587,7 +2930,8 @@ function renderBuildingDetails(building) {
     const deleteBtn = document.getElementById("building-delete-btn");
     if (deleteBtn) {
         deleteBtn.onclick = async () => {
-            if (!confirm("Delete this building?")) {
+            const confirmed = await confirmDanger("Delete this building?");
+            if (!confirmed) {
                 return;
             }
             await api(`/api/buildings/${building.id}`, "DELETE");
@@ -2651,7 +2995,10 @@ function renderCableDetails(cable) {
     const deleteBtn = document.getElementById("cable-delete-btn");
     if (deleteBtn) {
         deleteBtn.onclick = async () => {
-            if (!confirm("Delete this cable and its fibers?")) {
+            const confirmed = await confirmDanger(
+                "Delete this cable and its fibers?",
+            );
+            if (!confirmed) {
                 return;
             }
             await api(`/api/cables/${cable.id}`, "DELETE");
@@ -2875,6 +3222,7 @@ document.getElementById("tool-cancel").onclick = () => setTool(null);
 
 initSidebar();
 initCabinetModal();
+initActionModal();
 initMapSearch();
 const panelEl = document.querySelector(".panel");
 if (panelEl) {
@@ -2979,47 +3327,36 @@ function formatEndpointLabel(type, id, label) {
     return `${type} #${id}`;
 }
 
-function confirmConnection(a, b) {
+async function confirmConnection(a, b) {
     if (!a || !b || !a.type || !b.type) {
         return false;
     }
     const aLabel = formatEndpointLabel(a.type, a.id, a.label);
     const bLabel = formatEndpointLabel(b.type, b.id, b.label);
-    return confirm(`Connect ${aLabel} to ${bLabel}?`);
+    return confirmAction(`Connect ${aLabel} to ${bLabel}?`, {
+        title: "Connect ports",
+        confirmText: "Connect",
+        cancelText: "Cancel",
+        tone: "info",
+        eyebrow: "Connection",
+    });
 }
 
-function promptConnectionNote() {
-    const note = prompt("Cable label (optional)", "");
-    if (note === null) {
+async function promptConnectionNote() {
+    const value = await promptText("Add a label for this connection (optional).", {
+        title: "Cable label",
+        confirmText: "Save",
+        cancelText: "Skip",
+        label: "Label",
+        placeholder: "Example: ODF-1 to OLT-2",
+        hint: "Leave empty to keep it unlabeled.",
+        required: false,
+    });
+    if (!value) {
         return null;
     }
-    const trimmed = note.trim();
+    const trimmed = value.trim();
     return trimmed ? trimmed : null;
-}
-
-function promptInteger(label, defaultValue, options = {}) {
-    const fallback =
-        defaultValue === null || defaultValue === undefined
-            ? ""
-            : String(defaultValue);
-    const value = prompt(label, fallback);
-    if (value === null) {
-        return null;
-    }
-    const parsed = Number.parseInt(value, 10);
-    if (!Number.isFinite(parsed)) {
-        alert("Please enter a valid number.");
-        return null;
-    }
-    if (options.min !== undefined && parsed < options.min) {
-        alert(`Please enter a number >= ${options.min}.`);
-        return null;
-    }
-    if (options.max !== undefined && parsed > options.max) {
-        alert(`Please enter a number <= ${options.max}.`);
-        return null;
-    }
-    return parsed;
 }
 
 function getPortData(node) {
@@ -3100,7 +3437,11 @@ async function connectEndpoints(a, b, note) {
 
 async function handleConnectClick(type, id, label) {
     if (!isPortType(type)) {
-        alert("Please select port endpoints only.");
+        await showAlert("Please select port endpoints only.", {
+            title: "Invalid selection",
+            tone: "danger",
+            confirmText: "OK",
+        });
         return;
     }
 
@@ -3122,12 +3463,12 @@ async function handleConnectClick(type, id, label) {
 
     const a = pendingConnection;
     const b = { type, id, label };
-    if (!confirmConnection(a, b)) {
+    if (!(await confirmConnection(a, b))) {
         clearPendingConnection();
         updateConnectStatus("Connection cancelled.");
         return;
     }
-    const note = promptConnectionNote();
+    const note = await promptConnectionNote();
     try {
         const created = await connectEndpoints(a, b, note);
         clearPendingConnection();
@@ -3238,12 +3579,12 @@ async function handlePortDrop(event, node) {
     }
     event.preventDefault();
     setDropTarget(null);
-    if (!confirmConnection(source, target)) {
+    if (!(await confirmConnection(source, target))) {
         updateConnectStatus("Connection cancelled.");
         clearDragState();
         return;
     }
-    const note = promptConnectionNote();
+    const note = await promptConnectionNote();
     try {
         const created = await connectEndpoints(source, target, note);
         if (created?.id) {
@@ -3341,7 +3682,14 @@ function cableForm() {
                 !Number.isFinite(tubeCount) ||
                 tubeCount < 1
             ) {
-                alert("Fiber count and tube count must be greater than 0.");
+                await showAlert(
+                    "Fiber count and tube count must be greater than 0.",
+                    {
+                        title: "Invalid cable data",
+                        tone: "danger",
+                        confirmText: "OK",
+                    },
+                );
                 return;
             }
             await api("/api/cables", "POST", {

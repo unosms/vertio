@@ -266,6 +266,12 @@
       transition: transform 120ms ease, box-shadow 120ms ease;
     }
     .btn:hover { transform: translateY(-1px); box-shadow: 0 12px 16px rgba(249, 115, 22, 0.28); }
+    .btn.btn-danger {
+      border-color: #ef4444;
+      background: #ef4444;
+      color: #fff;
+    }
+    .btn.btn-danger:hover { box-shadow: 0 12px 16px rgba(239, 68, 68, 0.28); }
     .btn.btn-ghost {
       width: auto;
       margin: 0;
@@ -433,6 +439,12 @@
     }
     .form-required { color: #f97316; margin-left: 4px; }
     .form-hint { font-size: 11px; color: #94a3b8; }
+    .form-error {
+      font-size: 11px;
+      color: #b91c1c;
+      display: none;
+    }
+    .form-error.is-visible { display: block; }
     .form-actions {
       display: flex;
       gap: 8px;
@@ -737,6 +749,97 @@
     .hover-card--building { border-color: #2563eb; }
     .hover-card--cable { border-color: #475569; }
     body.modal-open { overflow: hidden; }
+    .action-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      display: none;
+    }
+    .action-modal.is-open { display: block; }
+    .action-modal__backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(6px);
+    }
+    .action-modal__panel {
+      position: relative;
+      width: min(420px, calc(100% - 32px));
+      margin: 18vh auto;
+      border-radius: 18px;
+      border: 1px solid #e2e8f0;
+      background: linear-gradient(160deg, #ffffff, #f8fafc);
+      box-shadow: 0 26px 70px rgba(15, 23, 42, 0.3);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .action-modal__head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .action-modal__icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      font-weight: 600;
+      color: #0f766e;
+      background: rgba(14, 165, 164, 0.14);
+    }
+    .action-modal__icon::before { content: "?"; }
+    .action-modal__eyebrow {
+      font-size: 10px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      color: #64748b;
+    }
+    .action-modal__title {
+      margin: 2px 0 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: #0f172a;
+    }
+    .action-modal__message {
+      font-size: 13px;
+      color: #475569;
+      margin: 0;
+      line-height: 1.45;
+    }
+    .action-modal__field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .action-modal__actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 6px;
+    }
+    .action-modal__actions .btn { margin: 0; width: 100%; }
+    .action-modal--single .action-modal__actions {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .action-modal--danger .action-modal__icon {
+      color: #b91c1c;
+      background: rgba(239, 68, 68, 0.14);
+    }
+    .action-modal--danger .action-modal__icon::before { content: "!"; }
+    .action-modal--danger .action-modal__eyebrow { color: #b91c1c; }
+    .action-modal--danger .action-modal__title { color: #7f1d1d; }
+    .action-modal--info .action-modal__icon::before { content: "?"; }
+    .action-modal--info .action-modal__icon {
+      color: #0f766e;
+      background: rgba(14, 165, 164, 0.14);
+    }
+    .action-modal.is-open .action-modal__panel { animation: action-pop 180ms ease; }
+    .action-modal.is-open .action-modal__backdrop { animation: action-fade 180ms ease; }
     .cabinet-modal {
       position: fixed;
       inset: 0;
@@ -898,6 +1001,14 @@
       to { transform: translateY(0) scale(1); opacity: 1; }
     }
     @keyframes cabinet-fade {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes action-pop {
+      from { transform: translateY(12px) scale(0.98); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    @keyframes action-fade {
       from { opacity: 0; }
       to { opacity: 1; }
     }
@@ -1208,6 +1319,29 @@
         </header>
         <div class="cabinet-modal__meta" id="cabinet-meta"></div>
         <div class="cabinet-modal__body" id="cabinet-content"></div>
+      </div>
+    </div>
+    <div id="action-modal" class="action-modal action-modal--info" aria-hidden="true">
+      <div class="action-modal__backdrop" data-action-dismiss></div>
+      <div class="action-modal__panel" role="dialog" aria-modal="true" aria-labelledby="action-modal-title">
+        <div class="action-modal__head">
+          <div class="action-modal__icon" aria-hidden="true"></div>
+          <div>
+            <div class="action-modal__eyebrow" id="action-modal-eyebrow">Action required</div>
+            <h2 class="action-modal__title" id="action-modal-title">Confirm</h2>
+          </div>
+        </div>
+        <p class="action-modal__message" id="action-modal-message"></p>
+        <div class="action-modal__field" id="action-modal-field">
+          <label class="form-label" id="action-modal-label" for="action-modal-input">Value</label>
+          <input id="action-modal-input" />
+          <div class="form-hint" id="action-modal-hint"></div>
+          <div class="form-error" id="action-modal-error"></div>
+        </div>
+        <div class="action-modal__actions" id="action-modal-actions">
+          <button class="btn btn-ghost" type="button" id="action-modal-cancel">Cancel</button>
+          <button class="btn" type="button" id="action-modal-confirm">Confirm</button>
+        </div>
       </div>
     </div>
   </div>
