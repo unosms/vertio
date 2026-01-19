@@ -619,7 +619,7 @@ function updatePortDragState() {
     );
     portNodes.forEach((node) => {
         const data = getPortData(node);
-        if (!isPortType(data.type)) {
+        if (!data || !isPortType(data.type)) {
             return;
         }
         const connected = isPortConnected(data.type, data.id);
@@ -850,7 +850,7 @@ function bindTraceHandlers(container, options = {}) {
     );
     portNodes.forEach((node) => {
         const data = getPortData(node);
-        if (!isPortType(data.type)) {
+        if (!data || !isPortType(data.type)) {
             return;
         }
         const connected = isPortConnected(data.type, data.id);
@@ -2512,14 +2512,25 @@ function promptConnectionNote() {
 }
 
 function getPortData(node) {
+    if (!node) {
+        return null;
+    }
+    const type = node.getAttribute("data-trace-type");
+    const idValue = node.getAttribute("data-trace-id");
+    if (!type || !idValue) {
+        return null;
+    }
     return {
-        type: node.getAttribute("data-trace-type"),
-        id: Number(node.getAttribute("data-trace-id")),
+        type,
+        id: Number(idValue),
         label: node.getAttribute("data-trace-label"),
     };
 }
 
 function getPortScope(node) {
+    if (!node) {
+        return "details";
+    }
     return node.closest("#cabinet-modal") ? "cabinet" : "details";
 }
 
@@ -2640,7 +2651,10 @@ function handlePortDragStart(event, node, connectDrag) {
         return;
     }
     const data = getPortData(node);
-    if (!isPortType(data.type)) {
+    if (!data || !isPortType(data.type)) {
+        return;
+    }
+    if (!Number.isFinite(data.id)) {
         return;
     }
     if (isPortConnected(data.type, data.id)) {
@@ -2661,7 +2675,7 @@ function handlePortDragStart(event, node, connectDrag) {
 }
 
 function handlePortDragOver(event, node) {
-    if (!dragSource) return;
+    if (!dragSource || !dragSource.type) return;
     if (dragSource.scope !== getPortScope(node)) {
         return;
     }
@@ -2694,6 +2708,10 @@ async function handlePortDrop(event, node) {
         return;
     }
     const source = dragSource;
+    if (!source || !source.type || !Number.isFinite(source.id)) {
+        clearDragState();
+        return;
+    }
     const target = getPortData(node);
     if (!target || !isPortType(target.type)) {
         return;
