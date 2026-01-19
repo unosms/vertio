@@ -11,6 +11,6 @@ class OdfPort extends Model
 
     public function tray(): BelongsTo
     {
-        return $this->belongsTo(OdfTray::class);
+        return $this->belongsTo(OdfTray::class, 'tray_id');
     }
 }

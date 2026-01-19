@@ -17,6 +17,6 @@ class OdfTray extends Model
 
     public function ports(): HasMany
     {
-        return $this->hasMany(OdfPort::class)->orderBy('port_no');
+        return $this->hasMany(OdfPort::class, 'tray_id')->orderBy('port_no');
     }
 }
