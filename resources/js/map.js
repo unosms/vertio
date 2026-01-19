@@ -94,8 +94,8 @@ const layerVisibility = {
 
 const PIN_COLORS = {
     site: "#f97316",
-    manhole: "#0ea5a4",
-    tower: "#84cc16",
+    manhole: "#0f766e",
+    tower: "#22c55e",
     building: "#2563eb",
 };
 
@@ -2129,6 +2129,12 @@ function renderCabinetModal(site) {
 
     contentEl.innerHTML = `
       <div class="cabinet-hint">Drag a port onto another to connect. You will be asked to confirm.</div>
+      <div class="cabinet-legend">
+        <span class="legend-item"><span class="legend-dot legend-dot--free"></span>Free</span>
+        <span class="legend-item"><span class="legend-dot legend-dot--reserved"></span>Reserved</span>
+        <span class="legend-item"><span class="legend-dot legend-dot--used"></span>Used</span>
+        <span class="legend-item"><span class="legend-dot legend-dot--connected"></span>Connected</span>
+      </div>
       <div class="cabinet-grid">
         <section class="cabinet-section">
           <div class="cabinet-section__head">
