@@ -854,6 +854,11 @@ function bindTraceHandlers(container, options = {}) {
             return;
         }
         const connected = isPortConnected(data.type, data.id);
+        const key = portKey(data.type, data.id);
+        const applyFocus = (focusKey) => {
+            const wireContainer = getWireContainer(node);
+            setPortWireFocus(wireContainer, focusKey);
+        };
         node.classList.toggle("port-connected", connected);
         node.draggable = (tool === "connect-ports" || connectDrag) && !connected;
         node.ondragstart = (event) =>
@@ -861,7 +866,24 @@ function bindTraceHandlers(container, options = {}) {
         node.ondragover = (event) => handlePortDragOver(event, node);
         node.ondragleave = () => handlePortDragLeave(node);
         node.ondrop = (event) => handlePortDrop(event, node);
-        node.ondragend = () => clearDragState();
+        node.ondragend = () => {
+            clearDragState();
+            applyFocus(null);
+        };
+        node.onmouseenter = () => {
+            if (!isPortConnected(data.type, data.id)) {
+                return;
+            }
+            applyFocus(key);
+        };
+        node.onmouseleave = () => applyFocus(null);
+        node.onfocus = () => {
+            if (!isPortConnected(data.type, data.id)) {
+                return;
+            }
+            applyFocus(key);
+        };
+        node.onblur = () => applyFocus(null);
     });
 }
 
@@ -942,6 +964,42 @@ function shortPortLabel(label) {
     return last;
 }
 
+function getWireContainer(node) {
+    if (!node) {
+        return null;
+    }
+    return node.closest("#cabinet-content") || node.closest("#details");
+}
+
+function setPortWireFocus(container, key) {
+    if (!container) {
+        return;
+    }
+    const svg = container.querySelector(".port-wires");
+    if (!svg) {
+        return;
+    }
+    const paths = svg.querySelectorAll(".port-wire");
+    const labels = svg.querySelectorAll(".port-wire-label");
+    if (!key) {
+        svg.classList.remove("is-focus");
+        paths.forEach((path) => path.classList.remove("is-highlight"));
+        labels.forEach((label) => label.classList.remove("is-visible"));
+        return;
+    }
+    svg.classList.add("is-focus");
+    paths.forEach((path) => {
+        const isMatch =
+            path.dataset.aKey === key || path.dataset.bKey === key;
+        path.classList.toggle("is-highlight", isMatch);
+    });
+    labels.forEach((label) => {
+        const isMatch =
+            label.dataset.aKey === key || label.dataset.bKey === key;
+        label.classList.toggle("is-visible", isMatch);
+    });
+}
+
 function renderPortWires() {
     updatePortDragState();
     renderPortWiresFor(document.getElementById("details"), "port-wires-details");
@@ -1014,36 +1072,68 @@ function renderPortWiresFor(container, svgId) {
     const scrollLeft = container.scrollLeft || 0;
     const scrollTop = container.scrollTop || 0;
 
-    drawConnections.forEach((conn) => {
-        const aNode = portMap.get(portKey(conn.a_type, conn.a_id));
-        const bNode = portMap.get(portKey(conn.b_type, conn.b_id));
-        if (!aNode || !bNode) {
-            return;
-        }
+    const wired = drawConnections
+        .map((conn) => {
+            const aNode = portMap.get(portKey(conn.a_type, conn.a_id));
+            const bNode = portMap.get(portKey(conn.b_type, conn.b_id));
+            if (!aNode || !bNode) {
+                return null;
+            }
 
-        const aRect = aNode.getBoundingClientRect();
-        const bRect = bNode.getBoundingClientRect();
-        const ax =
-            aRect.left -
-            containerRect.left +
-            aRect.width / 2 +
-            scrollLeft;
-        const ay =
-            aRect.top -
-            containerRect.top +
-            aRect.height / 2 +
-            scrollTop;
-        const bx =
-            bRect.left -
-            containerRect.left +
-            bRect.width / 2 +
-            scrollLeft;
-        const by =
-            bRect.top -
-            containerRect.top +
-            bRect.height / 2 +
-            scrollTop;
-        const curve = Math.max(24, Math.min(80, Math.abs(bx - ax) / 2));
+            const aRect = aNode.getBoundingClientRect();
+            const bRect = bNode.getBoundingClientRect();
+            const ax =
+                aRect.left -
+                containerRect.left +
+                aRect.width / 2 +
+                scrollLeft;
+            const ay =
+                aRect.top -
+                containerRect.top +
+                aRect.height / 2 +
+                scrollTop;
+            const bx =
+                bRect.left -
+                containerRect.left +
+                bRect.width / 2 +
+                scrollLeft;
+            const by =
+                bRect.top -
+                containerRect.top +
+                bRect.height / 2 +
+                scrollTop;
+
+            const orderKey = Math.min(ay, by);
+            const secondary = Math.min(ax, bx);
+            return {
+                conn,
+                aNode,
+                bNode,
+                ax,
+                ay,
+                bx,
+                by,
+                orderKey,
+                secondary,
+            };
+        })
+        .filter(Boolean)
+        .sort((a, b) => {
+            if (a.orderKey !== b.orderKey) {
+                return a.orderKey - b.orderKey;
+            }
+            return a.secondary - b.secondary;
+        });
+
+    wired.forEach((item, index) => {
+        const { conn, aNode, bNode, ax, ay, bx, by } = item;
+        const curveBase = Math.max(24, Math.min(100, Math.abs(bx - ax) / 2));
+        const curve = curveBase + Math.min(30, index * 2);
+        const laneOffset = (index % 5 - 2) * 6;
+        const ayCurve = ay + laneOffset;
+        const byCurve = by + laneOffset;
+        const aKey = portKey(conn.a_type, conn.a_id);
+        const bKey = portKey(conn.b_type, conn.b_id);
 
         const path = document.createElementNS(
             "http://www.w3.org/2000/svg",
@@ -1051,9 +1141,11 @@ function renderPortWiresFor(container, svgId) {
         );
         path.setAttribute(
             "d",
-            `M ${ax} ${ay} C ${ax + curve} ${ay}, ${bx - curve} ${by}, ${bx} ${by}`,
+            `M ${ax} ${ay} C ${ax + curve} ${ayCurve}, ${bx - curve} ${byCurve}, ${bx} ${by}`,
         );
         path.setAttribute("class", "port-wire");
+        path.dataset.aKey = aKey;
+        path.dataset.bKey = bKey;
         svg.appendChild(path);
 
         const labelA = shortPortLabel(
@@ -1069,6 +1161,8 @@ function renderPortWiresFor(container, svgId) {
         text.setAttribute("class", "port-wire-label");
         text.setAttribute("x", `${(ax + bx) / 2}`);
         text.setAttribute("y", `${(ay + by) / 2 - 6}`);
+        text.dataset.aKey = aKey;
+        text.dataset.bKey = bKey;
         if (conn.note) {
             text.textContent = conn.note;
         } else if (labelA && labelB) {
