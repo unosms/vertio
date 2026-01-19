@@ -27,6 +27,7 @@ let currentDropTarget = null;
 let siteConnections = [];
 let connectedPortKeys = new Set();
 let wireRenderHandle = null;
+let currentSite = null;
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
@@ -890,6 +891,247 @@ function renderSplitterPorts(splitter) {
     return `<div class="odf-grid">${portsHtml}</div>`;
 }
 
+function renderOdfCabinetCard(odf) {
+    const trays = odf.trays || [];
+    const trayCount = trays.length;
+    const portCount = trays.reduce(
+        (sum, tray) => sum + (tray.ports || []).length,
+        0,
+    );
+    const noteLine = buildMetaLine([
+        odf.rack ? `Rack ${odf.rack}` : null,
+        odf.u_position ? `U ${odf.u_position}` : null,
+        odf.location_note ? odf.location_note : null,
+    ]);
+    const notes = odf.notes
+        ? `<div class="small">${escapeHtml(odf.notes)}</div>`
+        : "";
+    const traysHtml = trays.length
+        ? trays
+              .map((tray) => {
+                  const ports = tray.ports || [];
+                  const portsHtml = ports.length
+                      ? ports
+                            .map((port) => {
+                                const status = portStatusClass(port.status);
+                                const portLabel = `${odf.name} / Panel ${tray.tray_no} / Port ${port.port_no}`;
+                                return `<div class="odf-port port port--odf ${status} traceable" title="${escapeHtml(status)}" data-trace-type="ODF_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${port.port_no}</span></div>`;
+                            })
+                            .join("")
+                      : '<div class="small">No ports yet.</div>';
+
+                  return `
+            <div class="odf-tray panel-frame">
+              <div class="panel-strip">
+                <span class="panel-strip__title">ODF Panel ${tray.tray_no}</span>
+                <span class="panel-strip__meta">${ports.length} ports</span>
+              </div>
+              <div class="panel-face">
+                <div class="panel-face__label">P${tray.tray_no}</div>
+                ${
+                    ports.length
+                        ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
+                        : portsHtml
+                }
+              </div>
+            </div>
+          `;
+              })
+              .join("")
+        : '<div class="small">No panels yet.</div>';
+
+    return `
+      <article class="cabinet-card">
+        <div class="cabinet-card__head">
+          <div>
+            <div class="cabinet-card__title">${escapeHtml(odf.name)}</div>
+            ${noteLine}
+            ${notes}
+          </div>
+          <div class="cabinet-card__stats">Panels: ${trayCount} | Ports: ${portCount}</div>
+        </div>
+        <div class="cabinet-card__body">
+          ${traysHtml}
+        </div>
+      </article>
+    `;
+}
+
+function renderOltCabinetCard(olt) {
+    const boards = olt.boards || [];
+    const boardCount = boards.length;
+    const portCount = boards.reduce(
+        (sum, board) => sum + (board.ports || []).length,
+        0,
+    );
+    const vendorModel = [olt.vendor, olt.model].filter(Boolean).join(" ");
+    const metaLine = buildMetaLine([
+        vendorModel || null,
+        olt.mgmt_ip ? `IP ${olt.mgmt_ip}` : null,
+        olt.rack ? `Rack ${olt.rack}` : null,
+        olt.u_position ? `U ${olt.u_position}` : null,
+        olt.status ? `Status ${olt.status}` : null,
+    ]);
+    const notes = olt.notes
+        ? `<div class="small">${escapeHtml(olt.notes)}</div>`
+        : "";
+    const boardsHtml = boards.length
+        ? boards
+              .map((board) => {
+                  const ports = board.ports || [];
+                  const portsHtml = ports.length
+                      ? ports
+                            .map((port) => {
+                                const status = portStatusClass(port.status);
+                                const title =
+                                    port.label ||
+                                    port.port_role ||
+                                    status ||
+                                    "free";
+                                const portLabel = `${olt.name} / Slot ${board.slot_number ?? "-"} / Port ${port.port_number}`;
+                                return `<div class="odf-port port port--olt ${status} traceable" title="${escapeHtml(title)}" data-trace-type="OLT_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${port.port_number}</span></div>`;
+                            })
+                            .join("")
+                      : '<div class="small">No ports yet.</div>';
+
+                  const boardTitleParts = [
+                      board.slot_number
+                          ? `Slot ${board.slot_number}`
+                          : "Slot -",
+                      board.board_type || null,
+                      board.status || null,
+                  ].filter(Boolean);
+
+                  const boardMetaLine = buildMetaLine([
+                      board.model || null,
+                      board.serial_number ? `SN ${board.serial_number}` : null,
+                  ]);
+                  const boardNotes = board.notes
+                      ? `<div class="small">${escapeHtml(board.notes)}</div>`
+                      : "";
+
+                  return `
+            <div class="odf-tray board-frame">
+              <div class="panel-strip panel-strip--board">
+                <span class="panel-strip__title">${escapeHtml(
+                    boardTitleParts.join(" / "),
+                )}</span>
+                <span class="panel-strip__meta">${ports.length} ports</span>
+              </div>
+              ${boardMetaLine}
+              ${boardNotes}
+              <div class="panel-face panel-face--board">
+                <div class="panel-face__label">S${board.slot_number ?? "-"}</div>
+                ${
+                    ports.length
+                        ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
+                        : portsHtml
+                }
+              </div>
+            </div>
+          `;
+              })
+              .join("")
+        : '<div class="small">No boards yet.</div>';
+
+    return `
+      <article class="cabinet-card cabinet-card--olt">
+        <div class="cabinet-card__head">
+          <div>
+            <div class="cabinet-card__title">${escapeHtml(olt.name)}</div>
+            ${metaLine}
+            ${notes}
+          </div>
+          <div class="cabinet-card__stats">Boards: ${boardCount} | Ports: ${portCount}</div>
+        </div>
+        <div class="cabinet-card__body">
+          ${boardsHtml}
+        </div>
+      </article>
+    `;
+}
+
+function renderCabinetModal(site) {
+    const modal = document.getElementById("cabinet-modal");
+    const titleEl = document.getElementById("cabinet-title");
+    const metaEl = document.getElementById("cabinet-meta");
+    const contentEl = document.getElementById("cabinet-content");
+    if (!modal || !titleEl || !metaEl || !contentEl || !site) {
+        return;
+    }
+
+    const odfs = site.odfs || [];
+    const olts = site.olts || [];
+    const odfCards = odfs.length
+        ? odfs.map((odf) => renderOdfCabinetCard(odf)).join("")
+        : '<div class="small">No ODFs yet.</div>';
+    const oltCards = olts.length
+        ? olts.map((olt) => renderOltCabinetCard(olt)).join("")
+        : '<div class="small">No OLTs yet.</div>';
+
+    titleEl.textContent = site.name || `Site ${site.id}`;
+    metaEl.innerHTML = `
+      <div class="cabinet-meta__item">ID: ${site.id}</div>
+      <div class="cabinet-meta__item">Type: ${escapeHtml(site.type)}</div>
+      <div class="cabinet-meta__item">ODFs: ${odfs.length}</div>
+      <div class="cabinet-meta__item">OLTs: ${olts.length}</div>
+    `;
+
+    contentEl.innerHTML = `
+      <div class="cabinet-grid">
+        <section class="cabinet-section">
+          <div class="cabinet-section__head">
+            <h3>ODF Cabinets</h3>
+            <span class="chip">${odfs.length} total</span>
+          </div>
+          ${odfCards}
+        </section>
+        <section class="cabinet-section cabinet-section--olt">
+          <div class="cabinet-section__head">
+            <h3>OLT Frames</h3>
+            <span class="chip">${olts.length} total</span>
+          </div>
+          ${oltCards}
+        </section>
+      </div>
+    `;
+
+    bindTraceHandlers(contentEl);
+}
+
+function openCabinetModal(site) {
+    const targetSite = site || currentSite;
+    if (!targetSite) return;
+    const modal = document.getElementById("cabinet-modal");
+    if (!modal) return;
+    renderCabinetModal(targetSite);
+    modal.classList.add("is-open");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.classList.add("modal-open");
+}
+
+function closeCabinetModal() {
+    const modal = document.getElementById("cabinet-modal");
+    if (!modal) return;
+    modal.classList.remove("is-open");
+    modal.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("modal-open");
+}
+
+function initCabinetModal() {
+    const modal = document.getElementById("cabinet-modal");
+    if (!modal) return;
+    const closeEls = modal.querySelectorAll("[data-modal-close]");
+    closeEls.forEach((el) => {
+        el.onclick = () => closeCabinetModal();
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+            closeCabinetModal();
+        }
+    });
+}
+
 function renderSiteDetails(site) {
     clearTrace();
     setSiteConnections(site.connections || []);
@@ -977,6 +1219,7 @@ function renderSiteDetails(site) {
         <div>ID: ${site.id}</div>
         <div>Type: ${escapeHtml(site.type)}</div>
       </div>
+      <button class="btn" id="site-cabinet-btn">Open Cabinet View</button>
       <button class="btn" id="odf-add-btn">Add ODF</button>
       <button class="btn" id="olt-add-btn">Add OLT</button>
       <button class="btn btn-ghost" id="site-delete-btn">Delete Site</button>
@@ -1027,6 +1270,11 @@ function renderSiteDetails(site) {
       <div id="olt-view"></div>
       <div id="trace"></div>
     `;
+
+    const cabinetBtn = document.getElementById("site-cabinet-btn");
+    if (cabinetBtn) {
+        cabinetBtn.onclick = () => openCabinetModal(site);
+    }
 
     const addBtn = document.getElementById("odf-add-btn");
     const form = document.getElementById("odf-form");
@@ -1167,6 +1415,11 @@ function renderSiteDetails(site) {
             await loadSiteDetails(site.id);
         };
     });
+
+    const cabinetModal = document.getElementById("cabinet-modal");
+    if (cabinetModal && cabinetModal.classList.contains("is-open")) {
+        renderCabinetModal(site);
+    }
 }
 
 function renderManholeDetails(manhole) {
@@ -1416,6 +1669,7 @@ async function loadCableDetails(cableId) {
 
 async function loadSiteDetails(siteId) {
     const site = await api(`/api/sites/${siteId}`);
+    currentSite = site;
     renderSiteDetails(site);
     await runTrace("SITE", site.id);
 }
@@ -1616,6 +1870,7 @@ if (connectPortsBtn) {
 document.getElementById("tool-cancel").onclick = () => setTool(null);
 
 initSidebar();
+initCabinetModal();
 const panelEl = document.querySelector(".panel");
 if (panelEl) {
     panelEl.addEventListener("scroll", schedulePortWireRender, {

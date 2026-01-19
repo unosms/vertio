@@ -533,6 +533,169 @@
     .panel-ports {
       margin-top: 18px;
     }
+    body.modal-open { overflow: hidden; }
+    .cabinet-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: none;
+    }
+    .cabinet-modal.is-open { display: block; }
+    .cabinet-modal__backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      backdrop-filter: blur(4px);
+    }
+    .cabinet-modal__panel {
+      position: relative;
+      margin: 32px auto;
+      width: min(1240px, calc(100% - 32px));
+      max-height: calc(100vh - 64px);
+      background: linear-gradient(180deg, #f8fafc, #e2e8f0);
+      border-radius: 18px;
+      border: 1px solid #cbd5f5;
+      box-shadow: 0 30px 90px rgba(15, 23, 42, 0.35);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .cabinet-modal__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 20px;
+      background: linear-gradient(90deg, #0f172a, #1e293b);
+      color: #f8fafc;
+    }
+    .cabinet-modal__eyebrow {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #94a3b8;
+    }
+    .cabinet-modal__title {
+      margin: 2px 0 0;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
+    .cabinet-modal__actions {
+      display: flex;
+      gap: 8px;
+    }
+    .cabinet-modal__meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 20px;
+      background: rgba(248, 250, 252, 0.8);
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 12px;
+      color: #475569;
+    }
+    .cabinet-meta__item {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+    }
+    .cabinet-modal__body {
+      padding: 18px 20px 22px;
+      overflow: auto;
+    }
+    .cabinet-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 16px;
+    }
+    .cabinet-section {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 12px;
+      border-radius: 14px;
+      border: 1px solid #e2e8f0;
+      background: rgba(255, 255, 255, 0.7);
+      box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.04);
+    }
+    .cabinet-section--olt {
+      background: rgba(15, 23, 42, 0.04);
+    }
+    .cabinet-section__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cabinet-section__head h3 {
+      margin: 0;
+      font-size: 14px;
+      color: #0f172a;
+      letter-spacing: 0.3px;
+    }
+    .cabinet-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 12px;
+      box-shadow: 0 12px 24px rgba(15, 23, 42, 0.08);
+    }
+    .cabinet-card--olt {
+      background: linear-gradient(180deg, #ffffff, #f8fafc);
+    }
+    .cabinet-card__head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .cabinet-card__title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #0f172a;
+      margin-bottom: 4px;
+    }
+    .cabinet-card__stats {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #64748b;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      white-space: nowrap;
+    }
+    .cabinet-card__body {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .cabinet-modal.is-open .cabinet-modal__panel {
+      animation: cabinet-pop 180ms ease;
+    }
+    .cabinet-modal.is-open .cabinet-modal__backdrop {
+      animation: cabinet-fade 180ms ease;
+    }
+    @keyframes cabinet-pop {
+      from { transform: translateY(10px) scale(0.98); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    @keyframes cabinet-fade {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @media (max-width: 980px) {
+      .cabinet-grid { grid-template-columns: 1fr; }
+      .cabinet-modal__panel {
+        margin: 16px auto;
+        max-height: calc(100vh - 32px);
+        width: min(100%, calc(100% - 24px));
+      }
+    }
     .odf-meta { display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
     .row { display:flex; gap:8px; }
     .row input { margin:6px 0; flex:1; }
@@ -799,6 +962,22 @@
         </div>
       </div>
     </aside>
+    <div id="cabinet-modal" class="cabinet-modal" aria-hidden="true">
+      <div class="cabinet-modal__backdrop" data-modal-close></div>
+      <div class="cabinet-modal__panel" role="dialog" aria-modal="true" aria-labelledby="cabinet-title">
+        <header class="cabinet-modal__header">
+          <div>
+            <div class="cabinet-modal__eyebrow">Site Cabinet View</div>
+            <h2 class="cabinet-modal__title" id="cabinet-title">Site</h2>
+          </div>
+          <div class="cabinet-modal__actions">
+            <button class="btn btn-ghost" type="button" data-modal-close>Close</button>
+          </div>
+        </header>
+        <div class="cabinet-modal__meta" id="cabinet-meta"></div>
+        <div class="cabinet-modal__body" id="cabinet-content"></div>
+      </div>
+    </div>
   </div>
 </body>
 </html>
