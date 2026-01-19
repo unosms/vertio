@@ -453,7 +453,12 @@
       border-color: #f59e0b;
       box-shadow: inset 0 0 6px rgba(245, 158, 11, 0.35);
     }
-    .port-num { position: relative; z-index: 2; }
+    .port-num {
+      position: relative;
+      z-index: 2;
+      pointer-events: none;
+      user-select: none;
+    }
     .odf-port.traceable { cursor:pointer; }
     .odf-port.traceable:hover { box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.35); }
     .odf-port[draggable="true"] { cursor: grab; }
