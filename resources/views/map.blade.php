@@ -362,6 +362,10 @@
     .odf-port { font-size:11px; text-align:center; padding:6px 0; border-radius:6px; border:1px solid var(--border); background:#f9fafb; }
     .odf-port.traceable { cursor:pointer; }
     .odf-port.traceable:hover { border-color:#f97316; }
+    .odf-port[draggable="true"] { cursor: grab; }
+    .odf-port.port-dragging { opacity: 0.6; border-style: dashed; }
+    .odf-port.port-drop-target { border-color: var(--accent-2); box-shadow: 0 0 0 2px rgba(14, 165, 164, 0.2); }
+    body.port-drag-active .odf-port { transition: border-color 120ms ease, box-shadow 120ms ease; }
     .odf-port.free { background:#ecfeff; border-color:#bae6fd; }
     .odf-port.used { background:#fee2e2; border-color:#fecaca; }
     .odf-port.reserved { background:#fef9c3; border-color:#fde047; }

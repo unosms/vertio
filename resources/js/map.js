@@ -22,6 +22,8 @@ let cableStart = null;
 let cableEnd = null;
 
 let pendingConnection = null;
+let dragSource = null;
+let currentDropTarget = null;
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
@@ -496,6 +498,22 @@ function bindTraceHandlers(container) {
             runTrace(type, id);
         };
     });
+
+    const portNodes = container.querySelectorAll(
+        ".odf-port[data-trace-type][data-trace-id]",
+    );
+    portNodes.forEach((node) => {
+        const data = getPortData(node);
+        if (!isPortType(data.type)) {
+            return;
+        }
+        node.draggable = true;
+        node.ondragstart = (event) => handlePortDragStart(event, node);
+        node.ondragover = (event) => handlePortDragOver(event, node);
+        node.ondragleave = () => handlePortDragLeave(node);
+        node.ondrop = (event) => handlePortDrop(event, node);
+        node.ondragend = () => clearDragState();
+    });
 }
 
 function portStatusClass(status) {
@@ -516,6 +534,10 @@ function buildMetaLine(parts) {
     return `<div class="small">${cleaned
         .map((part) => escapeHtml(part))
         .join(" / ")}</div>`;
+}
+
+function isPortType(type) {
+    return typeof type === "string" && type.endsWith("_PORT");
 }
 
 function renderOdfView(odf) {
@@ -1347,6 +1369,7 @@ function setTool(t) {
     cableRoute = [];
     cableStart = null;
     cableEnd = null;
+    clearDragState();
     if (tool !== "connect-ports") {
         clearPendingConnection();
     }
@@ -1466,6 +1489,33 @@ function formatEndpointLabel(type, id, label) {
     return `${type} #${id}`;
 }
 
+function getPortData(node) {
+    return {
+        type: node.getAttribute("data-trace-type"),
+        id: Number(node.getAttribute("data-trace-id")),
+        label: node.getAttribute("data-trace-label"),
+    };
+}
+
+function setDropTarget(target) {
+    if (currentDropTarget && currentDropTarget !== target) {
+        currentDropTarget.classList.remove("port-drop-target");
+    }
+    currentDropTarget = target;
+    if (currentDropTarget) {
+        currentDropTarget.classList.add("port-drop-target");
+    }
+}
+
+function clearDragState() {
+    if (dragSource?.el) {
+        dragSource.el.classList.remove("port-dragging");
+    }
+    dragSource = null;
+    setDropTarget(null);
+    document.body.classList.remove("port-drag-active");
+}
+
 function updateConnectStatus(message) {
     const statusEl = document.getElementById("connect-status");
     if (!statusEl) return;
@@ -1500,7 +1550,7 @@ async function connectEndpoints(a, b) {
 }
 
 async function handleConnectClick(type, id, label) {
-    if (!type.endsWith("_PORT")) {
+    if (!isPortType(type)) {
         alert("Please select port endpoints only.");
         return;
     }
@@ -1534,9 +1584,82 @@ async function handleConnectClick(type, id, label) {
     }
 }
 
+function handlePortDragStart(event, node) {
+    const data = getPortData(node);
+    if (!isPortType(data.type)) {
+        return;
+    }
+    clearPendingConnection();
+    dragSource = { ...data, el: node };
+    node.classList.add("port-dragging");
+    document.body.classList.add("port-drag-active");
+    if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "link";
+        event.dataTransfer.setData(
+            "text/plain",
+            `${data.type}:${data.id}`,
+        );
+    }
+}
+
+function handlePortDragOver(event, node) {
+    if (!dragSource) return;
+    const target = getPortData(node);
+    if (!isPortType(target.type)) {
+        return;
+    }
+    if (dragSource.type === target.type && dragSource.id === target.id) {
+        return;
+    }
+    if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "link";
+    }
+    event.preventDefault();
+    setDropTarget(node);
+}
+
+function handlePortDragLeave(node) {
+    if (currentDropTarget === node) {
+        setDropTarget(null);
+    }
+}
+
+async function handlePortDrop(event, node) {
+    if (!dragSource) return;
+    const target = getPortData(node);
+    if (!isPortType(target.type)) {
+        return;
+    }
+    if (dragSource.type === target.type && dragSource.id === target.id) {
+        clearDragState();
+        return;
+    }
+    event.preventDefault();
+    setDropTarget(null);
+    try {
+        await connectEndpoints(dragSource, target);
+        updateConnectStatus(
+            `Connected ${formatEndpointLabel(
+                dragSource.type,
+                dragSource.id,
+                dragSource.label,
+            )} -> ${formatEndpointLabel(
+                target.type,
+                target.id,
+                target.label,
+            )}`,
+        );
+        runTrace(dragSource.type, dragSource.id);
+    } catch (err) {
+        console.error(err);
+    } finally {
+        clearDragState();
+    }
+}
+
 function renderConnectForm() {
     renderForm(`
-      <div class="small">Pick two ports to connect.</div>
+      <div class="small">Pick two ports to connect (click or drag).</div>
       <div class="small" id="connect-status">No port selected.</div>
       <button class="btn btn-ghost" id="connect-clear">Clear selection</button>
     `);
