@@ -24,6 +24,9 @@ let cableEnd = null;
 let pendingConnection = null;
 let dragSource = null;
 let currentDropTarget = null;
+let siteConnections = [];
+let connectedPortKeys = new Set();
+let wireRenderHandle = null;
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
@@ -507,7 +510,7 @@ function bindTraceHandlers(container) {
         if (!isPortType(data.type)) {
             return;
         }
-        node.draggable = true;
+        node.draggable = tool === "connect-ports";
         node.ondragstart = (event) => handlePortDragStart(event, node);
         node.ondragover = (event) => handlePortDragOver(event, node);
         node.ondragleave = () => handlePortDragLeave(node);
@@ -540,6 +543,185 @@ function isPortType(type) {
     return typeof type === "string" && type.endsWith("_PORT");
 }
 
+function portKey(type, id) {
+    return `${type}:${id}`;
+}
+
+function updateConnectionIndex(connections) {
+    connectedPortKeys = new Set();
+    (connections || []).forEach((conn) => {
+        if (isPortType(conn.a_type)) {
+            connectedPortKeys.add(portKey(conn.a_type, conn.a_id));
+        }
+        if (isPortType(conn.b_type)) {
+            connectedPortKeys.add(portKey(conn.b_type, conn.b_id));
+        }
+    });
+}
+
+function setSiteConnections(connections) {
+    siteConnections = connections || [];
+    updateConnectionIndex(siteConnections);
+    schedulePortWireRender();
+}
+
+function isPortConnected(type, id) {
+    return connectedPortKeys.has(portKey(type, id));
+}
+
+function schedulePortWireRender() {
+    if (wireRenderHandle) {
+        return;
+    }
+    wireRenderHandle = window.requestAnimationFrame(() => {
+        wireRenderHandle = null;
+        renderPortWires();
+    });
+}
+
+function shortPortLabel(label) {
+    if (!label) {
+        return "";
+    }
+    const parts = label.split("/").map((part) => part.trim()).filter(Boolean);
+    if (!parts.length) {
+        return label;
+    }
+    const last = parts[parts.length - 1];
+    const prev = parts[parts.length - 2];
+    if (prev && (prev.startsWith("Panel") || prev.startsWith("Slot"))) {
+        return `${prev} ${last}`;
+    }
+    return last;
+}
+
+function renderPortWires() {
+    const container = document.getElementById("details");
+    if (!container) {
+        return;
+    }
+
+    const portNodes = Array.from(
+        container.querySelectorAll(".odf-port[data-trace-type][data-trace-id]"),
+    );
+
+    const svgId = "port-wires";
+    let svg = container.querySelector(`#${svgId}`);
+
+    if (!portNodes.length) {
+        if (svg) {
+            svg.remove();
+        }
+        return;
+    }
+
+    if (!siteConnections.length) {
+        portNodes.forEach((node) => {
+            node.classList.remove("port-connected");
+        });
+        if (svg) {
+            svg.remove();
+        }
+        return;
+    }
+
+    const portMap = new Map();
+    portNodes.forEach((node) => {
+        const type = node.getAttribute("data-trace-type");
+        const id = Number(node.getAttribute("data-trace-id"));
+        portMap.set(portKey(type, id), node);
+    });
+
+    portNodes.forEach((node) => {
+        const type = node.getAttribute("data-trace-type");
+        const id = Number(node.getAttribute("data-trace-id"));
+        const connected = isPortConnected(type, id);
+        node.classList.toggle("port-connected", connected);
+        if (tool === "connect-ports") {
+            node.draggable = !connected;
+        }
+    });
+
+    const drawConnections = siteConnections.filter((conn) => {
+        const aKey = portKey(conn.a_type, conn.a_id);
+        const bKey = portKey(conn.b_type, conn.b_id);
+        return portMap.has(aKey) && portMap.has(bKey);
+    });
+
+    if (!drawConnections.length) {
+        if (svg) {
+            svg.remove();
+        }
+        return;
+    }
+
+    if (!svg) {
+        svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.id = svgId;
+        svg.classList.add("port-wires");
+        container.appendChild(svg);
+    }
+
+    svg.setAttribute("width", `${container.scrollWidth}`);
+    svg.setAttribute("height", `${container.scrollHeight}`);
+    svg.setAttribute(
+        "viewBox",
+        `0 0 ${container.scrollWidth} ${container.scrollHeight}`,
+    );
+    svg.innerHTML = "";
+
+    const containerRect = container.getBoundingClientRect();
+
+    drawConnections.forEach((conn) => {
+        const aNode = portMap.get(portKey(conn.a_type, conn.a_id));
+        const bNode = portMap.get(portKey(conn.b_type, conn.b_id));
+        if (!aNode || !bNode) {
+            return;
+        }
+
+        const aRect = aNode.getBoundingClientRect();
+        const bRect = bNode.getBoundingClientRect();
+        const ax = aRect.left - containerRect.left + aRect.width / 2;
+        const ay = aRect.top - containerRect.top + aRect.height / 2;
+        const bx = bRect.left - containerRect.left + bRect.width / 2;
+        const by = bRect.top - containerRect.top + bRect.height / 2;
+        const curve = Math.max(24, Math.min(80, Math.abs(bx - ax) / 2));
+
+        const path = document.createElementNS(
+            "http://www.w3.org/2000/svg",
+            "path",
+        );
+        path.setAttribute(
+            "d",
+            `M ${ax} ${ay} C ${ax + curve} ${ay}, ${bx - curve} ${by}, ${bx} ${by}`,
+        );
+        path.setAttribute("class", "port-wire");
+        svg.appendChild(path);
+
+        const labelA = shortPortLabel(
+            aNode.getAttribute("data-trace-label"),
+        );
+        const labelB = shortPortLabel(
+            bNode.getAttribute("data-trace-label"),
+        );
+        const text = document.createElementNS(
+            "http://www.w3.org/2000/svg",
+            "text",
+        );
+        text.setAttribute("class", "port-wire-label");
+        text.setAttribute("x", `${(ax + bx) / 2}`);
+        text.setAttribute("y", `${(ay + by) / 2 - 6}`);
+        if (conn.note) {
+            text.textContent = conn.note;
+        } else if (labelA && labelB) {
+            text.textContent = `${labelA} to ${labelB}`;
+        } else {
+            text.textContent = "Connected";
+        }
+        svg.appendChild(text);
+    });
+}
+
 function renderOdfView(odf) {
     const viewEl = document.getElementById("odf-view");
     if (!viewEl) return;
@@ -558,7 +740,7 @@ function renderOdfView(odf) {
                             .map((port) => {
                                 const status = portStatusClass(port.status);
                                 const portLabel = `${odf.name} / Panel ${tray.tray_no} / Port ${port.port_no}`;
-                                return `<div class="odf-port ${status} traceable" title="${escapeHtml(status)}" data-trace-type="ODF_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}">${port.port_no}</div>`;
+                                return `<div class="odf-port port port--odf ${status} traceable" title="${escapeHtml(status)}" data-trace-type="ODF_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${port.port_no}</span></div>`;
                             })
                             .join("")
                       : '<div class="small">No ports yet.</div>';
@@ -591,6 +773,7 @@ function renderOdfView(odf) {
       ${traysHtml}
     `;
     bindTraceHandlers(viewEl);
+    schedulePortWireRender();
 }
 
 function renderOltView(olt) {
@@ -616,7 +799,7 @@ function renderOltView(olt) {
                                     status ||
                                     "free";
                                 const portLabel = `${olt.name} / Slot ${board.slot_number ?? "-"} / Port ${port.port_number}`;
-                                return `<div class="odf-port ${status} traceable" title="${escapeHtml(title)}" data-trace-type="OLT_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}">${port.port_number}</div>`;
+                                return `<div class="odf-port port port--olt ${status} traceable" title="${escapeHtml(title)}" data-trace-type="OLT_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${port.port_number}</span></div>`;
                             })
                             .join("")
                       : '<div class="small">No ports yet.</div>';
@@ -672,6 +855,7 @@ function renderOltView(olt) {
       ${boardsHtml}
     `;
     bindTraceHandlers(viewEl);
+    schedulePortWireRender();
 }
 
 function renderSplitterPorts(splitter) {
@@ -687,7 +871,7 @@ function renderSplitterPorts(splitter) {
                 port.port_no === 0
                     ? `Splitter ${splitter.ratio} Input`
                     : `Splitter ${splitter.ratio} Port ${port.port_no}`;
-            return `<div class="odf-port ${status} traceable" title="${escapeHtml(status)}" data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}">${port.port_no}</div>`;
+            return `<div class="odf-port port port--splitter ${status} traceable" title="${escapeHtml(status)}" data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${port.port_no}</span></div>`;
         })
         .join("");
 
@@ -696,6 +880,7 @@ function renderSplitterPorts(splitter) {
 
 function renderSiteDetails(site) {
     clearTrace();
+    setSiteConnections(site.connections || []);
     const odfs = site.odfs || [];
     const olts = site.olts || [];
     const odfItems = odfs.length
@@ -1393,6 +1578,13 @@ function setTool(t) {
 
     updateToolUi();
 
+    const portNodes = document.querySelectorAll(
+        ".odf-port[data-trace-type][data-trace-id]",
+    );
+    portNodes.forEach((node) => {
+        node.draggable = tool === "connect-ports";
+    });
+
     if (map.getSource("tmp-route")) {
         map.getSource("tmp-route").setData({
             type: "FeatureCollection",
@@ -1412,6 +1604,13 @@ if (connectPortsBtn) {
 document.getElementById("tool-cancel").onclick = () => setTool(null);
 
 initSidebar();
+const panelEl = document.querySelector(".panel");
+if (panelEl) {
+    panelEl.addEventListener("scroll", schedulePortWireRender, {
+        passive: true,
+    });
+}
+window.addEventListener("resize", schedulePortWireRender);
 
 function renderForm(html) {
     formEl.innerHTML = html;
@@ -1543,7 +1742,7 @@ function clearPendingConnection() {
 }
 
 async function connectEndpoints(a, b) {
-    await api("/api/connections", "POST", {
+    return api("/api/connections", "POST", {
         a: { type: a.type, id: a.id },
         b: { type: b.type, id: b.id },
     });
@@ -1552,6 +1751,11 @@ async function connectEndpoints(a, b) {
 async function handleConnectClick(type, id, label) {
     if (!isPortType(type)) {
         alert("Please select port endpoints only.");
+        return;
+    }
+
+    if (isPortConnected(type, id)) {
+        updateConnectStatus("Port is already connected.");
         return;
     }
 
@@ -1569,8 +1773,20 @@ async function handleConnectClick(type, id, label) {
     const a = pendingConnection;
     const b = { type, id, label };
     try {
-        await connectEndpoints(a, b);
+        const created = await connectEndpoints(a, b);
         clearPendingConnection();
+        if (created?.id) {
+            siteConnections.push({
+                id: created.id,
+                a_type: a.type,
+                a_id: a.id,
+                b_type: b.type,
+                b_id: b.id,
+                note: null,
+            });
+            updateConnectionIndex(siteConnections);
+            schedulePortWireRender();
+        }
         updateConnectStatus(
             `Connected ${formatEndpointLabel(a.type, a.id, a.label)} -> ${formatEndpointLabel(
                 b.type,
@@ -1585,8 +1801,15 @@ async function handleConnectClick(type, id, label) {
 }
 
 function handlePortDragStart(event, node) {
+    if (tool !== "connect-ports") {
+        return;
+    }
     const data = getPortData(node);
     if (!isPortType(data.type)) {
+        return;
+    }
+    if (isPortConnected(data.type, data.id)) {
+        updateConnectStatus("Port is already connected.");
         return;
     }
     clearPendingConnection();
@@ -1606,6 +1829,9 @@ function handlePortDragOver(event, node) {
     if (!dragSource) return;
     const target = getPortData(node);
     if (!isPortType(target.type)) {
+        return;
+    }
+    if (isPortConnected(target.type, target.id)) {
         return;
     }
     if (dragSource.type === target.type && dragSource.id === target.id) {
@@ -1630,6 +1856,11 @@ async function handlePortDrop(event, node) {
     if (!isPortType(target.type)) {
         return;
     }
+    if (isPortConnected(target.type, target.id)) {
+        updateConnectStatus("Port is already connected.");
+        clearDragState();
+        return;
+    }
     if (dragSource.type === target.type && dragSource.id === target.id) {
         clearDragState();
         return;
@@ -1637,7 +1868,19 @@ async function handlePortDrop(event, node) {
     event.preventDefault();
     setDropTarget(null);
     try {
-        await connectEndpoints(dragSource, target);
+        const created = await connectEndpoints(dragSource, target);
+        if (created?.id) {
+            siteConnections.push({
+                id: created.id,
+                a_type: dragSource.type,
+                a_id: dragSource.id,
+                b_type: target.type,
+                b_id: target.id,
+                note: null,
+            });
+            updateConnectionIndex(siteConnections);
+            schedulePortWireRender();
+        }
         updateConnectStatus(
             `Connected ${formatEndpointLabel(
                 dragSource.type,

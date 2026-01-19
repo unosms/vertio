@@ -356,19 +356,114 @@
     }
     .section-title { margin: 10px 0 6px; font-size: 14px; }
     .odf-item { display:flex; align-items:center; justify-content:space-between; padding:6px; border:1px solid var(--border); border-radius:8px; margin:6px 0; background: #fff; }
-    .odf-grid { display:grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap:4px; }
+    .odf-grid { display:grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap:10px 8px; }
     .odf-tray { margin: 8px 0 12px; }
     .odf-tray-title { font-size:12px; color:#374151; margin-bottom:6px; }
-    .odf-port { font-size:11px; text-align:center; padding:6px 0; border-radius:6px; border:1px solid var(--border); background:#f9fafb; }
+    #details { position: relative; }
+    .port-wires {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .port-wire { stroke: #0ea5a4; stroke-width: 2.2; fill: none; opacity: 0.8; }
+    .port-wire-label {
+      font-size: 10px;
+      fill: #0f172a;
+      stroke: #ffffff;
+      stroke-width: 3;
+      paint-order: stroke;
+    }
+    .odf-port { position: relative; z-index: 2; }
+    .port {
+      width: 34px;
+      height: 34px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      border: 1px solid #cbd5f5;
+      background: #f8fafc;
+      font-weight: 600;
+      font-size: 11px;
+      color: #0f172a;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+    }
+    .port::before {
+      content: "";
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid #94a3b8;
+      background: rgba(15, 23, 42, 0.35);
+    }
+    .port--odf {
+      background: linear-gradient(145deg, #0f172a, #1f2937);
+      border-color: #334155;
+      color: #f8fafc;
+    }
+    .port--odf::before {
+      background: #0b1220;
+      border-color: #38bdf8;
+      box-shadow: inset 0 0 6px rgba(14, 165, 164, 0.4);
+    }
+    .port--odf::after {
+      content: "";
+      position: absolute;
+      bottom: -2px;
+      width: 14px;
+      height: 4px;
+      border-radius: 0 0 6px 6px;
+      background: #1f2937;
+      border: 1px solid #334155;
+      border-top: none;
+    }
+    .port--olt {
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #e2e8f0, #94a3b8);
+      border-color: #64748b;
+      color: #0f172a;
+    }
+    .port--olt::before {
+      border-color: #22c55e;
+      background: #0f172a;
+      box-shadow: 0 0 6px rgba(34, 197, 94, 0.5);
+    }
+    .port--olt::after {
+      content: "";
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 6px rgba(34, 197, 94, 0.65);
+    }
+    .port--splitter {
+      background: linear-gradient(145deg, #1e293b, #334155);
+      border-color: #475569;
+      color: #f8fafc;
+    }
+    .port--splitter::before {
+      background: #0b1220;
+      border-color: #f59e0b;
+      box-shadow: inset 0 0 6px rgba(245, 158, 11, 0.35);
+    }
+    .port-num { position: relative; z-index: 2; }
     .odf-port.traceable { cursor:pointer; }
-    .odf-port.traceable:hover { border-color:#f97316; }
+    .odf-port.traceable:hover { box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.35); }
     .odf-port[draggable="true"] { cursor: grab; }
     .odf-port.port-dragging { opacity: 0.6; border-style: dashed; }
     .odf-port.port-drop-target { border-color: var(--accent-2); box-shadow: 0 0 0 2px rgba(14, 165, 164, 0.2); }
     body.port-drag-active .odf-port { transition: border-color 120ms ease, box-shadow 120ms ease; }
-    .odf-port.free { background:#ecfeff; border-color:#bae6fd; }
-    .odf-port.used { background:#fee2e2; border-color:#fecaca; }
-    .odf-port.reserved { background:#fef9c3; border-color:#fde047; }
+    .odf-port.free { box-shadow: 0 0 0 2px rgba(14, 165, 164, 0.25); }
+    .odf-port.used { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25); }
+    .odf-port.reserved { box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.25); }
+    .odf-port.port-connected { box-shadow: 0 0 0 2px rgba(14, 165, 164, 0.5); }
     .odf-meta { display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
     .row { display:flex; gap:8px; }
     .row input { margin:6px 0; flex:1; }

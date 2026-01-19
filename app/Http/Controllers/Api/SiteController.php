@@ -53,6 +53,57 @@ class SiteController extends Controller
     {
         $site->load(['odfs.trays.ports', 'olts.boards.ports']);
 
+        $odfPortIds = DB::table('odf_ports')
+            ->join('odf_trays', 'odf_trays.id', '=', 'odf_ports.tray_id')
+            ->join('odfs', 'odfs.id', '=', 'odf_trays.odf_id')
+            ->where('odfs.site_id', $site->id)
+            ->pluck('odf_ports.id')
+            ->all();
+
+        $oltPortIds = DB::table('olt_ports')
+            ->join('olt_boards', 'olt_boards.id', '=', 'olt_ports.olt_board_id')
+            ->join('olts', 'olts.id', '=', 'olt_boards.olt_id')
+            ->where('olts.site_id', $site->id)
+            ->pluck('olt_ports.id')
+            ->all();
+
+        $connections = [];
+        if ($odfPortIds || $oltPortIds) {
+            $connections = Connection::query()
+                ->where(function ($query) use ($odfPortIds, $oltPortIds) {
+                    if ($odfPortIds) {
+                        $query->orWhere(function ($q) use ($odfPortIds) {
+                            $q->where('a_type', 'ODF_PORT')
+                                ->whereIn('a_id', $odfPortIds);
+                        })->orWhere(function ($q) use ($odfPortIds) {
+                            $q->where('b_type', 'ODF_PORT')
+                                ->whereIn('b_id', $odfPortIds);
+                        });
+                    }
+                    if ($oltPortIds) {
+                        $query->orWhere(function ($q) use ($oltPortIds) {
+                            $q->where('a_type', 'OLT_PORT')
+                                ->whereIn('a_id', $oltPortIds);
+                        })->orWhere(function ($q) use ($oltPortIds) {
+                            $q->where('b_type', 'OLT_PORT')
+                                ->whereIn('b_id', $oltPortIds);
+                        });
+                    }
+                })
+                ->get(['id', 'a_type', 'a_id', 'b_type', 'b_id', 'note'])
+                ->map(function ($conn) {
+                    return [
+                        'id' => $conn->id,
+                        'a_type' => $conn->a_type,
+                        'a_id' => (int)$conn->a_id,
+                        'b_type' => $conn->b_type,
+                        'b_id' => (int)$conn->b_id,
+                        'note' => $conn->note,
+                    ];
+                })
+                ->values();
+        }
+
         return response()->json([
             'id' => $site->id,
             'name' => $site->name,
@@ -111,6 +162,7 @@ class SiteController extends Controller
                     })->values(),
                 ];
             })->values(),
+            'connections' => $connections,
         ]);
     }
 
