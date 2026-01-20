@@ -2901,10 +2901,6 @@ function renderCabinetModal(site) {
 
     contentEl.innerHTML = `
       <div class="cabinet-hint">Drag a panel or board header to reorder. Drag a port onto another to connect. Right-click a connected port to disconnect.</div>
-      <div class="cabinet-legend">
-        <span class="legend-item"><span class="legend-dot legend-dot--available"></span>Available</span>
-        <span class="legend-item"><span class="legend-dot legend-dot--connected"></span>Connected</span>
-      </div>
       <div class="cabinet-grid">
         <section class="cabinet-section">
           <div class="cabinet-section__head">

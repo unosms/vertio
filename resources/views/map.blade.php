@@ -709,6 +709,10 @@
       border-color: #64748b;
       color: #0f172a;
     }
+    .port--olt .port-num {
+      color: #f8fafc;
+      text-shadow: 0 1px 2px rgba(15, 23, 42, 0.7);
+    }
     .port--olt::before {
       border-color: #22c55e;
       background: #0f172a;
@@ -1168,33 +1172,6 @@
       padding: 10px 12px;
       margin-bottom: 14px;
     }
-    .cabinet-legend {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px 10px;
-      margin-bottom: 14px;
-    }
-    .legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 9px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: #475569;
-      background: #ffffff;
-      border: 1px solid rgba(148, 163, 184, 0.45);
-      border-radius: 999px;
-      padding: 4px 8px;
-    }
-    .legend-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 999px;
-      box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08);
-    }
-    .legend-dot--available { background: #22c55e; }
-    .legend-dot--connected { background: #2563eb; }
     .cabinet-grid {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
