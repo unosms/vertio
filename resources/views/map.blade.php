@@ -1329,6 +1329,91 @@
       }
     }
     .odf-meta { display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
+    .tube-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .tube-card {
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      border-radius: 14px;
+      padding: 10px 12px;
+      background: #ffffff;
+      box-shadow: var(--shadow-soft);
+    }
+    .tube-card[open] { border-color: rgba(37, 99, 235, 0.5); }
+    .tube-card__summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      list-style: none;
+    }
+    .tube-card__summary::-webkit-details-marker { display: none; }
+    .tube-card__title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #0f172a;
+      font-weight: 600;
+    }
+    .tube-card__meta {
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .tube-swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      background: #ffffff;
+      color: #334155;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .tube-swatch::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--swatch, #e2e8f0);
+      box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08);
+      display: inline-block;
+    }
+    .tube-card__fibers {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .fiber-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      background: #ffffff;
+      border-radius: 999px;
+      padding: 4px 8px;
+      font-size: 10px;
+      color: #0f172a;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+    .fiber-chip::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--swatch, #e2e8f0);
+      box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08);
+      display: inline-block;
+    }
     .row { display:flex; gap:8px; }
     .row input { margin:6px 0; flex:1; }
     .closure-item { border:1px solid var(--border); border-radius:8px; padding:8px; margin:8px 0; background: #fff; }

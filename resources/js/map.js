@@ -121,6 +121,20 @@ const FIBER_COLORS = [
     { label: "Rose", value: "#f43f5e" },
     { label: "Aqua", value: "#06b6d4" },
 ];
+const COLOR_SWATCHES = {
+    blue: "#2563eb",
+    orange: "#f97316",
+    green: "#22c55e",
+    brown: "#92400e",
+    slate: "#64748b",
+    white: "#f8fafc",
+    red: "#ef4444",
+    black: "#111827",
+    yellow: "#facc15",
+    violet: "#8b5cf6",
+    rose: "#f43f5e",
+    aqua: "#06b6d4",
+};
 
 const PIN_PATH =
     "M32 2C21 2 12 11 12 22C12 36.5 32 62 32 62C32 62 52 36.5 52 22C52 11 43 2 32 2Z";
@@ -1355,6 +1369,24 @@ function hexToRgba(hex, alpha) {
         return `rgba(37, 99, 235, ${alpha})`;
     }
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function resolveSwatchColor(value) {
+    if (!value) {
+        return "#e2e8f0";
+    }
+    const trimmed = String(value).trim();
+    if (!trimmed) {
+        return "#e2e8f0";
+    }
+    const lower = trimmed.toLowerCase();
+    if (COLOR_SWATCHES[lower]) {
+        return COLOR_SWATCHES[lower];
+    }
+    if (/^#(?:[0-9a-f]{3}){1,2}$/i.test(trimmed)) {
+        return trimmed;
+    }
+    return "#e2e8f0";
 }
 
 function resolveConnectionColor(connection) {
@@ -3887,14 +3919,65 @@ function renderCableDetails(cable) {
     }
 
     const fibers = cable.fibers || [];
+    const tubes = cable.tubes || [];
     const fiberOptions = fibers.length
         ? fibers
               .map((fiber) => {
                   const color = fiber.color ? ` (${fiber.color})` : "";
-                  return `<option value="${fiber.id}">Fiber ${fiber.fiber_no}${color}</option>`;
+                  const tubeLabel = fiber.tube_no
+                      ? `Tube ${fiber.tube_no} / `
+                      : "";
+                  return `<option value="${fiber.id}">${tubeLabel}Fiber ${fiber.fiber_no}${color}</option>`;
               })
               .join("")
         : "";
+    const coreCounts = tubes
+        .map((tube) => Number(tube.core_count))
+        .filter((value) => Number.isFinite(value));
+    let coresPerTube = "-";
+    if (coreCounts.length) {
+        const unique = new Set(coreCounts);
+        coresPerTube =
+            unique.size === 1 ? String(coreCounts[0]) : "Mixed";
+    }
+    const tubesHtml = tubes.length
+        ? tubes
+              .map((tube) => {
+                  const fibersList = tube.fibers || [];
+                  const swatch = resolveSwatchColor(tube.color);
+                  const tubeLabel = tube.tube_no ?? "-";
+                  const tubeColor = tube.color
+                      ? escapeHtml(tube.color)
+                      : "Unknown";
+                  const fiberChips = fibersList.length
+                      ? fibersList
+                            .map((fiber) => {
+                                const fiberSwatch = resolveSwatchColor(
+                                    fiber.color,
+                                );
+                                const title = `Trace Fiber ${fiber.fiber_no}${
+                                    fiber.color ? ` (${fiber.color})` : ""
+                                }`;
+                                return `<button class="fiber-chip" data-fiber-trace="${fiber.id}" style="--swatch: ${fiberSwatch}" title="${escapeHtml(title)}">F${fiber.fiber_no}</button>`;
+                            })
+                            .join("")
+                      : '<div class="small">No cores in this tube.</div>';
+
+                  return `
+        <details class="tube-card">
+          <summary class="tube-card__summary">
+            <div>
+              <div class="tube-card__title">Tube ${tubeLabel}</div>
+              <div class="tube-card__meta">Cores: ${tube.core_count ?? fibersList.length}</div>
+            </div>
+            <span class="tube-swatch" style="--swatch: ${swatch}">${tubeColor}</span>
+          </summary>
+          <div class="tube-card__fibers">${fiberChips}</div>
+        </details>
+      `;
+              })
+              .join("")
+        : '<div class="small">No tubes found for this cable.</div>';
 
     detailsEl.innerHTML = `
       <h3>Cable</h3>
@@ -3903,8 +3986,11 @@ function renderCableDetails(cable) {
         <div>ID: ${cable.id}</div>
         <div>Fibers: ${cable.fiber_count ?? "-"}</div>
         <div>Tubes: ${cable.tube_count ?? "-"}</div>
+        <div>Cores/Tube: ${coresPerTube}</div>
       </div>
       <button class="btn btn-ghost" id="cable-delete-btn">Delete Cable</button>
+      <div class="section-title">Tubes & Cores</div>
+      <div class="tube-list">${tubesHtml}</div>
       <div class="section-title">Trace fiber</div>
       ${
           fibers.length
@@ -3927,6 +4013,15 @@ function renderCableDetails(cable) {
             };
         }
     }
+    const fiberButtons = detailsEl.querySelectorAll("[data-fiber-trace]");
+    fiberButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const fiberId = Number(btn.getAttribute("data-fiber-trace"));
+            if (fiberId) {
+                runTrace("FIBER", fiberId);
+            }
+        };
+    });
 
     const deleteBtn = document.getElementById("cable-delete-btn");
     if (deleteBtn) {
@@ -4727,36 +4822,89 @@ function cableForm() {
     <div class="small">Start: ${cableStart ? `${cableStart.kind}#${cableStart.id}` : "-"}</div>
     <div class="small">End: ${cableEnd ? `${cableEnd.kind}#${cableEnd.id}` : "-"}</div>
     <input id="name" placeholder="Cable name" value="Cable-${Date.now()}" />
-    <input id="fib" type="number" min="1" value="48" placeholder="Fiber count" />
     <input id="tubes" type="number" min="1" value="4" placeholder="Tube count" />
+    <input id="cores" type="number" min="1" value="12" placeholder="Cores per tube" />
+    <div class="small" id="fiber-total">Total fibers: 48</div>
     <button class="btn" id="save" ${!cableStart || !cableEnd || cableRoute.length < 2 ? "disabled" : ""}>Save Cable</button>
   `);
 
     const saveBtn = document.getElementById("save");
+    const tubesInput = document.getElementById("tubes");
+    const coresInput = document.getElementById("cores");
+    const totalEl = document.getElementById("fiber-total");
+    const updateTotal = () => {
+        const tubeCount = parseInt(tubesInput?.value ?? "", 10);
+        const coresPerTube = parseInt(coresInput?.value ?? "", 10);
+        if (
+            Number.isFinite(tubeCount) &&
+            tubeCount > 0 &&
+            Number.isFinite(coresPerTube) &&
+            coresPerTube > 0
+        ) {
+            const total = tubeCount * coresPerTube;
+            if (totalEl) {
+                totalEl.textContent = `Total fibers: ${total}`;
+            }
+        } else if (totalEl) {
+            totalEl.textContent = "Total fibers: -";
+        }
+    };
+    if (tubesInput) {
+        tubesInput.oninput = () => updateTotal();
+    }
+    if (coresInput) {
+        coresInput.oninput = () => updateTotal();
+    }
+    updateTotal();
     if (saveBtn) {
         saveBtn.onclick = async () => {
-            const fiberCount = parseInt(
-                document.getElementById("fib").value,
-                10,
-            );
             const tubeCount = parseInt(
-                document.getElementById("tubes").value,
+                tubesInput?.value ?? "",
                 10,
             );
+            const coresPerTube = parseInt(
+                coresInput?.value ?? "",
+                10,
+            );
+            const fiberCount = tubeCount * coresPerTube;
             if (
-                !Number.isFinite(fiberCount) ||
-                fiberCount < 1 ||
                 !Number.isFinite(tubeCount) ||
-                tubeCount < 1
+                tubeCount < 1 ||
+                !Number.isFinite(coresPerTube) ||
+                coresPerTube < 1
             ) {
                 await showAlert(
-                    "Fiber count and tube count must be greater than 0.",
+                    "Tube count and cores per tube must be greater than 0.",
                     {
                         title: "Invalid cable data",
                         tone: "danger",
                         confirmText: "OK",
                     },
                 );
+                return;
+            }
+            if (tubeCount > 144) {
+                await showAlert("Tube count must be 144 or less.", {
+                    title: "Invalid cable data",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return;
+            }
+            if (!Number.isFinite(fiberCount) || fiberCount < 1) {
+                await showAlert("Total fibers must be greater than 0.", {
+                    title: "Invalid cable data",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return;
+            }
+            if (fiberCount > 1728) {
+                await showAlert("Total fibers must be 1728 or less.", {
+                    title: "Invalid cable data",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
                 return;
             }
             await api("/api/cables", "POST", {

@@ -12,7 +12,12 @@ class CableController extends Controller
 {
     public function show(Cable $cable)
     {
-        $cable->load(['fibers' => fn($query) => $query->orderBy('fiber_no')]);
+        $cable->load([
+            'tubes' => fn($query) => $query->orderBy('tube_no')->with([
+                'fibers' => fn($fiberQuery) => $fiberQuery->orderBy('fiber_no'),
+            ]),
+            'fibers' => fn($query) => $query->orderBy('fiber_no')->with('tube'),
+        ]);
 
         return response()->json([
             'id' => $cable->id,
@@ -23,12 +28,25 @@ class CableController extends Controller
             'a_id' => $cable->a_id,
             'b_type' => $cable->b_type,
             'b_id' => $cable->b_id,
+            'tubes' => $cable->tubes->map(fn($tube) => [
+                'id' => $tube->id,
+                'tube_no' => $tube->tube_no,
+                'color' => $tube->color,
+                'core_count' => $tube->fibers->count(),
+                'fibers' => $tube->fibers->map(fn($fiber) => [
+                    'id' => $fiber->id,
+                    'fiber_no' => $fiber->fiber_no,
+                    'color' => $fiber->color,
+                    'status' => $fiber->status,
+                ])->values(),
+            ])->values(),
             'fibers' => $cable->fibers->map(fn($fiber) => [
                 'id' => $fiber->id,
                 'fiber_no' => $fiber->fiber_no,
                 'color' => $fiber->color,
                 'status' => $fiber->status,
                 'tube_id' => $fiber->tube_id,
+                'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
             ])->values(),
         ]);
     }

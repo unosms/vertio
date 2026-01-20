@@ -94,16 +94,23 @@ class CableProvisioner
                 ]);
             }
 
-            // Create fibers, distribute across tubes
-            for ($f = 1; $f <= $fiberCount; $f++) {
-                $tubeNo = (($f - 1) % $tubeCount) + 1;
-                Fiber::create([
-                    'cable_id' => $cable->id,
-                    'tube_id'  => $tubes[$tubeNo]->id,
-                    'fiber_no' => $f,
-                    'color' => $this->colorFor($f, self::FIBER_COLORS),
-                    'status' => 'free',
-                ]);
+            // Create fibers in tube blocks so each tube has a contiguous core range.
+            $coresPerTube = (int) ceil($fiberCount / $tubeCount);
+            $fiberNo = 1;
+            for ($tubeNo = 1; $tubeNo <= $tubeCount; $tubeNo++) {
+                for ($core = 1; $core <= $coresPerTube; $core++) {
+                    if ($fiberNo > $fiberCount) {
+                        break;
+                    }
+                    Fiber::create([
+                        'cable_id' => $cable->id,
+                        'tube_id'  => $tubes[$tubeNo]->id,
+                        'fiber_no' => $fiberNo,
+                        'color' => $this->colorFor($fiberNo, self::FIBER_COLORS),
+                        'status' => 'free',
+                    ]);
+                    $fiberNo++;
+                }
             }
 
             return $cable->fresh(['tubes', 'fibers']);

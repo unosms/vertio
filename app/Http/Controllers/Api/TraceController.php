@@ -340,11 +340,15 @@ class TraceController extends Controller
             case 'FIBER':
                 $fiber = DB::table('fibers')
                     ->leftJoin('cables', 'cables.id', '=', 'fibers.cable_id')
-                    ->select('fibers.fiber_no', 'cables.name as cable_name')
+                    ->leftJoin('tubes', 'tubes.id', '=', 'fibers.tube_id')
+                    ->select('fibers.fiber_no', 'tubes.tube_no', 'cables.name as cable_name')
                     ->where('fibers.id', $id)
                     ->first();
                 if ($fiber) {
                     $label = 'Fiber: ' . $fiber->fiber_no;
+                    if (!empty($fiber->tube_no)) {
+                        $label = 'Tube ' . $fiber->tube_no . ' / ' . $label;
+                    }
                     if (!empty($fiber->cable_name)) {
                         $label .= ' (' . $fiber->cable_name . ')';
                     }
