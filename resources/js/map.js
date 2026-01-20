@@ -33,6 +33,11 @@ const layerToggles = {
     buildings: document.getElementById("layer-buildings"),
     cables: document.getElementById("layer-cables"),
 };
+const cabinetStandaloneSiteId = Number(
+    document.body?.dataset?.cabinetSiteId || "",
+);
+const isCabinetStandalone =
+    document.body?.dataset?.cabinetStandalone === "true";
 
 let tool = null; // 'site'|'manhole'|'building'|'cable'|'connect-ports'
 let cableRoute = [];
@@ -3002,6 +3007,9 @@ function openCabinetModal(site) {
 }
 
 function closeCabinetModal() {
+    if (isCabinetStandalone) {
+        return;
+    }
     const modal = document.getElementById("cabinet-modal");
     if (!modal) return;
     modal.classList.remove("is-open");
@@ -3126,6 +3134,7 @@ function renderSiteDetails(site) {
         <div>Type: ${escapeHtml(site.type)}</div>
       </div>
       <button class="btn" id="site-cabinet-btn">Open Cabinet View</button>
+      <a class="btn btn-ghost" id="site-cabinet-page" href="/cabinet/${site.id}">Open Cabinet Page</a>
       <button class="btn" id="odf-add-btn">Add ODF</button>
       <button class="btn" id="olt-add-btn">Add OLT</button>
       <button class="btn btn-ghost" id="site-delete-btn">Delete Site</button>
@@ -5128,4 +5137,8 @@ map.on("load", async () => {
     bindHoverPopups();
     setTool(null);
     clearDetails();
+    if (isCabinetStandalone && cabinetStandaloneSiteId > 0) {
+        await loadSiteDetails(cabinetStandaloneSiteId);
+        openCabinetModal(currentSite);
+    }
 });

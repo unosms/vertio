@@ -958,6 +958,47 @@
     .hover-card--building { border-color: #2563eb; }
     .hover-card--cable { border-color: #334155; }
     body.modal-open { overflow: hidden; }
+    .btn-cabinet-back { display: none; }
+    body.cabinet-standalone #app {
+      display: block;
+      min-height: 100dvh;
+    }
+    body.cabinet-standalone .sidebar,
+    body.cabinet-standalone .panel {
+      display: none;
+    }
+    body.cabinet-standalone #map {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      top: 0;
+      left: 0;
+      opacity: 0;
+      pointer-events: none;
+      border: 0;
+      box-shadow: none;
+    }
+    body.cabinet-standalone .cabinet-modal {
+      position: static;
+      background: transparent;
+      padding: 16px 0 32px;
+    }
+    body.cabinet-standalone .cabinet-modal__backdrop { display: none; }
+    body.cabinet-standalone .cabinet-modal__panel {
+      position: relative;
+      margin: 0 auto;
+      width: min(1280px, calc(100% - 48px));
+      max-height: none;
+      height: auto;
+      box-shadow: var(--shadow);
+    }
+    body.cabinet-standalone .cabinet-modal__body { max-height: none; }
+    body.cabinet-standalone .cabinet-modal__actions [data-modal-close] {
+      display: none;
+    }
+    body.cabinet-standalone .btn-cabinet-back {
+      display: inline-flex;
+    }
     .action-modal {
       position: fixed;
       inset: 0;
@@ -1507,7 +1548,7 @@
     }
   </style>
 </head>
-<body>
+<body class="{{ !empty($cabinetStandalone) ? 'cabinet-standalone' : '' }}" data-cabinet-standalone="{{ !empty($cabinetStandalone) ? 'true' : 'false' }}" data-cabinet-site-id="{{ $cabinetSiteId ?? '' }}">
   <div id="app" class="layout">
     <aside class="sidebar" aria-label="Primary tools">
       <div class="sidebar__section">
@@ -1713,6 +1754,7 @@
             <h2 class="cabinet-modal__title" id="cabinet-title">Site</h2>
           </div>
           <div class="cabinet-modal__actions">
+            <a class="btn btn-ghost btn-cabinet-back" href="/map">Back to Map</a>
             <button class="btn btn-ghost" type="button" data-modal-close>Close</button>
           </div>
         </header>
