@@ -44,6 +44,7 @@ let currentDropTarget = null;
 let siteConnections = [];
 let connectedPortKeys = new Set();
 let wireRenderHandle = null;
+let cabinetWireScope = null;
 let currentSite = null;
 
 let traceCableIds = [];
@@ -1268,9 +1269,69 @@ function getWireContainer(node) {
     return node.closest("#cabinet-content") || node.closest("#details");
 }
 
+function clearCabinetWireScope() {
+    if (cabinetWireScope) {
+        cabinetWireScope.classList.remove("is-wire-scope");
+    }
+    cabinetWireScope = null;
+}
+
+function setCabinetWireScope(scopeEl) {
+    if (cabinetWireScope === scopeEl) {
+        return;
+    }
+    if (cabinetWireScope) {
+        cabinetWireScope.classList.remove("is-wire-scope");
+    }
+    cabinetWireScope = scopeEl;
+    if (cabinetWireScope) {
+        cabinetWireScope.classList.add("is-wire-scope");
+    }
+    schedulePortWireRender();
+}
+
+function getCabinetWireScope(container) {
+    if (!container || container.id !== "cabinet-content") {
+        return null;
+    }
+    if (cabinetWireScope && !container.contains(cabinetWireScope)) {
+        cabinetWireScope.classList.remove("is-wire-scope");
+        cabinetWireScope = null;
+    }
+    return cabinetWireScope;
+}
+
+function bindCabinetWireScopes(container) {
+    if (!container) {
+        return;
+    }
+    const trays = container.querySelectorAll(".odf-tray");
+    trays.forEach((tray) => {
+        tray.onmouseenter = () => setCabinetWireScope(tray);
+        tray.onmouseleave = (event) => {
+            if (tray.contains(event.relatedTarget)) {
+                return;
+            }
+            if (
+                event.relatedTarget &&
+                event.relatedTarget.closest(".odf-tray")
+            ) {
+                return;
+            }
+            setCabinetWireScope(null);
+        };
+    });
+    container.onmouseleave = () => setCabinetWireScope(null);
+}
+
 function setPortWireFocus(container, key) {
     if (!container) {
         return;
+    }
+    if (key) {
+        container.dataset.wireFocus = key;
+    } else {
+        delete container.dataset.wireFocus;
     }
     const svg = container.querySelector(".port-wires");
     if (!svg) {
@@ -1300,22 +1361,32 @@ function setPortWireFocus(container, key) {
 function renderPortWires() {
     updatePortDragState();
     renderPortWiresFor(document.getElementById("details"), "port-wires-details");
-    renderPortWiresFor(
-        document.getElementById("cabinet-content"),
-        "port-wires-cabinet",
-    );
+    const cabinetContent = document.getElementById("cabinet-content");
+    renderPortWiresFor(cabinetContent, "port-wires-cabinet", {
+        requireScope: true,
+        scopeEl: getCabinetWireScope(cabinetContent),
+    });
 }
 
-function renderPortWiresFor(container, svgId) {
+function renderPortWiresFor(container, svgId, options = {}) {
     if (!container) {
         return;
     }
 
+    const scopeEl = options.scopeEl || null;
+    const requireScope = options.requireScope === true;
     const portNodes = Array.from(
         container.querySelectorAll(".odf-port[data-trace-type][data-trace-id]"),
     );
 
     let svg = container.querySelector(`#${svgId}`);
+
+    if (requireScope && !scopeEl) {
+        if (svg) {
+            svg.remove();
+        }
+        return;
+    }
 
     if (!portNodes.length) {
         if (svg) {
@@ -1338,9 +1409,27 @@ function renderPortWiresFor(container, svgId) {
         portMap.set(portKey(type, id), node);
     });
 
+    const scopePortKeys = scopeEl
+        ? new Set(
+              Array.from(
+                  scopeEl.querySelectorAll(
+                      ".odf-port[data-trace-type][data-trace-id]",
+                  ),
+              ).map((node) =>
+                  portKey(
+                      node.getAttribute("data-trace-type"),
+                      Number(node.getAttribute("data-trace-id")),
+                  ),
+              ),
+          )
+        : null;
+
     const drawConnections = siteConnections.filter((conn) => {
         const aKey = portKey(conn.a_type, conn.a_id);
         const bKey = portKey(conn.b_type, conn.b_id);
+        if (scopePortKeys && !(scopePortKeys.has(aKey) || scopePortKeys.has(bKey))) {
+            return false;
+        }
         return portMap.has(aKey) && portMap.has(bKey);
     });
 
@@ -1469,6 +1558,11 @@ function renderPortWiresFor(container, svgId) {
         }
         svg.appendChild(text);
     });
+
+    const focusKey = container.dataset.wireFocus;
+    if (focusKey) {
+        setPortWireFocus(container, focusKey);
+    }
 }
 
 function renderOdfView(odf) {
@@ -2153,6 +2247,8 @@ function renderCabinetModal(site) {
       </div>
     `;
 
+    clearCabinetWireScope();
+    bindCabinetWireScopes(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
     updatePortDragState();
     schedulePortWireRender();
@@ -2175,6 +2271,7 @@ function closeCabinetModal() {
     if (!modal) return;
     modal.classList.remove("is-open");
     modal.setAttribute("aria-hidden", "true");
+    clearCabinetWireScope();
     updateModalLock();
     updatePortDragState();
 }

@@ -574,7 +574,7 @@
       width: 100%;
       height: 100%;
       pointer-events: none;
-      z-index: 1;
+      z-index: 4;
     }
     .port-wire {
       stroke: #0f766e;
@@ -587,8 +587,8 @@
     .port-wires.is-focus .port-wire { opacity: 0.12; stroke-width: 1.4; }
     .port-wires.is-focus .port-wire.is-highlight {
       opacity: 1;
-      stroke-width: 3.6;
-      stroke: #1d4ed8;
+      stroke-width: 4.4;
+      stroke: #0f172a;
     }
     .port-wire-label {
       font-size: 10px;
@@ -599,6 +599,7 @@
       text-anchor: middle;
       opacity: 0;
       transition: opacity 140ms ease;
+      font-weight: 600;
     }
     .port-wire-label.is-visible { opacity: 1; }
     .odf-port { position: relative; z-index: 2; }
@@ -704,6 +705,10 @@
       padding: 10px;
       position: relative;
       box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+    .odf-tray.is-wire-scope {
+      border-color: rgba(37, 99, 235, 0.6);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
     }
     .board-frame {
       background: linear-gradient(180deg, #0b1220, #111827);
