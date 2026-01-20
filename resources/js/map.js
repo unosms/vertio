@@ -46,6 +46,8 @@ let connectedPortKeys = new Set();
 let wireRenderHandle = null;
 let cabinetWireScope = null;
 let cabinetWireScopeReady = false;
+let cabinetWireObserver = null;
+let cabinetPointer = null;
 let currentSite = null;
 
 let traceCableIds = [];
@@ -1275,6 +1277,8 @@ function clearCabinetWireScope() {
         cabinetWireScope.classList.remove("is-wire-scope");
     }
     cabinetWireScope = null;
+    cabinetWireScopeReady = false;
+    cabinetPointer = null;
 }
 
 function setCabinetWireScope(scopeEl) {
@@ -1312,6 +1316,9 @@ function armCabinetWireScope(container) {
     cabinetWireScopeReady = false;
     const enable = (event) => {
         cabinetWireScopeReady = true;
+        cabinetPointer = event
+            ? { x: event.clientX, y: event.clientY }
+            : cabinetPointer;
         const target = event?.target;
         const tray = target?.closest ? target.closest(".odf-tray") : null;
         if (tray) {
@@ -1322,10 +1329,52 @@ function armCabinetWireScope(container) {
     container.addEventListener("touchstart", enable, { once: true, passive: true });
 }
 
+function updateCabinetScopeFromPointer() {
+    if (!cabinetWireScopeReady || !cabinetPointer) {
+        return;
+    }
+    const hit = document.elementFromPoint(
+        cabinetPointer.x,
+        cabinetPointer.y,
+    );
+    const tray = hit?.closest ? hit.closest(".odf-tray") : null;
+    setCabinetWireScope(tray || null);
+}
+
+function observeCabinetWires(container) {
+    if (!container || typeof ResizeObserver === "undefined") {
+        return;
+    }
+    if (cabinetWireObserver) {
+        cabinetWireObserver.disconnect();
+    }
+    cabinetWireObserver = new ResizeObserver(() => {
+        schedulePortWireRender();
+    });
+    cabinetWireObserver.observe(container);
+}
+
+function clearCabinetWireObserver() {
+    if (cabinetWireObserver) {
+        cabinetWireObserver.disconnect();
+        cabinetWireObserver = null;
+    }
+}
+
 function bindCabinetWireScopes(container) {
     if (!container) {
         return;
     }
+    container.onmousemove = (event) => {
+        cabinetPointer = { x: event.clientX, y: event.clientY };
+        if (!cabinetWireScopeReady) {
+            return;
+        }
+        const tray = event.target?.closest
+            ? event.target.closest(".odf-tray")
+            : null;
+        setCabinetWireScope(tray || null);
+    };
     const trays = container.querySelectorAll(".odf-tray");
     trays.forEach((tray) => {
         tray.onmouseenter = () => setCabinetWireScope(tray);
@@ -1468,17 +1517,21 @@ function renderPortWiresFor(container, svgId, options = {}) {
         container.appendChild(svg);
     }
 
-    const width =
-        container.offsetWidth ||
-        container.scrollWidth ||
-        container.clientWidth;
-    const height =
-        container.offsetHeight ||
-        container.scrollHeight ||
-        container.clientHeight;
+    const width = Math.max(
+        container.scrollWidth || 0,
+        container.clientWidth || 0,
+        container.offsetWidth || 0,
+    );
+    const height = Math.max(
+        container.scrollHeight || 0,
+        container.clientHeight || 0,
+        container.offsetHeight || 0,
+    );
     svg.setAttribute("width", `${width}`);
     svg.setAttribute("height", `${height}`);
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.style.width = `${width}px`;
+    svg.style.height = `${height}px`;
     svg.innerHTML = "";
 
     const containerRect = container.getBoundingClientRect();
@@ -2273,6 +2326,8 @@ function renderCabinetModal(site) {
     `;
 
     clearCabinetWireScope();
+    clearCabinetWireObserver();
+    observeCabinetWires(contentEl);
     armCabinetWireScope(contentEl);
     bindCabinetWireScopes(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
@@ -2298,6 +2353,7 @@ function closeCabinetModal() {
     modal.classList.remove("is-open");
     modal.setAttribute("aria-hidden", "true");
     clearCabinetWireScope();
+    clearCabinetWireObserver();
     updateModalLock();
     updatePortDragState();
 }
@@ -2311,7 +2367,10 @@ function initCabinetModal() {
     });
     const body = modal.querySelector(".cabinet-modal__body");
     if (body) {
-        body.addEventListener("scroll", schedulePortWireRender, {
+        body.addEventListener("scroll", () => {
+            updateCabinetScopeFromPointer();
+            schedulePortWireRender();
+        }, {
             passive: true,
         });
     }

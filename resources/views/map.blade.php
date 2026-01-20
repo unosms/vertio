@@ -626,6 +626,9 @@
       border: 2px solid #94a3b8;
       background: radial-gradient(circle at 35% 35%, #1f2937, #0f172a);
       box-shadow: inset 0 0 4px rgba(15, 23, 42, 0.4);
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
     }
     .port--odf {
       background: linear-gradient(145deg, #0f172a, #1f2937);
