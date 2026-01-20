@@ -563,6 +563,57 @@
     }
     .form-actions .btn { width: auto; flex: 1; margin: 0; }
     .form-actions .btn.btn-ghost { flex: 0; }
+    .form-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      background: rgba(248, 250, 252, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      font-size: 11px;
+      color: #475569;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .form-toggle input {
+      width: auto;
+      margin: 0;
+      accent-color: var(--accent-2);
+    }
+    .form-list {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px dashed rgba(148, 163, 184, 0.6);
+      background: rgba(248, 250, 252, 0.85);
+    }
+    .form-list.is-open { display: flex; }
+    .form-list__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .form-list__labels {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 8px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #6b7280;
+    }
+    .form-list__row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 8px;
+      align-items: center;
+    }
+    .form-list__row input { margin: 0; }
+    .form-list__row .btn-inline { margin: 0; }
     .form-field input,
     .form-field select {
       margin: 0;

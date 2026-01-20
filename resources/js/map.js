@@ -2034,6 +2034,171 @@ function renderOltView(olt) {
     }
 }
 
+function getNumericInputValue(input, fallback) {
+    const value = Number.parseInt(input?.value ?? "", 10);
+    return Number.isFinite(value) ? value : fallback;
+}
+
+function getNextCustomNumber(listEl, fallback) {
+    if (!listEl) {
+        return fallback;
+    }
+    const values = Array.from(
+        listEl.querySelectorAll(".form-list__num"),
+    )
+        .map((el) => Number.parseInt(el.value, 10))
+        .filter((value) => Number.isFinite(value));
+    return values.length ? Math.max(...values) + 1 : fallback;
+}
+
+function createCustomListRow(listEl, options = {}) {
+    if (!listEl) {
+        return;
+    }
+    const row = document.createElement("div");
+    row.className = "form-list__row";
+
+    const numberInput = document.createElement("input");
+    numberInput.type = "number";
+    numberInput.min = String(options.minNumber ?? 1);
+    numberInput.max = String(options.maxNumber ?? 96);
+    numberInput.value = String(options.number ?? "");
+    numberInput.placeholder = options.numberPlaceholder || "Number";
+    numberInput.className = "form-list__num";
+    numberInput.setAttribute(
+        "aria-label",
+        options.numberLabel || "Number",
+    );
+
+    const portsInput = document.createElement("input");
+    portsInput.type = "number";
+    portsInput.min = String(options.minPorts ?? 0);
+    portsInput.max = String(options.maxPorts ?? 96);
+    portsInput.value = String(options.ports ?? "");
+    portsInput.placeholder = options.portsPlaceholder || "Ports";
+    portsInput.className = "form-list__ports";
+    portsInput.setAttribute(
+        "aria-label",
+        options.portsLabel || "Ports",
+    );
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "btn btn-inline btn-danger";
+    removeBtn.textContent = "Remove";
+    removeBtn.onclick = () => row.remove();
+
+    row.append(numberInput, portsInput, removeBtn);
+    listEl.appendChild(row);
+}
+
+function initCustomList(config) {
+    const toggle = document.getElementById(config.toggleId);
+    const wrap = document.getElementById(config.wrapId);
+    const listEl = document.getElementById(config.listId);
+    const addBtn = document.getElementById(config.addBtnId);
+    const countInput = document.getElementById(config.countInputId);
+    const portsInput = document.getElementById(config.portsInputId);
+    if (!toggle || !wrap || !listEl || !addBtn) {
+        return;
+    }
+
+    const addRow = () => {
+        const nextNumber = getNextCustomNumber(listEl, 1);
+        const defaultPorts = getNumericInputValue(
+            portsInput,
+            config.defaultPorts ?? 0,
+        );
+        createCustomListRow(listEl, {
+            number: nextNumber,
+            ports: defaultPorts,
+            minNumber: config.minNumber ?? 1,
+            maxNumber: config.maxNumber ?? 96,
+            minPorts: config.minPorts ?? 0,
+            maxPorts: config.maxPorts ?? 96,
+            numberLabel: config.numberLabel || "Number",
+            portsLabel: config.portsLabel || "Ports",
+            numberPlaceholder: config.numberPlaceholder || "Number",
+            portsPlaceholder: config.portsPlaceholder || "Ports",
+        });
+    };
+
+    const setMode = () => {
+        const open = !!toggle.checked;
+        wrap.classList.toggle("is-open", open);
+        if (countInput) {
+            countInput.disabled = open;
+        }
+        if (portsInput) {
+            portsInput.disabled = open;
+        }
+        if (open && listEl.children.length === 0) {
+            addRow();
+        }
+    };
+
+    addBtn.onclick = () => addRow();
+    toggle.onchange = () => setMode();
+    setMode();
+}
+
+async function collectCustomListEntries(listEl, options = {}) {
+    if (!listEl) {
+        return [];
+    }
+    const rows = Array.from(listEl.querySelectorAll(".form-list__row"));
+    if (!rows.length) {
+        await showAlert(`Add at least one ${options.label || "item"}.`, {
+            title: "Missing entries",
+            tone: "info",
+        });
+        return null;
+    }
+
+    const minNumber = options.minNumber ?? 1;
+    const maxNumber = options.maxNumber ?? 96;
+    const minPorts = options.minPorts ?? 0;
+    const maxPorts = options.maxPorts ?? 96;
+    const label = options.label || "Item";
+    const numberLabel = options.numberLabel || `${label} number`;
+    const portsLabel = options.portsLabel || `${label} ports`;
+    const entries = [];
+    const used = new Set();
+
+    for (const row of rows) {
+        const numberInput = row.querySelector(".form-list__num");
+        const portsInput = row.querySelector(".form-list__ports");
+        const number = Number.parseInt(numberInput?.value ?? "", 10);
+        const ports = Number.parseInt(portsInput?.value ?? "", 10);
+        if (!Number.isFinite(number) || number < minNumber || number > maxNumber) {
+            await showAlert(
+                `${numberLabel} must be between ${minNumber} and ${maxNumber}.`,
+                { title: "Invalid number", tone: "danger" },
+            );
+            return null;
+        }
+        if (!Number.isFinite(ports) || ports < minPorts || ports > maxPorts) {
+            await showAlert(
+                `${portsLabel} must be between ${minPorts} and ${maxPorts}.`,
+                { title: "Invalid ports", tone: "danger" },
+            );
+            return null;
+        }
+        if (used.has(number)) {
+            await showAlert(`${numberLabel}s must be unique.`, {
+                title: "Duplicate number",
+                tone: "danger",
+            });
+            return null;
+        }
+        used.add(number);
+        entries.push({ number, ports });
+    }
+
+    entries.sort((a, b) => a.number - b.number);
+    return entries;
+}
+
 async function refreshSiteDetails(siteId) {
     const targetId = siteId || currentSite?.id;
     if (!targetId) {
@@ -2826,6 +2991,26 @@ function renderSiteDetails(site) {
                 <div class="form-hint">Ports will be created automatically.</div>
               </div>
             </div>
+            <div class="form-field">
+              <label class="form-label">Panel setup</label>
+              <label class="form-toggle">
+                <input id="odf-custom-panels" type="checkbox" />
+                Customize ports per panel
+              </label>
+              <div class="form-hint">Enable to set different port counts per panel.</div>
+            </div>
+            <div id="odf-panels-custom" class="form-list">
+              <div class="form-list__head">
+                <div class="form-label">Panels</div>
+                <button class="btn btn-inline" id="odf-panel-add" type="button">Add Panel</button>
+              </div>
+              <div class="form-list__labels">
+                <span>Panel</span>
+                <span>Ports</span>
+                <span></span>
+              </div>
+              <div id="odf-panel-list"></div>
+            </div>
             <div class="form-actions">
               <button class="btn" id="odf-save" type="button">Create ODF</button>
               <button class="btn btn-ghost" id="odf-cancel" type="button">Cancel</button>
@@ -2899,6 +3084,26 @@ function renderSiteDetails(site) {
                 <div class="form-hint">Ports will be created automatically.</div>
               </div>
             </div>
+            <div class="form-field">
+              <label class="form-label">Board setup</label>
+              <label class="form-toggle">
+                <input id="olt-custom-boards" type="checkbox" />
+                Customize ports per board
+              </label>
+              <div class="form-hint">Enable to set different port counts per board.</div>
+            </div>
+            <div id="olt-boards-custom" class="form-list">
+              <div class="form-list__head">
+                <div class="form-label">Boards</div>
+                <button class="btn btn-inline" id="olt-board-add" type="button">Add Board</button>
+              </div>
+              <div class="form-list__labels">
+                <span>Slot</span>
+                <span>Ports</span>
+                <span></span>
+              </div>
+              <div id="olt-board-list"></div>
+            </div>
             <div class="form-actions">
               <button class="btn" id="olt-save" type="button">Create OLT</button>
               <button class="btn btn-ghost" id="olt-cancel" type="button">Cancel</button>
@@ -2931,6 +3136,32 @@ function renderSiteDetails(site) {
     const addBtn = document.getElementById("odf-add-btn");
     const form = document.getElementById("odf-form");
     const oltForm = document.getElementById("olt-form");
+    initCustomList({
+        toggleId: "odf-custom-panels",
+        wrapId: "odf-panels-custom",
+        listId: "odf-panel-list",
+        addBtnId: "odf-panel-add",
+        countInputId: "odf-panels",
+        portsInputId: "odf-ports",
+        defaultPorts: 12,
+        numberLabel: "Panel number",
+        portsLabel: "Ports",
+        numberPlaceholder: "Panel #",
+        portsPlaceholder: "Ports",
+    });
+    initCustomList({
+        toggleId: "olt-custom-boards",
+        wrapId: "olt-boards-custom",
+        listId: "olt-board-list",
+        addBtnId: "olt-board-add",
+        countInputId: "olt-boards",
+        portsInputId: "olt-ports",
+        defaultPorts: 16,
+        numberLabel: "Board slot",
+        portsLabel: "Ports",
+        numberPlaceholder: "Slot #",
+        portsPlaceholder: "Ports",
+    });
     if (addBtn && form) {
         addBtn.onclick = () => {
             const open = form.style.display === "none";
@@ -2985,14 +3216,43 @@ function renderSiteDetails(site) {
             const rack = document.getElementById("odf-rack").value;
             const uPosition = document.getElementById("odf-u-position").value;
             const notes = document.getElementById("odf-notes").value;
-            const panelsCount = parseInt(
-                document.getElementById("odf-panels").value || "1",
-                10,
-            );
-            const portsPerPanel = parseInt(
-                document.getElementById("odf-ports").value || "12",
-                10,
-            );
+            const panelsInput = document.getElementById("odf-panels");
+            const portsInput = document.getElementById("odf-ports");
+            const customToggle = document.getElementById("odf-custom-panels");
+            const useCustom = !!customToggle?.checked;
+            if (useCustom) {
+                const entries = await collectCustomListEntries(
+                    document.getElementById("odf-panel-list"),
+                    {
+                        label: "Panel",
+                        numberLabel: "Panel number",
+                        portsLabel: "Ports",
+                    },
+                );
+                if (!entries) {
+                    return;
+                }
+                const created = await api(`/api/sites/${site.id}/odfs`, "POST", {
+                    name,
+                    rack: rack || null,
+                    u_position: uPosition || null,
+                    notes: notes || null,
+                    panels_count: 0,
+                    ports_per_panel: 0,
+                });
+                if (created?.id) {
+                    for (const entry of entries) {
+                        await api(`/api/odfs/${created.id}/trays`, "POST", {
+                            tray_no: entry.number,
+                            ports_count: entry.ports,
+                        });
+                    }
+                }
+                await loadSiteDetails(site.id);
+                return;
+            }
+            const panelsCount = getNumericInputValue(panelsInput, 1);
+            const portsPerPanel = getNumericInputValue(portsInput, 12);
 
             await api(`/api/sites/${site.id}/odfs`, "POST", {
                 name,
@@ -3019,14 +3279,47 @@ function renderSiteDetails(site) {
                 document.getElementById("olt-u-position").value;
             const status = document.getElementById("olt-status").value;
             const notes = document.getElementById("olt-notes").value;
-            const boardsCount = parseInt(
-                document.getElementById("olt-boards").value || "0",
-                10,
-            );
-            const portsPerBoard = parseInt(
-                document.getElementById("olt-ports").value || "0",
-                10,
-            );
+            const boardsInput = document.getElementById("olt-boards");
+            const portsInput = document.getElementById("olt-ports");
+            const customToggle = document.getElementById("olt-custom-boards");
+            const useCustom = !!customToggle?.checked;
+            if (useCustom) {
+                const entries = await collectCustomListEntries(
+                    document.getElementById("olt-board-list"),
+                    {
+                        label: "Board",
+                        numberLabel: "Slot number",
+                        portsLabel: "Ports",
+                    },
+                );
+                if (!entries) {
+                    return;
+                }
+                const created = await api(`/api/sites/${site.id}/olts`, "POST", {
+                    name,
+                    vendor: vendor || null,
+                    model: model || null,
+                    mgmt_ip: mgmtIp || null,
+                    rack: rack || null,
+                    u_position: uPosition || null,
+                    status: status || null,
+                    notes: notes || null,
+                    boards_count: 0,
+                    ports_per_board: 0,
+                });
+                if (created?.id) {
+                    for (const entry of entries) {
+                        await api(`/api/olts/${created.id}/boards`, "POST", {
+                            slot_number: entry.number,
+                            ports_count: entry.ports,
+                        });
+                    }
+                }
+                await loadSiteDetails(site.id);
+                return;
+            }
+            const boardsCount = getNumericInputValue(boardsInput, 0);
+            const portsPerBoard = getNumericInputValue(portsInput, 0);
 
             await api(`/api/sites/${site.id}/olts`, "POST", {
                 name,
