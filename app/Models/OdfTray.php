@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class OdfTray extends Model
 {
-    protected $fillable = ['odf_id', 'tray_no'];
+    protected $fillable = ['odf_id', 'tray_no', 'sort_order'];
 
     public function odf(): BelongsTo
     {

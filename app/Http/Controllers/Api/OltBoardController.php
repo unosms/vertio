@@ -24,6 +24,7 @@ class OltBoardController extends Controller
             'serial_number' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', 'in:active,maintenance,faulty,retired'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'sort_order' => ['nullable', 'integer', 'min:1', 'max:1000'],
         ]);
 
         $defaultPorts = 16;
@@ -67,9 +68,12 @@ class OltBoardController extends Controller
         )->validate();
 
         $board = DB::transaction(function () use ($olt, $validated) {
+            $nextOrder = (int) $olt->boards()->max('sort_order');
+            $nextOrder = $nextOrder > 0 ? $nextOrder + 1 : (int) $validated['slot_number'];
             $board = OltBoard::create([
                 'olt_id' => $olt->id,
                 'slot_number' => $validated['slot_number'],
+                'sort_order' => $nextOrder,
                 'board_type' => $validated['board_type'] ?? 'PON',
                 'model' => $validated['model'] ?? null,
                 'serial_number' => $validated['serial_number'] ?? null,
@@ -105,6 +109,7 @@ class OltBoardController extends Controller
             'serial_number' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', 'in:active,maintenance,faulty,retired'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'sort_order' => ['nullable', 'integer', 'min:1', 'max:1000'],
         ]);
 
         DB::transaction(function () use ($board, $data) {
@@ -143,6 +148,9 @@ class OltBoardController extends Controller
             }
             if (array_key_exists('notes', $data)) {
                 $updates['notes'] = $data['notes'];
+            }
+            if (array_key_exists('sort_order', $data) && $data['sort_order'] !== null) {
+                $updates['sort_order'] = (int) $data['sort_order'];
             }
 
             if ($updates) {

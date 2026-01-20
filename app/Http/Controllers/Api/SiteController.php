@@ -90,7 +90,7 @@ class SiteController extends Controller
                         });
                     }
                 })
-                ->get(['id', 'a_type', 'a_id', 'b_type', 'b_id', 'note'])
+                ->get(['id', 'a_type', 'a_id', 'b_type', 'b_id', 'note', 'color'])
                 ->map(function ($conn) {
                     return [
                         'id' => $conn->id,
@@ -99,6 +99,7 @@ class SiteController extends Controller
                         'b_type' => $conn->b_type,
                         'b_id' => (int)$conn->b_id,
                         'note' => $conn->note,
+                        'color' => $conn->color,
                     ];
                 })
                 ->values();
@@ -121,6 +122,7 @@ class SiteController extends Controller
                         return [
                             'id' => $tray->id,
                             'tray_no' => $tray->tray_no,
+                            'sort_order' => $tray->sort_order,
                             'ports' => $tray->ports->map(fn($port) => [
                                 'id' => $port->id,
                                 'port_no' => $port->port_no,
@@ -145,6 +147,7 @@ class SiteController extends Controller
                         return [
                             'id' => $board->id,
                             'slot_number' => $board->slot_number,
+                            'sort_order' => $board->sort_order,
                             'board_type' => $board->board_type,
                             'model' => $board->model,
                             'serial_number' => $board->serial_number,

@@ -19,6 +19,7 @@ class OdfTrayController extends Controller
         $data = $request->validate([
             'tray_no' => ['nullable', 'integer', 'min:1', 'max:96'],
             'ports_count' => ['nullable', 'integer', 'min:0', 'max:96'],
+            'sort_order' => ['nullable', 'integer', 'min:1', 'max:1000'],
         ]);
 
         $defaultPorts = 12;
@@ -49,9 +50,12 @@ class OdfTrayController extends Controller
         )->validate();
 
         $tray = DB::transaction(function () use ($odf, $validated) {
+            $nextOrder = (int) $odf->trays()->max('sort_order');
+            $nextOrder = $nextOrder > 0 ? $nextOrder + 1 : (int) $validated['tray_no'];
             $tray = OdfTray::create([
                 'odf_id' => $odf->id,
                 'tray_no' => $validated['tray_no'],
+                'sort_order' => $nextOrder,
             ]);
 
             $portsCount = (int) $validated['ports_count'];
@@ -76,6 +80,7 @@ class OdfTrayController extends Controller
         $data = $request->validate([
             'tray_no' => ['nullable', 'integer', 'min:1', 'max:96'],
             'ports_count' => ['nullable', 'integer', 'min:0', 'max:96'],
+            'sort_order' => ['nullable', 'integer', 'min:1', 'max:1000'],
         ]);
 
         DB::transaction(function () use ($tray, $data) {
@@ -98,6 +103,10 @@ class OdfTrayController extends Controller
                     ],
                 )->validate();
                 $updates['tray_no'] = $trayNo;
+            }
+
+            if (array_key_exists('sort_order', $data) && $data['sort_order'] !== null) {
+                $updates['sort_order'] = (int) $data['sort_order'];
             }
 
             if ($updates) {

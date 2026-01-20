@@ -11,6 +11,7 @@ class OltBoard extends Model
     protected $fillable = [
         'olt_id',
         'slot_number',
+        'sort_order',
         'board_type',
         'model',
         'serial_number',

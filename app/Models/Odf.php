@@ -25,6 +25,8 @@ class Odf extends Model
 
     public function trays(): HasMany
     {
-        return $this->hasMany(OdfTray::class)->orderBy('tray_no');
+        return $this->hasMany(OdfTray::class)
+            ->orderBy('sort_order')
+            ->orderBy('tray_no');
     }
 }

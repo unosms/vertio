@@ -25,6 +25,7 @@ const actionModalInput = document.getElementById("action-modal-input");
 const actionModalLabel = document.getElementById("action-modal-label");
 const actionModalHint = document.getElementById("action-modal-hint");
 const actionModalError = document.getElementById("action-modal-error");
+const actionModalOptions = document.getElementById("action-modal-options");
 const layerToggles = {
     sites: document.getElementById("layer-sites"),
     manholes: document.getElementById("layer-manholes"),
@@ -43,11 +44,13 @@ let dragSource = null;
 let currentDropTarget = null;
 let siteConnections = [];
 let connectedPortKeys = new Set();
+let portConnectionColors = new Map();
 let wireRenderHandle = null;
 let cabinetWireScope = null;
 let cabinetWireScopeReady = false;
 let cabinetWireObserver = null;
 let cabinetPointer = null;
+let cabinetSortDrag = null;
 let currentSite = null;
 
 let traceCableIds = [];
@@ -102,6 +105,22 @@ const PIN_COLORS = {
     tower: "#22c55e",
     building: "#2563eb",
 };
+
+const DEFAULT_CONN_COLOR = "#2563eb";
+const FIBER_COLORS = [
+    { label: "Blue", value: "#2563eb" },
+    { label: "Orange", value: "#f97316" },
+    { label: "Green", value: "#22c55e" },
+    { label: "Brown", value: "#92400e" },
+    { label: "Slate", value: "#64748b" },
+    { label: "White", value: "#f8fafc" },
+    { label: "Red", value: "#ef4444" },
+    { label: "Black", value: "#111827" },
+    { label: "Yellow", value: "#facc15" },
+    { label: "Violet", value: "#8b5cf6" },
+    { label: "Rose", value: "#f43f5e" },
+    { label: "Aqua", value: "#06b6d4" },
+];
 
 const PIN_PATH =
     "M32 2C21 2 12 11 12 22C12 36.5 32 62 32 62C32 62 52 36.5 52 22C52 11 43 2 32 2Z";
@@ -549,6 +568,20 @@ function setActionModalError(message) {
     actionModalError.classList.remove("is-visible");
 }
 
+function setActionModalSelection(value) {
+    if (!actionModalState) return;
+    actionModalState.selectedValue = value;
+    const buttons = actionModalState.choiceButtons || [];
+    const valueString = value === null || value === undefined ? "" : String(value);
+    buttons.forEach((btn) => {
+        btn.classList.toggle("is-selected", btn.dataset.value === valueString);
+    });
+    if (actionModalConfirm) {
+        actionModalConfirm.disabled = !!actionModalState.options?.requireChoice && !valueString;
+    }
+    setActionModalError(null);
+}
+
 function setActionModalOpen(open) {
     if (!actionModal) return;
     actionModal.classList.toggle("is-open", open);
@@ -608,7 +641,48 @@ function openActionModal(options = {}) {
     actionModalCancel.style.display = options.hideCancel ? "none" : "";
 
     const inputConfig = options.input || null;
-    if (actionModalField && actionModalInput) {
+    const choices = Array.isArray(options.choices) ? options.choices : null;
+    let choiceButtons = [];
+    const selectedValue = options.value ?? null;
+    if (actionModalConfirm) {
+        actionModalConfirm.disabled = false;
+    }
+    if (actionModalOptions) {
+        actionModalOptions.innerHTML = "";
+        actionModalOptions.classList.remove("is-visible");
+    }
+    if (choices && actionModalOptions) {
+        if (actionModalField) {
+            actionModalField.style.display = "none";
+        }
+        actionModalOptions.classList.add("is-visible");
+        choiceButtons = choices.map((choice) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "action-option";
+            button.dataset.value = String(choice.value ?? "");
+            button.style.setProperty("--swatch", choice.value || "#e2e8f0");
+
+            const swatch = document.createElement("span");
+            swatch.className = "action-option__swatch";
+            const label = document.createElement("span");
+            label.className = "action-option__label";
+            label.textContent = choice.label || String(choice.value ?? "");
+            button.appendChild(swatch);
+            button.appendChild(label);
+
+            button.onclick = () => {
+                setActionModalSelection(choice.value ?? null);
+            };
+
+            actionModalOptions.appendChild(button);
+            return button;
+        });
+
+        if (actionModalConfirm) {
+            actionModalConfirm.disabled = !!options.requireChoice && !selectedValue;
+        }
+    } else if (actionModalField && actionModalInput) {
         if (inputConfig) {
             actionModalField.style.display = "flex";
             actionModalInput.type = inputConfig.type || "text";
@@ -658,7 +732,15 @@ function openActionModal(options = {}) {
     }, 0);
 
     return new Promise((resolve) => {
-        actionModalState = { resolve, options };
+        actionModalState = {
+            resolve,
+            options,
+            selectedValue,
+            choiceButtons,
+        };
+        if (choices && selectedValue !== null && selectedValue !== undefined) {
+            setActionModalSelection(selectedValue);
+        }
     });
 }
 
@@ -666,7 +748,19 @@ function submitActionModal() {
     if (!actionModalState) return;
     const options = actionModalState.options || {};
     const inputConfig = options.input || null;
+    const choices = Array.isArray(options.choices) ? options.choices : null;
     let value = null;
+
+    if (choices) {
+        const selected = actionModalState.selectedValue ?? null;
+        if (options.requireChoice && !selected) {
+            setActionModalError("Choose a color.");
+            return;
+        }
+        value = selected;
+        closeActionModal({ confirmed: true, value });
+        return;
+    }
 
     if (inputConfig && actionModalInput) {
         const raw = actionModalInput.value ?? "";
@@ -924,6 +1018,17 @@ function updatePortDragState() {
             return;
         }
         const connected = isPortConnected(data.type, data.id);
+        if (connected) {
+            const color = getPortConnectionColor(data.type, data.id);
+            node.style.setProperty("--port-conn-color", color);
+            node.style.setProperty(
+                "--port-conn-glow",
+                hexToRgba(color, 0.5),
+            );
+        } else {
+            node.style.removeProperty("--port-conn-color");
+            node.style.removeProperty("--port-conn-glow");
+        }
         node.classList.toggle("port-connected", connected);
         const inModal = node.closest("#cabinet-modal");
         if (modalOpen && inModal) {
@@ -1216,14 +1321,57 @@ function portKey(type, id) {
     return `${type}:${id}`;
 }
 
+function hexToRgba(hex, alpha) {
+    if (!hex || typeof hex !== "string") {
+        return `rgba(37, 99, 235, ${alpha})`;
+    }
+    const clean = hex.replace("#", "").trim();
+    let r;
+    let g;
+    let b;
+    if (clean.length === 3) {
+        r = Number.parseInt(clean[0] + clean[0], 16);
+        g = Number.parseInt(clean[1] + clean[1], 16);
+        b = Number.parseInt(clean[2] + clean[2], 16);
+    } else if (clean.length === 6) {
+        r = Number.parseInt(clean.slice(0, 2), 16);
+        g = Number.parseInt(clean.slice(2, 4), 16);
+        b = Number.parseInt(clean.slice(4, 6), 16);
+    } else {
+        return `rgba(37, 99, 235, ${alpha})`;
+    }
+    if ([r, g, b].some((value) => Number.isNaN(value))) {
+        return `rgba(37, 99, 235, ${alpha})`;
+    }
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function resolveConnectionColor(connection) {
+    if (connection && connection.color) {
+        return connection.color;
+    }
+    return DEFAULT_CONN_COLOR;
+}
+
+function getPortConnectionColor(type, id) {
+    const key = portKey(type, id);
+    return portConnectionColors.get(key) || DEFAULT_CONN_COLOR;
+}
+
 function updateConnectionIndex(connections) {
     connectedPortKeys = new Set();
+    portConnectionColors = new Map();
     (connections || []).forEach((conn) => {
+        const color = resolveConnectionColor(conn);
         if (isPortType(conn.a_type)) {
-            connectedPortKeys.add(portKey(conn.a_type, conn.a_id));
+            const key = portKey(conn.a_type, conn.a_id);
+            connectedPortKeys.add(key);
+            portConnectionColors.set(key, color);
         }
         if (isPortType(conn.b_type)) {
-            connectedPortKeys.add(portKey(conn.b_type, conn.b_id));
+            const key = portKey(conn.b_type, conn.b_id);
+            connectedPortKeys.add(key);
+            portConnectionColors.set(key, color);
         }
     });
 }
@@ -1392,6 +1540,156 @@ function bindCabinetWireScopes(container) {
         };
     });
     container.onmouseleave = () => setCabinetWireScope(null);
+}
+
+function setCabinetSortActive(active) {
+    document.body.classList.toggle("cabinet-sort-active", !!active);
+}
+
+async function persistCabinetSortOrder(dragState) {
+    if (!dragState?.parent) {
+        return;
+    }
+    const items = Array.from(
+        dragState.parent.querySelectorAll(
+            `[data-sort-group="${dragState.group}"]`,
+        ),
+    );
+    const nextIds = items.map((item) => item.dataset.sortId);
+    if (dragState.order.join("|") === nextIds.join("|")) {
+        return;
+    }
+
+    try {
+        const updates = items.map((item, index) => ({
+            id: item.dataset.sortId,
+            order: index + 1,
+        }));
+        if (dragState.type === "odf-tray") {
+            for (const update of updates) {
+                await api(`/api/odf-trays/${update.id}`, "PATCH", {
+                    sort_order: update.order,
+                });
+            }
+        } else if (dragState.type === "olt-board") {
+            for (const update of updates) {
+                await api(`/api/olt-boards/${update.id}`, "PATCH", {
+                    sort_order: update.order,
+                });
+            }
+        }
+    } catch (err) {
+        console.error(err);
+        await showAlert("Failed to save the new order.", {
+            title: "Sort update failed",
+            tone: "danger",
+        });
+    }
+}
+
+function handleCabinetSortDragStart(event, item) {
+    const sortType = item.dataset.sortType;
+    const sortGroup = item.dataset.sortGroup;
+    if (!sortType || !sortGroup) {
+        return;
+    }
+    const handle = event.target?.closest
+        ? event.target.closest(".panel-strip")
+        : null;
+    if (!handle) {
+        event.preventDefault();
+        return;
+    }
+    cabinetSortDrag = {
+        item,
+        type: sortType,
+        group: sortGroup,
+        parent: item.parentElement,
+        order: Array.from(
+            item.parentElement?.querySelectorAll(
+                `[data-sort-group="${sortGroup}"]`,
+            ) || [],
+        ).map((el) => el.dataset.sortId),
+    };
+    item.classList.add("is-sort-dragging");
+    setCabinetSortActive(true);
+    if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", item.dataset.sortId || "");
+    }
+}
+
+function handleCabinetSortDragOver(event, item) {
+    if (!cabinetSortDrag || !item) {
+        return;
+    }
+    if (cabinetSortDrag.group !== item.dataset.sortGroup) {
+        return;
+    }
+    if (cabinetSortDrag.item === item) {
+        return;
+    }
+    event.preventDefault();
+    const rect = item.getBoundingClientRect();
+    const before = event.clientY < rect.top + rect.height / 2;
+    const parent = item.parentElement;
+    if (!parent) {
+        return;
+    }
+    if (before) {
+        parent.insertBefore(cabinetSortDrag.item, item);
+    } else {
+        parent.insertBefore(cabinetSortDrag.item, item.nextSibling);
+    }
+    item.classList.add("is-sort-over");
+}
+
+function handleCabinetSortDragLeave(item) {
+    if (item) {
+        item.classList.remove("is-sort-over");
+    }
+}
+
+async function handleCabinetSortDrop(event) {
+    if (!cabinetSortDrag) {
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const dragState = cabinetSortDrag;
+    await persistCabinetSortOrder(dragState);
+    dragState.saved = true;
+}
+
+async function handleCabinetSortDragEnd() {
+    if (!cabinetSortDrag) {
+        return;
+    }
+    const dragState = cabinetSortDrag;
+    dragState.item.classList.remove("is-sort-dragging");
+    if (!dragState.saved) {
+        await persistCabinetSortOrder(dragState);
+    }
+    setCabinetSortActive(false);
+    cabinetSortDrag = null;
+    schedulePortWireRender();
+}
+
+function bindCabinetSortHandlers(container) {
+    if (!container) {
+        return;
+    }
+    const items = container.querySelectorAll(
+        ".odf-tray[data-sort-type][data-sort-id]",
+    );
+    items.forEach((item) => {
+        item.draggable = true;
+        item.ondragstart = (event) => handleCabinetSortDragStart(event, item);
+        item.ondragover = (event) => handleCabinetSortDragOver(event, item);
+        item.ondragleave = () => handleCabinetSortDragLeave(item);
+        item.ondrop = (event) => handleCabinetSortDrop(event);
+        item.ondragend = () => handleCabinetSortDragEnd();
+    });
 }
 
 function setPortWireFocus(container, key) {
@@ -1612,6 +1910,7 @@ function renderPortWiresFor(container, svgId, options = {}) {
         path.setAttribute("class", "port-wire");
         path.dataset.aKey = aKey;
         path.dataset.bKey = bKey;
+        path.style.stroke = resolveConnectionColor(conn);
         svg.appendChild(path);
 
         const labelA = shortPortLabel(
@@ -1676,7 +1975,7 @@ function renderOdfView(odf) {
           `;
 
                   return `
-            <div class="odf-tray panel-frame">
+            <div class="odf-tray panel-frame" data-sort-type="odf-tray" data-sort-id="${tray.id}" data-sort-group="odf-${odf.id}" draggable="true">
               <div class="panel-strip">
                 <span class="panel-strip__title">ODF Panel ${tray.tray_no}</span>
                 <span class="panel-strip__meta">${ports.length} ports</span>
@@ -1852,6 +2151,7 @@ function renderOdfView(odf) {
             }
         };
     });
+    updatePortDragState();
     schedulePortWireRender();
 }
 
@@ -1907,7 +2207,7 @@ function renderOltView(olt) {
           `;
 
                   return `
-            <div class="odf-tray board-frame">
+            <div class="odf-tray board-frame" data-sort-type="olt-board" data-sort-id="${board.id}" data-sort-group="olt-${olt.id}" draggable="true">
               <div class="panel-strip panel-strip--board">
                 <span class="panel-strip__title">${escapeHtml(
                     boardTitleParts.join(" / "),
@@ -2092,6 +2392,7 @@ function renderOltView(olt) {
             }
         };
     });
+    updatePortDragState();
     schedulePortWireRender();
 }
 
@@ -2302,7 +2603,7 @@ function renderCabinetModal(site) {
     `;
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a port onto another to connect. You will be asked to confirm.</div>
+      <div class="cabinet-hint">Drag a panel or board header to reorder. Drag a port onto another to connect.</div>
       <div class="cabinet-legend">
         <span class="legend-item"><span class="legend-dot legend-dot--available"></span>Available</span>
         <span class="legend-item"><span class="legend-dot legend-dot--connected"></span>Connected</span>
@@ -2330,6 +2631,7 @@ function renderCabinetModal(site) {
     observeCabinetWires(contentEl);
     armCabinetWireScope(contentEl);
     bindCabinetWireScopes(contentEl);
+    bindCabinetSortHandlers(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
     updatePortDragState();
     schedulePortWireRender();
@@ -3547,6 +3849,20 @@ async function promptConnectionNote() {
     return trimmed ? trimmed : null;
 }
 
+async function promptConnectionColor() {
+    const result = await openActionModal({
+        title: "Fiber color",
+        message: "Choose a fiber color for this connection.",
+        confirmText: "Use color",
+        cancelText: "Cancel",
+        tone: "info",
+        eyebrow: "Fiber color",
+        choices: FIBER_COLORS,
+        requireChoice: true,
+    });
+    return result.confirmed ? result.value : null;
+}
+
 function getPortData(node) {
     if (!node) {
         return null;
@@ -3615,11 +3931,12 @@ function clearPendingConnection() {
     updateConnectStatus();
 }
 
-async function connectEndpoints(a, b, note) {
+async function connectEndpoints(a, b, note, color) {
     return api("/api/connections", "POST", {
         a: { type: a.type, id: a.id },
         b: { type: b.type, id: b.id },
         note: note || null,
+        color: color || null,
     });
 }
 
@@ -3656,9 +3973,15 @@ async function handleConnectClick(type, id, label) {
         updateConnectStatus("Connection cancelled.");
         return;
     }
+    const color = await promptConnectionColor();
+    if (!color) {
+        clearPendingConnection();
+        updateConnectStatus("Connection cancelled.");
+        return;
+    }
     const note = await promptConnectionNote();
     try {
-        const created = await connectEndpoints(a, b, note);
+        const created = await connectEndpoints(a, b, note, color);
         clearPendingConnection();
         if (created?.id) {
             siteConnections.push({
@@ -3668,8 +3991,10 @@ async function handleConnectClick(type, id, label) {
                 b_type: b.type,
                 b_id: b.id,
                 note: note,
+                color: color,
             });
             updateConnectionIndex(siteConnections);
+            updatePortDragState();
             schedulePortWireRender();
         }
         updateConnectStatus(
@@ -3772,9 +4097,15 @@ async function handlePortDrop(event, node) {
         clearDragState();
         return;
     }
+    const color = await promptConnectionColor();
+    if (!color) {
+        updateConnectStatus("Connection cancelled.");
+        clearDragState();
+        return;
+    }
     const note = await promptConnectionNote();
     try {
-        const created = await connectEndpoints(source, target, note);
+        const created = await connectEndpoints(source, target, note, color);
         if (created?.id) {
             siteConnections.push({
                 id: created.id,
@@ -3783,8 +4114,10 @@ async function handlePortDrop(event, node) {
                 b_type: target.type,
                 b_id: target.id,
                 note: note,
+                color: color,
             });
             updateConnectionIndex(siteConnections);
+            updatePortDragState();
             schedulePortWireRender();
         }
         updateConnectStatus(

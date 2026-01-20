@@ -27,6 +27,8 @@ class Olt extends Model
 
     public function boards(): HasMany
     {
-        return $this->hasMany(OltBoard::class)->orderBy('slot_number');
+        return $this->hasMany(OltBoard::class)
+            ->orderBy('sort_order')
+            ->orderBy('slot_number');
     }
 }

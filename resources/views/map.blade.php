@@ -671,12 +671,8 @@
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #22c55e;
-      box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
-    }
-    .odf-port.port-connected.port--olt::after {
-      background: #2563eb;
-      box-shadow: 0 0 8px rgba(37, 99, 235, 0.6);
+      background: var(--port-ring);
+      box-shadow: 0 0 8px var(--port-glow);
     }
     .port--splitter {
       background: linear-gradient(145deg, #1e293b, #334155);
@@ -700,17 +696,24 @@
     .odf-port.port-dragging { opacity: 0.6; border-style: dashed; }
     .odf-port.port-drop-target { border-color: var(--accent-2); box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25); }
     body.port-drag-active .odf-port { transition: border-color 120ms ease, box-shadow 120ms ease; }
-    .odf-port { box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.45); }
-    .odf-port::before { border-color: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, 0.35); }
+    .odf-port {
+      --port-ring: #22c55e;
+      --port-glow: rgba(34, 197, 94, 0.35);
+      box-shadow: 0 0 0 2px var(--port-ring);
+    }
+    .odf-port::before {
+      border-color: var(--port-ring);
+      box-shadow: 0 0 6px var(--port-glow);
+    }
     .odf-port.free,
     .odf-port.used,
-    .odf-port.reserved { box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.45); }
-    .odf-port.port-connected {
-      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.65), 0 0 14px rgba(37, 99, 235, 0.28);
+    .odf-port.reserved {
+      box-shadow: 0 0 0 2px var(--port-ring);
     }
-    .odf-port.port-connected::before {
-      border-color: #2563eb;
-      box-shadow: 0 0 8px rgba(37, 99, 235, 0.5);
+    .odf-port.port-connected {
+      --port-ring: var(--port-conn-color, #2563eb);
+      --port-glow: var(--port-conn-glow, rgba(37, 99, 235, 0.5));
+      box-shadow: 0 0 0 2px var(--port-ring), 0 0 14px var(--port-glow);
     }
     .panel-frame,
     .board-frame {
@@ -742,6 +745,16 @@
       letter-spacing: 0.4px;
       margin-bottom: 10px;
     }
+    .cabinet-modal .panel-strip { cursor: grab; }
+    .cabinet-modal .odf-tray.is-sort-dragging {
+      opacity: 0.6;
+      border-style: dashed;
+    }
+    .cabinet-modal .odf-tray.is-sort-over {
+      border-color: rgba(37, 99, 235, 0.7);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+    }
+    body.cabinet-sort-active { cursor: grabbing; }
     .panel-strip--board {
       background: linear-gradient(90deg, #0b1220, #111827);
       color: #cbd5f5;
@@ -957,6 +970,43 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
+    }
+    .action-modal__options {
+      display: none;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .action-modal__options.is-visible { display: grid; }
+    .action-option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: #ffffff;
+      padding: 8px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #0f172a;
+      cursor: pointer;
+      transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+    }
+    .action-option:hover {
+      border-color: rgba(37, 99, 235, 0.5);
+      transform: translateY(-1px);
+    }
+    .action-option.is-selected {
+      border-color: rgba(37, 99, 235, 0.8);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+    }
+    .action-option__swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      border: 1px solid rgba(15, 23, 42, 0.2);
+      background: var(--swatch, #e2e8f0);
+      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.6);
     }
     .action-modal__actions {
       display: grid;
@@ -1534,6 +1584,7 @@
           <div class="form-hint" id="action-modal-hint"></div>
           <div class="form-error" id="action-modal-error"></div>
         </div>
+        <div class="action-modal__options" id="action-modal-options"></div>
         <div class="action-modal__actions" id="action-modal-actions">
           <button class="btn btn-ghost" type="button" id="action-modal-cancel">Cancel</button>
           <button class="btn" type="button" id="action-modal-confirm">Confirm</button>

@@ -40,6 +40,7 @@ class ConnectionController extends Controller
             'b.type' => ['required_with:b', 'string', Rule::in(self::ALLOWED_TYPES)],
             'b.id' => ['required_with:b', 'integer', 'min:1'],
             'note' => ['nullable', 'string', 'max:2000'],
+            'color' => ['nullable', 'string', 'max:20', 'regex:/^#(?:[0-9a-fA-F]{3}){1,2}$/'],
         ]);
 
         $aType = strtoupper($data['a']['type'] ?? $data['a_type']);
@@ -99,6 +100,7 @@ class ConnectionController extends Controller
             'b_type' => $bType,
             'b_id' => $bId,
             'note' => $data['note'] ?? null,
+            'color' => $data['color'] ?? null,
         ]);
 
         return response()->json(['id' => $connection->id], 201);

@@ -12,6 +12,7 @@ class Connection extends Model
         'b_type',
         'b_id',
         'note',
+        'color',
     ];
 
     public static function deleteForTypeIds(string $type, array $ids): void
