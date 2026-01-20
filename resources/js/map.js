@@ -1604,6 +1604,12 @@ function handleCabinetSortDragStart(event, item) {
     if (!sortType || !sortGroup) {
         return;
     }
+    const portTarget = event.target?.closest
+        ? event.target.closest(".odf-port")
+        : null;
+    if (portTarget) {
+        return;
+    }
     const handle = event.target?.closest
         ? event.target.closest(".panel-strip")
         : null;
@@ -2034,6 +2040,67 @@ function renderOltView(olt) {
     }
 }
 
+function closeCabinetForms(container) {
+    if (!container) {
+        return;
+    }
+    const forms = container.querySelectorAll(".cabinet-form.is-open");
+    forms.forEach((form) => form.classList.remove("is-open"));
+}
+
+function openCabinetForm(container, formEl, defaults) {
+    if (!container || !formEl) {
+        return;
+    }
+    closeCabinetForms(container);
+    formEl.classList.add("is-open");
+    const numberInput = formEl.querySelector("[data-form-number]");
+    const portsInput = formEl.querySelector("[data-form-ports]");
+    if (defaults && numberInput) {
+        numberInput.value = String(defaults.number ?? "");
+    }
+    if (defaults && portsInput) {
+        portsInput.value = String(defaults.ports ?? "");
+    }
+    if (numberInput) {
+        numberInput.focus();
+        numberInput.select();
+    }
+}
+
+async function getCabinetFormValues(formEl, options = {}) {
+    if (!formEl) {
+        return null;
+    }
+    const numberInput = formEl.querySelector("[data-form-number]");
+    const portsInput = formEl.querySelector("[data-form-ports]");
+    const number = Number.parseInt(numberInput?.value ?? "", 10);
+    const ports = Number.parseInt(portsInput?.value ?? "", 10);
+    const minNumber = options.minNumber ?? 1;
+    const maxNumber = options.maxNumber ?? 96;
+    const minPorts = options.minPorts ?? 0;
+    const maxPorts = options.maxPorts ?? 96;
+    const numberLabel = options.numberLabel || "Number";
+    const portsLabel = options.portsLabel || "Ports";
+
+    if (!Number.isFinite(number) || number < minNumber || number > maxNumber) {
+        await showAlert(
+            `${numberLabel} must be between ${minNumber} and ${maxNumber}.`,
+            { title: "Invalid number", tone: "danger" },
+        );
+        return null;
+    }
+    if (!Number.isFinite(ports) || ports < minPorts || ports > maxPorts) {
+        await showAlert(
+            `${portsLabel} must be between ${minPorts} and ${maxPorts}.`,
+            { title: "Invalid ports", tone: "danger" },
+        );
+        return null;
+    }
+
+    return { number, ports };
+}
+
 function getNumericInputValue(input, fallback) {
     const value = Number.parseInt(input?.value ?? "", 10);
     return Number.isFinite(value) ? value : fallback;
@@ -2207,30 +2274,8 @@ async function refreshSiteDetails(siteId) {
     await loadSiteDetails(targetId);
 }
 
-async function addOdfTray(odf, siteId) {
+async function addOdfTray(odf, siteId, trayNo, portsCount) {
     if (!odf) {
-        return;
-    }
-    const trays = odf.trays || [];
-    const trayNumbers = trays
-        .map((tray) => Number(tray.tray_no))
-        .filter((value) => Number.isFinite(value));
-    const defaultTrayNo = trayNumbers.length ? Math.max(...trayNumbers) + 1 : 1;
-    const defaultPorts =
-        trays[0]?.ports?.length !== undefined ? trays[0].ports.length : 12;
-    const trayNo = await promptInteger("Panel number", defaultTrayNo, {
-        min: 1,
-        max: 96,
-    });
-    if (trayNo === null) {
-        return;
-    }
-    const portsCount = await promptInteger(
-        "Ports in this panel",
-        defaultPorts,
-        { min: 0, max: 96 },
-    );
-    if (portsCount === null) {
         return;
     }
     await api(`/api/odfs/${odf.id}/trays`, "POST", {
@@ -2315,31 +2360,8 @@ async function deleteOdfTray(odf, trayId, siteId) {
     await refreshSiteDetails(siteId);
 }
 
-async function addOltBoard(olt, siteId) {
+async function addOltBoard(olt, siteId, slotNumber, portsCount) {
     if (!olt) {
-        return;
-    }
-    const boards = olt.boards || [];
-    const slotNumbers = boards
-        .map((board) => Number(board.slot_number))
-        .filter((value) => Number.isFinite(value));
-    const defaultSlot = slotNumbers.length ? Math.max(...slotNumbers) + 1 : 1;
-    const defaultPorts =
-        boards[0]?.ports?.length !== undefined ? boards[0].ports.length : 16;
-    const slotNumber = await promptInteger(
-        "Board slot number",
-        defaultSlot,
-        { min: 1, max: 96 },
-    );
-    if (slotNumber === null) {
-        return;
-    }
-    const portsCount = await promptInteger(
-        "Ports in this board",
-        defaultPorts,
-        { min: 0, max: 96 },
-    );
-    if (portsCount === null) {
         return;
     }
     await api(`/api/olts/${olt.id}/boards`, "POST", {
@@ -2443,7 +2465,25 @@ function bindCabinetPanelActions(container, site) {
             if (!odf) {
                 return;
             }
-            await addOdfTray(odf, siteId);
+            const trays = odf.trays || [];
+            const trayNumbers = trays
+                .map((tray) => Number(tray.tray_no))
+                .filter((value) => Number.isFinite(value));
+            const defaultTrayNo = trayNumbers.length
+                ? Math.max(...trayNumbers) + 1
+                : 1;
+            const defaultPorts =
+                trays[0]?.ports?.length !== undefined
+                    ? trays[0].ports.length
+                    : 12;
+            const card = btn.closest(".cabinet-card");
+            const formEl = card?.querySelector(
+                `[data-odf-form="${odf.id}"]`,
+            );
+            openCabinetForm(container, formEl, {
+                number: defaultTrayNo,
+                ports: defaultPorts,
+            });
         };
     });
 
@@ -2485,7 +2525,25 @@ function bindCabinetPanelActions(container, site) {
             if (!olt) {
                 return;
             }
-            await addOltBoard(olt, siteId);
+            const boards = olt.boards || [];
+            const slotNumbers = boards
+                .map((board) => Number(board.slot_number))
+                .filter((value) => Number.isFinite(value));
+            const defaultSlot = slotNumbers.length
+                ? Math.max(...slotNumbers) + 1
+                : 1;
+            const defaultPorts =
+                boards[0]?.ports?.length !== undefined
+                    ? boards[0].ports.length
+                    : 16;
+            const card = btn.closest(".cabinet-card");
+            const formEl = card?.querySelector(
+                `[data-olt-form="${olt.id}"]`,
+            );
+            openCabinetForm(container, formEl, {
+                number: defaultSlot,
+                ports: defaultPorts,
+            });
         };
     });
 
@@ -2517,6 +2575,57 @@ function bindCabinetPanelActions(container, site) {
             }
             await deleteOltBoard(olt, boardId, siteId);
         };
+    });
+
+    const traySaveButtons = container.querySelectorAll("[data-odf-tray-save]");
+    traySaveButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const odfId = Number(btn.getAttribute("data-odf-tray-save"));
+            const odf = odfs.find((item) => item.id === odfId);
+            if (!odf) {
+                return;
+            }
+            const formEl = btn.closest(".cabinet-form");
+            const values = await getCabinetFormValues(formEl, {
+                numberLabel: "Panel number",
+                portsLabel: "Ports",
+            });
+            if (!values) {
+                return;
+            }
+            await addOdfTray(odf, siteId, values.number, values.ports);
+            closeCabinetForms(container);
+        };
+    });
+
+    const boardSaveButtons = container.querySelectorAll(
+        "[data-olt-board-save]",
+    );
+    boardSaveButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const oltId = Number(btn.getAttribute("data-olt-board-save"));
+            const olt = olts.find((item) => item.id === oltId);
+            if (!olt) {
+                return;
+            }
+            const formEl = btn.closest(".cabinet-form");
+            const values = await getCabinetFormValues(formEl, {
+                numberLabel: "Slot number",
+                portsLabel: "Ports",
+            });
+            if (!values) {
+                return;
+            }
+            await addOltBoard(olt, siteId, values.number, values.ports);
+            closeCabinetForms(container);
+        };
+    });
+
+    const cancelButtons = container.querySelectorAll(
+        "[data-cabinet-form-cancel]",
+    );
+    cancelButtons.forEach((btn) => {
+        btn.onclick = () => closeCabinetForms(container);
     });
 }
 
@@ -2597,6 +2706,26 @@ function renderOdfCabinetCard(odf) {
               .join("")
         : '<div class="small">No panels yet.</div>';
 
+    const formHtml = `
+      <div class="cabinet-form" data-odf-form="${odf.id}">
+        <div class="cabinet-form__title">Add Panel</div>
+        <div class="cabinet-form__fields">
+          <div class="form-field">
+            <label class="form-label">Panel number</label>
+            <input type="number" min="1" max="96" data-form-number />
+          </div>
+          <div class="form-field">
+            <label class="form-label">Ports</label>
+            <input type="number" min="0" max="96" data-form-ports />
+          </div>
+        </div>
+        <div class="cabinet-form__actions">
+          <button class="btn btn-inline" data-odf-tray-save="${odf.id}">Add Panel</button>
+          <button class="btn btn-inline btn-ghost" data-cabinet-form-cancel>Cancel</button>
+        </div>
+      </div>
+    `;
+
     return `
       <article class="cabinet-card" data-cabinet-odf-id="${odf.id}">
         <div class="cabinet-card__head">
@@ -2611,6 +2740,7 @@ function renderOdfCabinetCard(odf) {
           </div>
         </div>
         <div class="cabinet-card__body">
+          ${formHtml}
           ${traysHtml}
         </div>
       </article>
@@ -2702,6 +2832,26 @@ function renderOltCabinetCard(olt) {
               .join("")
         : '<div class="small">No boards yet.</div>';
 
+    const formHtml = `
+      <div class="cabinet-form" data-olt-form="${olt.id}">
+        <div class="cabinet-form__title">Add Board</div>
+        <div class="cabinet-form__fields">
+          <div class="form-field">
+            <label class="form-label">Slot number</label>
+            <input type="number" min="1" max="96" data-form-number />
+          </div>
+          <div class="form-field">
+            <label class="form-label">Ports</label>
+            <input type="number" min="0" max="96" data-form-ports />
+          </div>
+        </div>
+        <div class="cabinet-form__actions">
+          <button class="btn btn-inline" data-olt-board-save="${olt.id}">Add Board</button>
+          <button class="btn btn-inline btn-ghost" data-cabinet-form-cancel>Cancel</button>
+        </div>
+      </div>
+    `;
+
     return `
       <article class="cabinet-card cabinet-card--olt" data-cabinet-olt-id="${olt.id}">
         <div class="cabinet-card__head">
@@ -2716,6 +2866,7 @@ function renderOltCabinetCard(olt) {
           </div>
         </div>
         <div class="cabinet-card__body">
+          ${formHtml}
           ${boardsHtml}
         </div>
       </article>
