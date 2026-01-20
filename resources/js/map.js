@@ -45,6 +45,7 @@ let siteConnections = [];
 let connectedPortKeys = new Set();
 let wireRenderHandle = null;
 let cabinetWireScope = null;
+let cabinetWireScopeReady = false;
 let currentSite = null;
 
 let traceCableIds = [];
@@ -1277,6 +1278,9 @@ function clearCabinetWireScope() {
 }
 
 function setCabinetWireScope(scopeEl) {
+    if (scopeEl && !cabinetWireScopeReady) {
+        return;
+    }
     if (cabinetWireScope === scopeEl) {
         return;
     }
@@ -1299,6 +1303,23 @@ function getCabinetWireScope(container) {
         cabinetWireScope = null;
     }
     return cabinetWireScope;
+}
+
+function armCabinetWireScope(container) {
+    if (!container) {
+        return;
+    }
+    cabinetWireScopeReady = false;
+    const enable = (event) => {
+        cabinetWireScopeReady = true;
+        const target = event?.target;
+        const tray = target?.closest ? target.closest(".odf-tray") : null;
+        if (tray) {
+            setCabinetWireScope(tray);
+        }
+    };
+    container.addEventListener("mousemove", enable, { once: true });
+    container.addEventListener("touchstart", enable, { once: true, passive: true });
 }
 
 function bindCabinetWireScopes(container) {
@@ -1447,8 +1468,14 @@ function renderPortWiresFor(container, svgId, options = {}) {
         container.appendChild(svg);
     }
 
-    const width = container.scrollWidth || container.clientWidth;
-    const height = container.scrollHeight || container.clientHeight;
+    const width =
+        container.offsetWidth ||
+        container.scrollWidth ||
+        container.clientWidth;
+    const height =
+        container.offsetHeight ||
+        container.scrollHeight ||
+        container.clientHeight;
     svg.setAttribute("width", `${width}`);
     svg.setAttribute("height", `${height}`);
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
@@ -2224,9 +2251,7 @@ function renderCabinetModal(site) {
     contentEl.innerHTML = `
       <div class="cabinet-hint">Drag a port onto another to connect. You will be asked to confirm.</div>
       <div class="cabinet-legend">
-        <span class="legend-item"><span class="legend-dot legend-dot--free"></span>Free</span>
-        <span class="legend-item"><span class="legend-dot legend-dot--reserved"></span>Reserved</span>
-        <span class="legend-item"><span class="legend-dot legend-dot--used"></span>Used</span>
+        <span class="legend-item"><span class="legend-dot legend-dot--available"></span>Available</span>
         <span class="legend-item"><span class="legend-dot legend-dot--connected"></span>Connected</span>
       </div>
       <div class="cabinet-grid">
@@ -2248,6 +2273,7 @@ function renderCabinetModal(site) {
     `;
 
     clearCabinetWireScope();
+    armCabinetWireScope(contentEl);
     bindCabinetWireScopes(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
     updatePortDragState();

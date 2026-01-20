@@ -671,6 +671,10 @@
       background: #22c55e;
       box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
     }
+    .odf-port.port-connected.port--olt::after {
+      background: #2563eb;
+      box-shadow: 0 0 8px rgba(37, 99, 235, 0.6);
+    }
     .port--splitter {
       background: linear-gradient(145deg, #1e293b, #334155);
       border-color: #475569;
@@ -693,10 +697,18 @@
     .odf-port.port-dragging { opacity: 0.6; border-style: dashed; }
     .odf-port.port-drop-target { border-color: var(--accent-2); box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25); }
     body.port-drag-active .odf-port { transition: border-color 120ms ease, box-shadow 120ms ease; }
-    .odf-port.free { box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.3); }
-    .odf-port.used { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.3); }
-    .odf-port.reserved { box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.3); }
-    .odf-port.port-connected { box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.6); }
+    .odf-port { box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.45); }
+    .odf-port::before { border-color: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, 0.35); }
+    .odf-port.free,
+    .odf-port.used,
+    .odf-port.reserved { box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.45); }
+    .odf-port.port-connected {
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.65), 0 0 14px rgba(37, 99, 235, 0.28);
+    }
+    .odf-port.port-connected::before {
+      border-color: #2563eb;
+      box-shadow: 0 0 8px rgba(37, 99, 235, 0.5);
+    }
     .panel-frame,
     .board-frame {
       border-radius: 16px;
@@ -1077,10 +1089,8 @@
       border-radius: 999px;
       box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08);
     }
-    .legend-dot--free { background: #0f766e; }
-    .legend-dot--used { background: #ef4444; }
-    .legend-dot--reserved { background: #f59e0b; }
-    .legend-dot--connected { background: #1d4ed8; }
+    .legend-dot--available { background: #22c55e; }
+    .legend-dot--connected { background: #2563eb; }
     .cabinet-grid {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
