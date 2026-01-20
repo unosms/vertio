@@ -1192,6 +1192,12 @@
       gap: 12px;
       margin-bottom: 12px;
     }
+    .cabinet-card__actions {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+    }
     .cabinet-card__title {
       font-size: 14px;
       font-weight: 600;

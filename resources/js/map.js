@@ -1290,6 +1290,17 @@ function bindTraceHandlers(container, options = {}) {
             applyFocus(key);
         };
         node.onblur = () => applyFocus(null);
+        node.oncontextmenu = async (event) => {
+            const info = getPortData(node);
+            if (!info || !isPortType(info.type)) {
+                return;
+            }
+            if (!isPortConnected(info.type, info.id)) {
+                return;
+            }
+            event.preventDefault();
+            await disconnectPortConnection(info, node);
+        };
     });
 }
 
@@ -1953,47 +1964,11 @@ function renderOdfView(odf) {
     }
 
     const trays = odf.trays || [];
-    const traysHtml = trays.length
-        ? trays
-              .map((tray) => {
-                  const ports = tray.ports || [];
-                  const portsHtml = ports.length
-                      ? ports
-                            .map((port) => {
-                                const status = portStatusClass(port.status);
-                                const portLabel = `${odf.name} / Panel ${tray.tray_no} / Port ${port.port_no}`;
-                                return `<div class="odf-port port port--odf ${status} traceable" title="${escapeHtml(status)}" data-trace-type="ODF_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${port.port_no}</span></div>`;
-                            })
-                            .join("")
-                      : '<div class="small">No ports yet.</div>';
-
-                  const trayActions = `
-            <div class="panel-actions panel-actions--mini">
-              <button class="btn btn-inline" data-odf-tray-edit="${tray.id}">Edit Panel</button>
-              <button class="btn btn-inline btn-danger" data-odf-tray-delete="${tray.id}">Delete Panel</button>
-            </div>
-          `;
-
-                  return `
-            <div class="odf-tray panel-frame" data-sort-type="odf-tray" data-sort-id="${tray.id}" data-sort-group="odf-${odf.id}" draggable="true">
-              <div class="panel-strip">
-                <span class="panel-strip__title">ODF Panel ${tray.tray_no}</span>
-                <span class="panel-strip__meta">${ports.length} ports</span>
-              </div>
-              ${trayActions}
-              <div class="panel-face">
-                <div class="panel-face__label">P${tray.tray_no}</div>
-                ${
-                    ports.length
-                        ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
-                        : portsHtml
-                }
-              </div>
-            </div>
-          `;
-              })
-              .join("")
-        : '<div class="small">No panels yet.</div>';
+    const trayCount = trays.length;
+    const portCount = trays.reduce(
+        (sum, tray) => sum + (tray.ports || []).length,
+        0,
+    );
 
     const metaLine = buildMetaLine([
         odf.rack ? `Rack ${odf.rack}` : null,
@@ -2001,158 +1976,21 @@ function renderOdfView(odf) {
         odf.location_note ? odf.location_note : null,
     ]);
     const notesLine = odf.notes ? `<div class="small">${escapeHtml(odf.notes)}</div>` : "";
-    const actionRow = `
-      <div class="panel-actions">
-        <button class="btn btn-inline" data-odf-tray-add="${odf.id}">Add Panel</button>
-      </div>
-    `;
 
     viewEl.innerHTML = `
       <h4 class="section-title">${escapeHtml(odf.name)}</h4>
       ${metaLine}
       ${notesLine}
-      ${actionRow}
-      ${traysHtml}
+      <div class="small">Panels: ${trayCount} | Ports: ${portCount}</div>
+      <div class="panel-actions">
+        <button class="btn btn-inline" data-cabinet-focus="odf-${odf.id}">Open Cabinet View</button>
+      </div>
+      <div class="small">Panels and ports are shown in the cabinet view.</div>
     `;
-    bindTraceHandlers(viewEl);
-    const addBtn = viewEl.querySelector("[data-odf-tray-add]");
-    if (addBtn) {
-        addBtn.onclick = async () => {
-            const trayNumbers = trays
-                .map((tray) => Number(tray.tray_no))
-                .filter((value) => Number.isFinite(value));
-            const defaultTrayNo = trayNumbers.length
-                ? Math.max(...trayNumbers) + 1
-                : 1;
-            const defaultPorts =
-                trays[0]?.ports?.length !== undefined
-                    ? trays[0].ports.length
-                    : 12;
-            const trayNo = await promptInteger("Panel number", defaultTrayNo, {
-                min: 1,
-                max: 96,
-            });
-            if (trayNo === null) {
-                return;
-            }
-            const portsCount = await promptInteger(
-                "Ports in this panel",
-                defaultPorts,
-                { min: 0, max: 96 },
-            );
-            if (portsCount === null) {
-                return;
-            }
-            await api(`/api/odfs/${odf.id}/trays`, "POST", {
-                tray_no: trayNo,
-                ports_count: portsCount,
-            });
-            if (currentSite?.id) {
-                await loadSiteDetails(currentSite.id);
-                const refreshed = currentSite?.odfs?.find(
-                    (item) => item.id === odf.id,
-                );
-                if (refreshed) {
-                    renderOdfView(refreshed);
-                }
-            }
-        };
+    const focusBtn = viewEl.querySelector("[data-cabinet-focus]");
+    if (focusBtn) {
+        focusBtn.onclick = () => openCabinetWithFocus("odf", odf.id);
     }
-
-    const editButtons = viewEl.querySelectorAll("[data-odf-tray-edit]");
-    editButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const trayId = Number(btn.getAttribute("data-odf-tray-edit"));
-            const tray = trays.find((item) => item.id === trayId);
-            if (!tray) {
-                return;
-            }
-            const ports = tray.ports || [];
-            const trayNo = await promptInteger("Panel number", tray.tray_no, {
-                min: 1,
-                max: 96,
-            });
-            if (trayNo === null) {
-                return;
-            }
-            const portsCount = await promptInteger(
-                "Ports in this panel",
-                ports.length,
-                { min: 0, max: 96 },
-            );
-            if (portsCount === null) {
-                return;
-            }
-            if (portsCount < ports.length) {
-                const removePorts = ports.filter(
-                    (port) => port.port_no > portsCount,
-                );
-                const hasConnections = removePorts.some((port) =>
-                    connectedPortKeys.has(portKey("ODF_PORT", port.id)),
-                );
-                const message = hasConnections
-                    ? "This will remove connected ports and their cables. Continue?"
-                    : "Remove extra ports from this panel?";
-                const confirmed = await confirmAction(message, {
-                    title: "Reduce ports",
-                    confirmText: hasConnections ? "Remove" : "Continue",
-                    tone: "danger",
-                });
-                if (!confirmed) {
-                    return;
-                }
-            }
-            await api(`/api/odf-trays/${trayId}`, "PATCH", {
-                tray_no: trayNo,
-                ports_count: portsCount,
-            });
-            if (currentSite?.id) {
-                await loadSiteDetails(currentSite.id);
-                const refreshed = currentSite?.odfs?.find(
-                    (item) => item.id === odf.id,
-                );
-                if (refreshed) {
-                    renderOdfView(refreshed);
-                }
-            }
-        };
-    });
-
-    const deleteButtons = viewEl.querySelectorAll("[data-odf-tray-delete]");
-    deleteButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const trayId = Number(btn.getAttribute("data-odf-tray-delete"));
-            const tray = trays.find((item) => item.id === trayId);
-            if (!tray) {
-                return;
-            }
-            const ports = tray.ports || [];
-            const hasConnections = ports.some((port) =>
-                connectedPortKeys.has(portKey("ODF_PORT", port.id)),
-            );
-            const message = hasConnections
-                ? "Delete this panel and remove connected cables?"
-                : "Delete this panel and its ports?";
-            const confirmed = await confirmDanger(message, {
-                confirmText: "Delete",
-            });
-            if (!confirmed) {
-                return;
-            }
-            await api(`/api/odf-trays/${trayId}`, "DELETE");
-            if (currentSite?.id) {
-                await loadSiteDetails(currentSite.id);
-                const refreshed = currentSite?.odfs?.find(
-                    (item) => item.id === odf.id,
-                );
-                if (refreshed) {
-                    renderOdfView(refreshed);
-                }
-            }
-        };
-    });
-    updatePortDragState();
-    schedulePortWireRender();
 }
 
 function renderOltView(olt) {
@@ -2164,72 +2002,11 @@ function renderOltView(olt) {
     }
 
     const boards = olt.boards || [];
-    const boardsHtml = boards.length
-        ? boards
-              .map((board) => {
-                  const ports = board.ports || [];
-                  const portsHtml = ports.length
-                      ? ports
-                            .map((port) => {
-                                const status = portStatusClass(port.status);
-                                const title =
-                                    port.label ||
-                                    port.port_role ||
-                                    status ||
-                                    "free";
-                                const portLabel = `${olt.name} / Slot ${board.slot_number ?? "-"} / Port ${port.port_number}`;
-                                return `<div class="odf-port port port--olt ${status} traceable" title="${escapeHtml(title)}" data-trace-type="OLT_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${port.port_number}</span></div>`;
-                            })
-                            .join("")
-                      : '<div class="small">No ports yet.</div>';
-
-                  const boardTitleParts = [
-                      board.slot_number
-                          ? `Slot ${board.slot_number}`
-                          : "Slot -",
-                      board.board_type || null,
-                      board.status || null,
-                  ].filter(Boolean);
-
-                  const boardMetaLine = buildMetaLine([
-                      board.model || null,
-                      board.serial_number ? `SN ${board.serial_number}` : null,
-                  ]);
-                  const boardNotes = board.notes
-                      ? `<div class="small">${escapeHtml(board.notes)}</div>`
-                      : "";
-
-                  const boardActions = `
-            <div class="panel-actions panel-actions--mini">
-              <button class="btn btn-inline" data-olt-board-edit="${board.id}">Edit Board</button>
-              <button class="btn btn-inline btn-danger" data-olt-board-delete="${board.id}">Delete Board</button>
-            </div>
-          `;
-
-                  return `
-            <div class="odf-tray board-frame" data-sort-type="olt-board" data-sort-id="${board.id}" data-sort-group="olt-${olt.id}" draggable="true">
-              <div class="panel-strip panel-strip--board">
-                <span class="panel-strip__title">${escapeHtml(
-                    boardTitleParts.join(" / "),
-                )}</span>
-                <span class="panel-strip__meta">${ports.length} ports</span>
-              </div>
-              ${boardMetaLine}
-              ${boardNotes}
-              ${boardActions}
-              <div class="panel-face panel-face--board">
-                <div class="panel-face__label">S${board.slot_number ?? "-"}</div>
-                ${
-                    ports.length
-                        ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
-                        : portsHtml
-                }
-              </div>
-            </div>
-          `;
-              })
-              .join("")
-        : '<div class="small">No boards yet.</div>';
+    const boardCount = boards.length;
+    const portCount = boards.reduce(
+        (sum, board) => sum + (board.ports || []).length,
+        0,
+    );
 
     const vendorModel = [olt.vendor, olt.model].filter(Boolean).join(" ");
     const metaLine = buildMetaLine([
@@ -2240,160 +2017,342 @@ function renderOltView(olt) {
         olt.status ? `Status ${olt.status}` : null,
     ]);
     const notesLine = olt.notes ? `<div class="small">${escapeHtml(olt.notes)}</div>` : "";
-    const actionRow = `
-      <div class="panel-actions">
-        <button class="btn btn-inline" data-olt-board-add="${olt.id}">Add Board</button>
-      </div>
-    `;
 
     viewEl.innerHTML = `
       <h4 class="section-title">${escapeHtml(olt.name)}</h4>
       ${metaLine}
       ${notesLine}
-      ${actionRow}
-      ${boardsHtml}
+      <div class="small">Boards: ${boardCount} | Ports: ${portCount}</div>
+      <div class="panel-actions">
+        <button class="btn btn-inline" data-cabinet-focus="olt-${olt.id}">Open Cabinet View</button>
+      </div>
+      <div class="small">Boards and ports are shown in the cabinet view.</div>
     `;
-    bindTraceHandlers(viewEl);
-    const addBtn = viewEl.querySelector("[data-olt-board-add]");
-    if (addBtn) {
-        addBtn.onclick = async () => {
-            const slotNumbers = boards
-                .map((board) => Number(board.slot_number))
-                .filter((value) => Number.isFinite(value));
-            const defaultSlot = slotNumbers.length
-                ? Math.max(...slotNumbers) + 1
-                : 1;
-            const defaultPorts =
-                boards[0]?.ports?.length !== undefined
-                    ? boards[0].ports.length
-                    : 16;
-            const slotNumber = await promptInteger(
-                "Board slot number",
-                defaultSlot,
-                { min: 1, max: 96 },
-            );
-            if (slotNumber === null) {
-                return;
-            }
-            const portsCount = await promptInteger(
-                "Ports in this board",
-                defaultPorts,
-                { min: 0, max: 96 },
-            );
-            if (portsCount === null) {
-                return;
-            }
-            await api(`/api/olts/${olt.id}/boards`, "POST", {
-                slot_number: slotNumber,
-                ports_count: portsCount,
-            });
-            if (currentSite?.id) {
-                await loadSiteDetails(currentSite.id);
-                const refreshed = currentSite?.olts?.find(
-                    (item) => item.id === olt.id,
-                );
-                if (refreshed) {
-                    renderOltView(refreshed);
-                }
-            }
-        };
+    const focusBtn = viewEl.querySelector("[data-cabinet-focus]");
+    if (focusBtn) {
+        focusBtn.onclick = () => openCabinetWithFocus("olt", olt.id);
     }
+}
 
-    const editButtons = viewEl.querySelectorAll("[data-olt-board-edit]");
-    editButtons.forEach((btn) => {
+async function refreshSiteDetails(siteId) {
+    const targetId = siteId || currentSite?.id;
+    if (!targetId) {
+        return;
+    }
+    await loadSiteDetails(targetId);
+}
+
+async function addOdfTray(odf, siteId) {
+    if (!odf) {
+        return;
+    }
+    const trays = odf.trays || [];
+    const trayNumbers = trays
+        .map((tray) => Number(tray.tray_no))
+        .filter((value) => Number.isFinite(value));
+    const defaultTrayNo = trayNumbers.length ? Math.max(...trayNumbers) + 1 : 1;
+    const defaultPorts =
+        trays[0]?.ports?.length !== undefined ? trays[0].ports.length : 12;
+    const trayNo = await promptInteger("Panel number", defaultTrayNo, {
+        min: 1,
+        max: 96,
+    });
+    if (trayNo === null) {
+        return;
+    }
+    const portsCount = await promptInteger(
+        "Ports in this panel",
+        defaultPorts,
+        { min: 0, max: 96 },
+    );
+    if (portsCount === null) {
+        return;
+    }
+    await api(`/api/odfs/${odf.id}/trays`, "POST", {
+        tray_no: trayNo,
+        ports_count: portsCount,
+    });
+    await refreshSiteDetails(siteId);
+}
+
+async function editOdfTray(odf, trayId, siteId) {
+    if (!odf) {
+        return;
+    }
+    const trays = odf.trays || [];
+    const tray = trays.find((item) => item.id === trayId);
+    if (!tray) {
+        return;
+    }
+    const ports = tray.ports || [];
+    const trayNo = await promptInteger("Panel number", tray.tray_no, {
+        min: 1,
+        max: 96,
+    });
+    if (trayNo === null) {
+        return;
+    }
+    const portsCount = await promptInteger(
+        "Ports in this panel",
+        ports.length,
+        { min: 0, max: 96 },
+    );
+    if (portsCount === null) {
+        return;
+    }
+    if (portsCount < ports.length) {
+        const removePorts = ports.filter((port) => port.port_no > portsCount);
+        const hasConnections = removePorts.some((port) =>
+            connectedPortKeys.has(portKey("ODF_PORT", port.id)),
+        );
+        const message = hasConnections
+            ? "This will remove connected ports and their cables. Continue?"
+            : "Remove extra ports from this panel?";
+        const confirmed = await confirmAction(message, {
+            title: "Reduce ports",
+            confirmText: hasConnections ? "Remove" : "Continue",
+            tone: "danger",
+        });
+        if (!confirmed) {
+            return;
+        }
+    }
+    await api(`/api/odf-trays/${trayId}`, "PATCH", {
+        tray_no: trayNo,
+        ports_count: portsCount,
+    });
+    await refreshSiteDetails(siteId);
+}
+
+async function deleteOdfTray(odf, trayId, siteId) {
+    if (!odf) {
+        return;
+    }
+    const trays = odf.trays || [];
+    const tray = trays.find((item) => item.id === trayId);
+    if (!tray) {
+        return;
+    }
+    const ports = tray.ports || [];
+    const hasConnections = ports.some((port) =>
+        connectedPortKeys.has(portKey("ODF_PORT", port.id)),
+    );
+    const message = hasConnections
+        ? "Delete this panel and remove connected cables?"
+        : "Delete this panel and its ports?";
+    const confirmed = await confirmDanger(message, {
+        confirmText: "Delete",
+    });
+    if (!confirmed) {
+        return;
+    }
+    await api(`/api/odf-trays/${trayId}`, "DELETE");
+    await refreshSiteDetails(siteId);
+}
+
+async function addOltBoard(olt, siteId) {
+    if (!olt) {
+        return;
+    }
+    const boards = olt.boards || [];
+    const slotNumbers = boards
+        .map((board) => Number(board.slot_number))
+        .filter((value) => Number.isFinite(value));
+    const defaultSlot = slotNumbers.length ? Math.max(...slotNumbers) + 1 : 1;
+    const defaultPorts =
+        boards[0]?.ports?.length !== undefined ? boards[0].ports.length : 16;
+    const slotNumber = await promptInteger(
+        "Board slot number",
+        defaultSlot,
+        { min: 1, max: 96 },
+    );
+    if (slotNumber === null) {
+        return;
+    }
+    const portsCount = await promptInteger(
+        "Ports in this board",
+        defaultPorts,
+        { min: 0, max: 96 },
+    );
+    if (portsCount === null) {
+        return;
+    }
+    await api(`/api/olts/${olt.id}/boards`, "POST", {
+        slot_number: slotNumber,
+        ports_count: portsCount,
+    });
+    await refreshSiteDetails(siteId);
+}
+
+async function editOltBoard(olt, boardId, siteId) {
+    if (!olt) {
+        return;
+    }
+    const boards = olt.boards || [];
+    const board = boards.find((item) => item.id === boardId);
+    if (!board) {
+        return;
+    }
+    const ports = board.ports || [];
+    const slotNumber = await promptInteger(
+        "Board slot number",
+        board.slot_number,
+        { min: 1, max: 96 },
+    );
+    if (slotNumber === null) {
+        return;
+    }
+    const portsCount = await promptInteger(
+        "Ports in this board",
+        ports.length,
+        { min: 0, max: 96 },
+    );
+    if (portsCount === null) {
+        return;
+    }
+    if (portsCount < ports.length) {
+        const removePorts = ports.filter(
+            (port) => port.port_number > portsCount,
+        );
+        const hasConnections = removePorts.some((port) =>
+            connectedPortKeys.has(portKey("OLT_PORT", port.id)),
+        );
+        const message = hasConnections
+            ? "This will remove connected ports and their cables. Continue?"
+            : "Remove extra ports from this board?";
+        const confirmed = await confirmAction(message, {
+            title: "Reduce ports",
+            confirmText: hasConnections ? "Remove" : "Continue",
+            tone: "danger",
+        });
+        if (!confirmed) {
+            return;
+        }
+    }
+    await api(`/api/olt-boards/${boardId}`, "PATCH", {
+        slot_number: slotNumber,
+        ports_count: portsCount,
+    });
+    await refreshSiteDetails(siteId);
+}
+
+async function deleteOltBoard(olt, boardId, siteId) {
+    if (!olt) {
+        return;
+    }
+    const boards = olt.boards || [];
+    const board = boards.find((item) => item.id === boardId);
+    if (!board) {
+        return;
+    }
+    const ports = board.ports || [];
+    const hasConnections = ports.some((port) =>
+        connectedPortKeys.has(portKey("OLT_PORT", port.id)),
+    );
+    const message = hasConnections
+        ? "Delete this board and remove connected cables?"
+        : "Delete this board and its ports?";
+    const confirmed = await confirmDanger(message, {
+        confirmText: "Delete",
+    });
+    if (!confirmed) {
+        return;
+    }
+    await api(`/api/olt-boards/${boardId}`, "DELETE");
+    await refreshSiteDetails(siteId);
+}
+
+function bindCabinetPanelActions(container, site) {
+    if (!container || !site) {
+        return;
+    }
+    const odfs = site.odfs || [];
+    const olts = site.olts || [];
+    const siteId = site.id;
+
+    const trayAddButtons = container.querySelectorAll("[data-odf-tray-add]");
+    trayAddButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const odfId = Number(btn.getAttribute("data-odf-tray-add"));
+            const odf = odfs.find((item) => item.id === odfId);
+            if (!odf) {
+                return;
+            }
+            await addOdfTray(odf, siteId);
+        };
+    });
+
+    const trayEditButtons = container.querySelectorAll(
+        "[data-odf-tray-edit]",
+    );
+    trayEditButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const trayId = Number(btn.getAttribute("data-odf-tray-edit"));
+            const odfId = Number(btn.getAttribute("data-odf-id"));
+            const odf = odfs.find((item) => item.id === odfId);
+            if (!odf) {
+                return;
+            }
+            await editOdfTray(odf, trayId, siteId);
+        };
+    });
+
+    const trayDeleteButtons = container.querySelectorAll(
+        "[data-odf-tray-delete]",
+    );
+    trayDeleteButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const trayId = Number(btn.getAttribute("data-odf-tray-delete"));
+            const odfId = Number(btn.getAttribute("data-odf-id"));
+            const odf = odfs.find((item) => item.id === odfId);
+            if (!odf) {
+                return;
+            }
+            await deleteOdfTray(odf, trayId, siteId);
+        };
+    });
+
+    const boardAddButtons = container.querySelectorAll("[data-olt-board-add]");
+    boardAddButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const oltId = Number(btn.getAttribute("data-olt-board-add"));
+            const olt = olts.find((item) => item.id === oltId);
+            if (!olt) {
+                return;
+            }
+            await addOltBoard(olt, siteId);
+        };
+    });
+
+    const boardEditButtons = container.querySelectorAll(
+        "[data-olt-board-edit]",
+    );
+    boardEditButtons.forEach((btn) => {
         btn.onclick = async () => {
             const boardId = Number(btn.getAttribute("data-olt-board-edit"));
-            const board = boards.find((item) => item.id === boardId);
-            if (!board) {
+            const oltId = Number(btn.getAttribute("data-olt-id"));
+            const olt = olts.find((item) => item.id === oltId);
+            if (!olt) {
                 return;
             }
-            const ports = board.ports || [];
-            const slotNumber = await promptInteger(
-                "Board slot number",
-                board.slot_number,
-                { min: 1, max: 96 },
-            );
-            if (slotNumber === null) {
-                return;
-            }
-            const portsCount = await promptInteger(
-                "Ports in this board",
-                ports.length,
-                { min: 0, max: 96 },
-            );
-            if (portsCount === null) {
-                return;
-            }
-            if (portsCount < ports.length) {
-                const removePorts = ports.filter(
-                    (port) => port.port_number > portsCount,
-                );
-                const hasConnections = removePorts.some((port) =>
-                    connectedPortKeys.has(portKey("OLT_PORT", port.id)),
-                );
-                const message = hasConnections
-                    ? "This will remove connected ports and their cables. Continue?"
-                    : "Remove extra ports from this board?";
-                const confirmed = await confirmAction(message, {
-                    title: "Reduce ports",
-                    confirmText: hasConnections ? "Remove" : "Continue",
-                    tone: "danger",
-                });
-                if (!confirmed) {
-                    return;
-                }
-            }
-            await api(`/api/olt-boards/${boardId}`, "PATCH", {
-                slot_number: slotNumber,
-                ports_count: portsCount,
-            });
-            if (currentSite?.id) {
-                await loadSiteDetails(currentSite.id);
-                const refreshed = currentSite?.olts?.find(
-                    (item) => item.id === olt.id,
-                );
-                if (refreshed) {
-                    renderOltView(refreshed);
-                }
-            }
+            await editOltBoard(olt, boardId, siteId);
         };
     });
 
-    const deleteButtons = viewEl.querySelectorAll("[data-olt-board-delete]");
-    deleteButtons.forEach((btn) => {
+    const boardDeleteButtons = container.querySelectorAll(
+        "[data-olt-board-delete]",
+    );
+    boardDeleteButtons.forEach((btn) => {
         btn.onclick = async () => {
             const boardId = Number(btn.getAttribute("data-olt-board-delete"));
-            const board = boards.find((item) => item.id === boardId);
-            if (!board) {
+            const oltId = Number(btn.getAttribute("data-olt-id"));
+            const olt = olts.find((item) => item.id === oltId);
+            if (!olt) {
                 return;
             }
-            const ports = board.ports || [];
-            const hasConnections = ports.some((port) =>
-                connectedPortKeys.has(portKey("OLT_PORT", port.id)),
-            );
-            const message = hasConnections
-                ? "Delete this board and remove connected cables?"
-                : "Delete this board and its ports?";
-            const confirmed = await confirmDanger(message, {
-                confirmText: "Delete",
-            });
-            if (!confirmed) {
-                return;
-            }
-            await api(`/api/olt-boards/${boardId}`, "DELETE");
-            if (currentSite?.id) {
-                await loadSiteDetails(currentSite.id);
-                const refreshed = currentSite?.olts?.find(
-                    (item) => item.id === olt.id,
-                );
-                if (refreshed) {
-                    renderOltView(refreshed);
-                }
-            }
+            await deleteOltBoard(olt, boardId, siteId);
         };
     });
-    updatePortDragState();
-    schedulePortWireRender();
 }
 
 function renderSplitterPorts(splitter) {
@@ -2445,12 +2404,20 @@ function renderOdfCabinetCard(odf) {
                             .join("")
                       : '<div class="small">No ports yet.</div>';
 
+                  const trayActions = `
+            <div class="panel-actions panel-actions--mini">
+              <button class="btn btn-inline" data-odf-tray-edit="${tray.id}" data-odf-id="${odf.id}">Edit Panel</button>
+              <button class="btn btn-inline btn-danger" data-odf-tray-delete="${tray.id}" data-odf-id="${odf.id}">Delete Panel</button>
+            </div>
+          `;
+
                   return `
-            <div class="odf-tray panel-frame">
+            <div class="odf-tray panel-frame" data-sort-type="odf-tray" data-sort-id="${tray.id}" data-sort-group="odf-${odf.id}" draggable="true">
               <div class="panel-strip">
                 <span class="panel-strip__title">ODF Panel ${tray.tray_no}</span>
                 <span class="panel-strip__meta">${ports.length} ports</span>
               </div>
+              ${trayActions}
               <div class="panel-face">
                 <div class="panel-face__label">P${tray.tray_no}</div>
                 ${
@@ -2466,14 +2433,17 @@ function renderOdfCabinetCard(odf) {
         : '<div class="small">No panels yet.</div>';
 
     return `
-      <article class="cabinet-card">
+      <article class="cabinet-card" data-cabinet-odf-id="${odf.id}">
         <div class="cabinet-card__head">
           <div>
             <div class="cabinet-card__title">${escapeHtml(odf.name)}</div>
             ${noteLine}
             ${notes}
           </div>
-          <div class="cabinet-card__stats">Panels: ${trayCount} | Ports: ${portCount}</div>
+          <div class="cabinet-card__actions">
+            <div class="cabinet-card__stats">Panels: ${trayCount} | Ports: ${portCount}</div>
+            <button class="btn btn-inline" data-odf-tray-add="${odf.id}">Add Panel</button>
+          </div>
         </div>
         <div class="cabinet-card__body">
           ${traysHtml}
@@ -2535,8 +2505,15 @@ function renderOltCabinetCard(olt) {
                       ? `<div class="small">${escapeHtml(board.notes)}</div>`
                       : "";
 
+                  const boardActions = `
+            <div class="panel-actions panel-actions--mini">
+              <button class="btn btn-inline" data-olt-board-edit="${board.id}" data-olt-id="${olt.id}">Edit Board</button>
+              <button class="btn btn-inline btn-danger" data-olt-board-delete="${board.id}" data-olt-id="${olt.id}">Delete Board</button>
+            </div>
+          `;
+
                   return `
-            <div class="odf-tray board-frame">
+            <div class="odf-tray board-frame" data-sort-type="olt-board" data-sort-id="${board.id}" data-sort-group="olt-${olt.id}" draggable="true">
               <div class="panel-strip panel-strip--board">
                 <span class="panel-strip__title">${escapeHtml(
                     boardTitleParts.join(" / "),
@@ -2545,6 +2522,7 @@ function renderOltCabinetCard(olt) {
               </div>
               ${boardMetaLine}
               ${boardNotes}
+              ${boardActions}
               <div class="panel-face panel-face--board">
                 <div class="panel-face__label">S${board.slot_number ?? "-"}</div>
                 ${
@@ -2560,14 +2538,17 @@ function renderOltCabinetCard(olt) {
         : '<div class="small">No boards yet.</div>';
 
     return `
-      <article class="cabinet-card cabinet-card--olt">
+      <article class="cabinet-card cabinet-card--olt" data-cabinet-olt-id="${olt.id}">
         <div class="cabinet-card__head">
           <div>
             <div class="cabinet-card__title">${escapeHtml(olt.name)}</div>
             ${metaLine}
             ${notes}
           </div>
-          <div class="cabinet-card__stats">Boards: ${boardCount} | Ports: ${portCount}</div>
+          <div class="cabinet-card__actions">
+            <div class="cabinet-card__stats">Boards: ${boardCount} | Ports: ${portCount}</div>
+            <button class="btn btn-inline" data-olt-board-add="${olt.id}">Add Board</button>
+          </div>
         </div>
         <div class="cabinet-card__body">
           ${boardsHtml}
@@ -2603,7 +2584,7 @@ function renderCabinetModal(site) {
     `;
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a panel or board header to reorder. Drag a port onto another to connect.</div>
+      <div class="cabinet-hint">Drag a panel or board header to reorder. Drag a port onto another to connect. Right-click a connected port to disconnect.</div>
       <div class="cabinet-legend">
         <span class="legend-item"><span class="legend-dot legend-dot--available"></span>Available</span>
         <span class="legend-item"><span class="legend-dot legend-dot--connected"></span>Connected</span>
@@ -2633,8 +2614,35 @@ function renderCabinetModal(site) {
     bindCabinetWireScopes(contentEl);
     bindCabinetSortHandlers(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
+    bindCabinetPanelActions(contentEl, site);
     updatePortDragState();
     schedulePortWireRender();
+}
+
+function scrollCabinetToAsset(type, id) {
+    const contentEl = document.getElementById("cabinet-content");
+    if (!contentEl || !id) {
+        return;
+    }
+    const selector =
+        type === "olt"
+            ? `[data-cabinet-olt-id="${id}"]`
+            : `[data-cabinet-odf-id="${id}"]`;
+    const card = contentEl.querySelector(selector);
+    if (!card) {
+        return;
+    }
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function openCabinetWithFocus(type, id) {
+    if (!currentSite) {
+        return;
+    }
+    openCabinetModal(currentSite);
+    window.requestAnimationFrame(() => {
+        scrollCabinetToAsset(type, id);
+    });
 }
 
 function openCabinetModal(site) {
@@ -2709,7 +2717,7 @@ function renderSiteDetails(site) {
                       ? `<div class="small">${escapeHtml(odf.notes)}</div>`
                       : "";
                   return `
-          <div class="odf-item">
+            <div class="odf-item">
             <div>
               <div><b>${escapeHtml(odf.name)}</b></div>
               ${noteLine}
@@ -2717,7 +2725,7 @@ function renderSiteDetails(site) {
               <div class="small">Panels: ${trayCount} | Ports: ${portCount}</div>
             </div>
             <div class="row">
-              <button class="btn btn-inline" data-odf-id="${odf.id}">View</button>
+              <button class="btn btn-inline" data-odf-cabinet="${odf.id}">Cabinet</button>
               <button class="btn btn-inline" data-odf-delete="${odf.id}">Delete</button>
             </div>
           </div>
@@ -2749,7 +2757,7 @@ function renderSiteDetails(site) {
                       ? `<div class="small">${escapeHtml(olt.notes)}</div>`
                       : "";
                   return `
-          <div class="odf-item">
+            <div class="odf-item">
             <div>
               <div><b>${escapeHtml(olt.name)}</b></div>
               ${metaLine}
@@ -2757,7 +2765,7 @@ function renderSiteDetails(site) {
               <div class="small">Boards: ${boardCount} | Ports: ${portCount}</div>
             </div>
             <div class="row">
-              <button class="btn btn-inline" data-olt-id="${olt.id}">View</button>
+              <button class="btn btn-inline" data-olt-cabinet="${olt.id}">Cabinet</button>
               <button class="btn btn-inline" data-olt-delete="${olt.id}">Delete</button>
             </div>
           </div>
@@ -3037,21 +3045,19 @@ function renderSiteDetails(site) {
         };
     }
 
-    const odfButtons = detailsEl.querySelectorAll("[data-odf-id]");
+    const odfButtons = detailsEl.querySelectorAll("[data-odf-cabinet]");
     odfButtons.forEach((btn) => {
         btn.onclick = () => {
-            const odfId = Number(btn.getAttribute("data-odf-id"));
-            const odf = odfs.find((item) => item.id === odfId);
-            renderOdfView(odf);
+            const odfId = Number(btn.getAttribute("data-odf-cabinet"));
+            openCabinetWithFocus("odf", odfId);
         };
     });
 
-    const oltButtons = detailsEl.querySelectorAll("[data-olt-id]");
+    const oltButtons = detailsEl.querySelectorAll("[data-olt-cabinet]");
     oltButtons.forEach((btn) => {
         btn.onclick = () => {
-            const oltId = Number(btn.getAttribute("data-olt-id"));
-            const olt = olts.find((item) => item.id === oltId);
-            renderOltView(olt);
+            const oltId = Number(btn.getAttribute("data-olt-cabinet"));
+            openCabinetWithFocus("olt", oltId);
         };
     });
 
@@ -3861,6 +3867,106 @@ async function promptConnectionColor() {
         requireChoice: true,
     });
     return result.confirmed ? result.value : null;
+}
+
+function findConnectionForPort(type, id) {
+    return (siteConnections || []).find(
+        (conn) =>
+            (conn.a_type === type && conn.a_id === id) ||
+            (conn.b_type === type && conn.b_id === id),
+    );
+}
+
+function getPortLabel(type, id) {
+    const selector = `.odf-port[data-trace-type="${type}"][data-trace-id="${id}"]`;
+    const node = document.querySelector(selector);
+    if (!node) {
+        return null;
+    }
+    return node.getAttribute("data-trace-label");
+}
+
+function getConnectionPeer(connection, type, id) {
+    if (!connection) {
+        return null;
+    }
+    if (connection.a_type === type && connection.a_id === id) {
+        return { type: connection.b_type, id: connection.b_id };
+    }
+    if (connection.b_type === type && connection.b_id === id) {
+        return { type: connection.a_type, id: connection.a_id };
+    }
+    return null;
+}
+
+async function disconnectPortConnection(portData, node) {
+    if (!portData || !isPortType(portData.type)) {
+        return;
+    }
+    const connection = findConnectionForPort(portData.type, portData.id);
+    if (!connection) {
+        await showAlert("No cable found for this port.", {
+            title: "Nothing to disconnect",
+            tone: "info",
+            confirmText: "OK",
+        });
+        return;
+    }
+
+    const peer = getConnectionPeer(connection, portData.type, portData.id);
+    const selfLabel = formatEndpointLabel(
+        portData.type,
+        portData.id,
+        portData.label || getPortLabel(portData.type, portData.id),
+    );
+    const peerLabel = peer
+        ? formatEndpointLabel(
+              peer.type,
+              peer.id,
+              getPortLabel(peer.type, peer.id),
+          )
+        : "the other end";
+    const noteText = connection.note ? ` Label: ${connection.note}.` : "";
+    const message = peer
+        ? `Disconnect cable between ${selfLabel} and ${peerLabel}?${noteText}`
+        : `Disconnect ${selfLabel}?${noteText}`;
+    const confirmed = await confirmDanger(message, {
+        title: "Disconnect cable",
+        confirmText: "Disconnect",
+    });
+    if (!confirmed) {
+        return;
+    }
+
+    try {
+        await api(`/api/connections/${connection.id}`, "DELETE");
+    } catch (err) {
+        console.error(err);
+        await showAlert("Failed to disconnect this cable.", {
+            title: "Disconnect failed",
+            tone: "danger",
+        });
+        return;
+    }
+
+    const nextConnections = siteConnections.filter(
+        (item) => item.id !== connection.id,
+    );
+    if (currentSite) {
+        currentSite.connections = nextConnections;
+    }
+    if (
+        pendingConnection &&
+        pendingConnection.type === portData.type &&
+        pendingConnection.id === portData.id
+    ) {
+        clearPendingConnection();
+    }
+    setSiteConnections(nextConnections);
+    if (node) {
+        const wireContainer = getWireContainer(node);
+        setPortWireFocus(wireContainer, null);
+    }
 }
 
 function getPortData(node) {
