@@ -3569,45 +3569,186 @@ function renderSiteDetails(site) {
     }
 }
 
+function setAssetFormOpen(formEl, open) {
+    if (!formEl) return;
+    formEl.style.display = open ? "block" : "none";
+    formEl.classList.toggle("is-open", open);
+}
+
+function getClosurePortCount(closure) {
+    const splitters = closure?.splitters || [];
+    return splitters.reduce((sum, splitter) => {
+        const ports = splitter.ports || [];
+        const outputPorts = ports.filter(
+            (port) => Number(port.port_no) > 0,
+        );
+        return sum + outputPorts.length;
+    }, 0);
+}
+
+function renderClosureList(closures, labels) {
+    if (!closures.length) {
+        return `<div class="small">No ${labels.plural.toLowerCase()} yet.</div>`;
+    }
+    return closures
+        .map((closure) => {
+            const splitters = closure.splitters || [];
+            const splitterCount = splitters.length;
+            const portCount = getClosurePortCount(closure);
+            const name = closure.name || `${labels.singular}-${closure.id}`;
+            return `
+        <div class="odf-item">
+          <div>
+            <div><b>${escapeHtml(name)}</b></div>
+            <div class="small">Splitters: ${splitterCount} | Ports: ${portCount}</div>
+          </div>
+          <div class="row">
+            <button class="btn btn-inline" data-closure-view="${closure.id}">View</button>
+            <button class="btn btn-inline" data-closure-delete="${closure.id}">Delete</button>
+          </div>
+        </div>
+      `;
+        })
+        .join("");
+}
+
+function renderClosureView(closure, labels) {
+    const viewEl = document.getElementById("closure-view");
+    if (!viewEl) return;
+    if (!closure) {
+        viewEl.innerHTML = `<div class="small">Select a ${labels.singular.toLowerCase()} to view splitters and ports.</div>`;
+        return;
+    }
+
+    const splitters = closure.splitters || [];
+    const portCount = getClosurePortCount(closure);
+    const splittersHtml = splitters.length
+        ? splitters
+              .map((splitter) => {
+                  const ratio = escapeHtml(splitter.ratio);
+                  const inLabel = escapeHtml(splitter.in_port_label || "IN");
+                  return `
+        <div class="splitter-item">
+          <div class="splitter-title">Splitter ${ratio} | In: ${inLabel}</div>
+          <div class="panel-actions panel-actions--mini">
+            <button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete Splitter</button>
+          </div>
+          ${renderSplitterPorts(splitter)}
+        </div>
+      `;
+              })
+              .join("")
+        : '<div class="small">No splitters yet.</div>';
+
+    const name = closure.name || `${labels.singular}-${closure.id}`;
+    viewEl.innerHTML = `
+      <h4 class="section-title">${escapeHtml(name)}</h4>
+      <div class="odf-meta">
+        <div>ID: ${closure.id}</div>
+        <div>Splitters: ${splitters.length}</div>
+        <div>Ports: ${portCount}</div>
+      </div>
+      <div class="panel-actions panel-actions--mini">
+        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:8">Add 1:8</button>
+        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:16">Add 1:16</button>
+        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:32">Add 1:32</button>
+        <button class="btn btn-inline btn-danger" data-closure-delete="${closure.id}">Delete ${escapeHtml(labels.singular)}</button>
+      </div>
+      <div class="section-title">Splitters</div>
+      ${splittersHtml}
+    `;
+}
+
+function initClosureDetailActions(options) {
+    const { closures, labels, reload } = options;
+
+    const attachActions = () => {
+        const splitterButtons = detailsEl.querySelectorAll(
+            "[data-closure-splitter][data-ratio]",
+        );
+        splitterButtons.forEach((btn) => {
+            btn.onclick = async () => {
+                const closureId = Number(
+                    btn.getAttribute("data-closure-splitter"),
+                );
+                const ratio = btn.getAttribute("data-ratio");
+                if (!closureId || !ratio) {
+                    return;
+                }
+                await api(`/api/closures/${closureId}/splitters`, "POST", {
+                    ratio,
+                    in_port_label: "IN",
+                });
+                await reload();
+            };
+        });
+
+        const closureDeleteButtons = detailsEl.querySelectorAll(
+            "[data-closure-delete]",
+        );
+        closureDeleteButtons.forEach((btn) => {
+            btn.onclick = async () => {
+                const closureId = Number(
+                    btn.getAttribute("data-closure-delete"),
+                );
+                const confirmed = await confirmDanger(
+                    `Delete this ${labels.singular.toLowerCase()} and its splitters?`,
+                );
+                if (!confirmed) {
+                    return;
+                }
+                await api(`/api/closures/${closureId}`, "DELETE");
+                await reload();
+            };
+        });
+
+        const splitterDeleteButtons = detailsEl.querySelectorAll(
+            "[data-splitter-delete]",
+        );
+        splitterDeleteButtons.forEach((btn) => {
+            btn.onclick = async () => {
+                const splitterId = Number(
+                    btn.getAttribute("data-splitter-delete"),
+                );
+                const confirmed = await confirmDanger(
+                    "Delete this splitter and its ports?",
+                );
+                if (!confirmed) {
+                    return;
+                }
+                await api(`/api/splitters/${splitterId}`, "DELETE");
+                await reload();
+            };
+        });
+    };
+
+    const showClosure = (closureId) => {
+        const closure = closures.find((item) => item.id === closureId);
+        renderClosureView(closure, labels);
+        attachActions();
+        bindTraceHandlers(detailsEl);
+    };
+
+    const viewButtons = detailsEl.querySelectorAll("[data-closure-view]");
+    viewButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const closureId = Number(btn.getAttribute("data-closure-view"));
+            if (!closureId) {
+                return;
+            }
+            showClosure(closureId);
+        };
+    });
+
+    renderClosureView(null, labels);
+    attachActions();
+}
+
 function renderManholeDetails(manhole) {
     clearTrace();
     const closures = manhole.closures || [];
-    const closuresHtml = closures.length
-        ? closures
-              .map((closure) => {
-                  const splitters = closure.splitters || [];
-                  const splittersHtml = splitters.length
-                      ? splitters
-                            .map((splitter) => {
-                                return `
-              <div class="splitter-item">
-                <div class="splitter-title">Splitter ${escapeHtml(splitter.ratio)} | In: ${escapeHtml(splitter.in_port_label)}</div>
-                <div class="closure-actions">
-                  <button class="btn btn-inline" data-splitter-delete="${splitter.id}">Delete Splitter</button>
-                </div>
-                ${renderSplitterPorts(splitter)}
-              </div>
-            `;
-                            })
-                            .join("")
-                      : '<div class="small">No splitters yet.</div>';
-
-                  return `
-          <div class="closure-item">
-            <div><b>${escapeHtml(closure.name)}</b></div>
-            <div class="small">ID: ${closure.id} | Splitters: ${splitters.length}</div>
-            <div class="closure-actions">
-              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:8">Add 1:8</button>
-              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:16">Add 1:16</button>
-              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:32">Add 1:32</button>
-              <button class="btn btn-inline" data-closure-delete="${closure.id}">Delete Closure</button>
-            </div>
-            ${splittersHtml}
-          </div>
-        `;
-              })
-              .join("")
-        : '<div class="small">No closures yet.</div>';
+    const labels = { singular: "Closure", plural: "Closures" };
+    const closuresHtml = renderClosureList(closures, labels);
 
     const manholeName = manhole.name || `Manhole-${manhole.id}`;
     detailsEl.innerHTML = `
@@ -3616,15 +3757,35 @@ function renderManholeDetails(manhole) {
       <div class="odf-meta">
         <div>ID: ${manhole.id}</div>
       </div>
-      <button class="btn" id="closure-add-btn">Add Closure</button>
-      <button class="btn btn-ghost" id="manhole-delete-btn">Delete Manhole</button>
-      <div id="closure-form" style="display:none;">
-        <h4 class="section-title">New Closure</h4>
-        <input id="closure-name" placeholder="Closure name" value="Closure-${Date.now()}" />
-        <button class="btn" id="closure-save">Save Closure</button>
+      <div class="panel-actions">
+        <button class="btn" id="closure-add-btn">Add Closure</button>
+        <button class="btn btn-ghost" id="manhole-delete-btn">Delete Manhole</button>
       </div>
-      <h4 class="section-title">Closures</h4>
+      <div id="closure-form" class="asset-form" style="display:none;">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Create Closure</div>
+              <div class="form-subtitle">Add a splice enclosure to this manhole.</div>
+            </div>
+            <span class="form-chip">Closure</span>
+          </div>
+          <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="closure-name">Name<span class="form-required">*</span></label>
+              <input id="closure-name" placeholder="Closure name" value="Closure-${Date.now()}" />
+              <div class="form-hint">Use a short label for trace and inventory.</div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="closure-save" type="button">Save Closure</button>
+              <button class="btn btn-ghost" id="closure-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <h4 class="section-title">${labels.plural}</h4>
       <div id="closure-list">${closuresHtml}</div>
+      <div id="closure-view"></div>
       <div id="trace"></div>
     `;
 
@@ -3632,9 +3793,13 @@ function renderManholeDetails(manhole) {
     const form = document.getElementById("closure-form");
     if (addBtn && form) {
         addBtn.onclick = () => {
-            form.style.display =
-                form.style.display === "none" ? "block" : "none";
+            const open = form.style.display === "none";
+            setAssetFormOpen(form, open);
         };
+    }
+    const cancelBtn = document.getElementById("closure-cancel");
+    if (cancelBtn && form) {
+        cancelBtn.onclick = () => setAssetFormOpen(form, false);
     }
 
     const deleteBtn = document.getElementById("manhole-delete-btn");
@@ -3665,53 +3830,10 @@ function renderManholeDetails(manhole) {
         };
     }
 
-    const splitterButtons = detailsEl.querySelectorAll(
-        "[data-closure-id][data-ratio]",
-    );
-    splitterButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const closureId = Number(btn.getAttribute("data-closure-id"));
-            const ratio = btn.getAttribute("data-ratio");
-            await api(`/api/closures/${closureId}/splitters`, "POST", {
-                ratio,
-                in_port_label: "IN",
-            });
-            await loadManholeDetails(manhole.id);
-        };
-    });
-
-    const closureDeleteButtons = detailsEl.querySelectorAll(
-        "[data-closure-delete]",
-    );
-    closureDeleteButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const closureId = Number(btn.getAttribute("data-closure-delete"));
-            const confirmed = await confirmDanger(
-                "Delete this closure and its splitters?",
-            );
-            if (!confirmed) {
-                return;
-            }
-            await api(`/api/closures/${closureId}`, "DELETE");
-            await loadManholeDetails(manhole.id);
-        };
-    });
-
-    const splitterDeleteButtons = detailsEl.querySelectorAll(
-        "[data-splitter-delete]",
-    );
-    splitterDeleteButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const splitterId = Number(btn.getAttribute("data-splitter-delete"));
-            const confirmed = await confirmDanger(
-                "Delete this splitter and its ports?",
-            );
-            if (!confirmed) {
-                return;
-            }
-            await api(`/api/splitters/${splitterId}`, "DELETE");
-            await loadManholeDetails(manhole.id);
-        };
+    initClosureDetailActions({
+        closures,
+        labels,
+        reload: () => loadManholeDetails(manhole.id),
     });
 
     bindTraceHandlers(detailsEl);
@@ -3720,42 +3842,8 @@ function renderManholeDetails(manhole) {
 function renderTowerDetails(tower) {
     clearTrace();
     const closures = tower.closures || [];
-    const closuresHtml = closures.length
-        ? closures
-              .map((closure) => {
-                  const splitters = closure.splitters || [];
-                  const splittersHtml = splitters.length
-                      ? splitters
-                            .map((splitter) => {
-                                return `
-              <div class="splitter-item">
-                <div class="splitter-title">Splitter ${escapeHtml(splitter.ratio)} | In: ${escapeHtml(splitter.in_port_label)}</div>
-                <div class="closure-actions">
-                  <button class="btn btn-inline" data-splitter-delete="${splitter.id}">Delete Splitter</button>
-                </div>
-                ${renderSplitterPorts(splitter)}
-              </div>
-            `;
-                            })
-                            .join("")
-                      : '<div class="small">No splitters yet.</div>';
-
-                  return `
-          <div class="closure-item">
-            <div><b>${escapeHtml(closure.name)}</b></div>
-            <div class="small">ID: ${closure.id} | Splitters: ${splitters.length}</div>
-            <div class="closure-actions">
-              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:8">Add 1:8</button>
-              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:16">Add 1:16</button>
-              <button class="btn btn-inline" data-closure-id="${closure.id}" data-ratio="1:32">Add 1:32</button>
-              <button class="btn btn-inline" data-closure-delete="${closure.id}">Delete Box</button>
-            </div>
-            ${splittersHtml}
-          </div>
-        `;
-              })
-              .join("")
-        : '<div class="small">No boxes yet.</div>';
+    const labels = { singular: "Box", plural: "Boxes" };
+    const closuresHtml = renderClosureList(closures, labels);
 
     const towerName = tower.name || `Tower-${tower.id}`;
     detailsEl.innerHTML = `
@@ -3764,16 +3852,36 @@ function renderTowerDetails(tower) {
       <div class="odf-meta">
         <div>ID: ${tower.id}</div>
       </div>
-      <button class="btn" id="tower-closure-add-btn">Add Box</button>
-      <button class="btn" id="tower-trace">Trace from Tower</button>
-      <button class="btn btn-ghost" id="tower-delete-btn">Delete Tower</button>
-      <div id="tower-closure-form" style="display:none;">
-        <h4 class="section-title">New Box</h4>
-        <input id="tower-closure-name" placeholder="Box name" value="Box-${Date.now()}" />
-        <button class="btn" id="tower-closure-save">Save Box</button>
+      <div class="panel-actions">
+        <button class="btn" id="tower-closure-add-btn">Add Box</button>
+        <button class="btn" id="tower-trace">Trace from Tower</button>
+        <button class="btn btn-ghost" id="tower-delete-btn">Delete Tower</button>
       </div>
-      <h4 class="section-title">Boxes</h4>
+      <div id="tower-closure-form" class="asset-form" style="display:none;">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Create Box</div>
+              <div class="form-subtitle">Add a fiber box mounted on this tower.</div>
+            </div>
+            <span class="form-chip">Box</span>
+          </div>
+          <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="tower-closure-name">Name<span class="form-required">*</span></label>
+              <input id="tower-closure-name" placeholder="Box name" value="Box-${Date.now()}" />
+              <div class="form-hint">Use a short label for trace and inventory.</div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="tower-closure-save" type="button">Save Box</button>
+              <button class="btn btn-ghost" id="tower-closure-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <h4 class="section-title">${labels.plural}</h4>
       <div id="tower-closure-list">${closuresHtml}</div>
+      <div id="closure-view"></div>
       <div id="trace"></div>
     `;
 
@@ -3781,9 +3889,13 @@ function renderTowerDetails(tower) {
     const form = document.getElementById("tower-closure-form");
     if (addBtn && form) {
         addBtn.onclick = () => {
-            form.style.display =
-                form.style.display === "none" ? "block" : "none";
+            const open = form.style.display === "none";
+            setAssetFormOpen(form, open);
         };
+    }
+    const cancelBtn = document.getElementById("tower-closure-cancel");
+    if (cancelBtn && form) {
+        cancelBtn.onclick = () => setAssetFormOpen(form, false);
     }
 
     const traceBtn = document.getElementById("tower-trace");
@@ -3821,53 +3933,10 @@ function renderTowerDetails(tower) {
         };
     }
 
-    const splitterButtons = detailsEl.querySelectorAll(
-        "[data-closure-id][data-ratio]",
-    );
-    splitterButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const closureId = Number(btn.getAttribute("data-closure-id"));
-            const ratio = btn.getAttribute("data-ratio");
-            await api(`/api/closures/${closureId}/splitters`, "POST", {
-                ratio,
-                in_port_label: "IN",
-            });
-            await loadTowerDetails(tower.id);
-        };
-    });
-
-    const closureDeleteButtons = detailsEl.querySelectorAll(
-        "[data-closure-delete]",
-    );
-    closureDeleteButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const closureId = Number(btn.getAttribute("data-closure-delete"));
-            const confirmed = await confirmDanger(
-                "Delete this box and its splitters?",
-            );
-            if (!confirmed) {
-                return;
-            }
-            await api(`/api/closures/${closureId}`, "DELETE");
-            await loadTowerDetails(tower.id);
-        };
-    });
-
-    const splitterDeleteButtons = detailsEl.querySelectorAll(
-        "[data-splitter-delete]",
-    );
-    splitterDeleteButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const splitterId = Number(btn.getAttribute("data-splitter-delete"));
-            const confirmed = await confirmDanger(
-                "Delete this splitter and its ports?",
-            );
-            if (!confirmed) {
-                return;
-            }
-            await api(`/api/splitters/${splitterId}`, "DELETE");
-            await loadTowerDetails(tower.id);
-        };
+    initClosureDetailActions({
+        closures,
+        labels,
+        reload: () => loadTowerDetails(tower.id),
     });
 
     bindTraceHandlers(detailsEl);
