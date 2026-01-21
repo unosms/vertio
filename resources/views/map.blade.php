@@ -576,6 +576,7 @@
     }
     .panel-actions--mini { margin: 6px 0 8px; }
     .asset-form { margin: 14px 0 18px; }
+    .asset-form--modal { margin: 0; }
     .asset-form.is-open { animation: form-pop 200ms ease; }
     .form-card {
       background: #ffffff;
@@ -1240,6 +1241,72 @@
     }
     .action-modal.is-open .action-modal__panel { animation: action-pop 180ms ease; }
     .action-modal.is-open .action-modal__backdrop { animation: action-fade 180ms ease; }
+    .form-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      display: none;
+    }
+    .form-modal.is-open { display: block; }
+    .form-modal__backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.6);
+      backdrop-filter: blur(8px);
+    }
+    .form-modal__panel {
+      position: relative;
+      margin: 10vh auto;
+      width: min(760px, calc(100% - 32px));
+      max-height: calc(100vh - 20vh);
+      background: linear-gradient(180deg, #ffffff, #e2e8f0);
+      border-radius: 20px;
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      box-shadow: 0 30px 90px rgba(15, 23, 42, 0.35);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .form-modal__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      background: linear-gradient(90deg, #0b1220, #111827);
+      color: #f8fafc;
+    }
+    .form-modal__eyebrow {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #94a3b8;
+    }
+    .form-modal__title {
+      margin: 2px 0 0;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      font-family: "Sora", sans-serif;
+    }
+    .form-modal__actions { display: flex; }
+    .form-modal__actions .btn.btn-ghost {
+      color: #e2e8f0;
+      border-color: rgba(148, 163, 184, 0.45);
+      background: rgba(15, 23, 42, 0.35);
+    }
+    .form-modal__actions .btn.btn-ghost:hover {
+      color: #ffffff;
+      border-color: rgba(248, 250, 252, 0.6);
+      background: rgba(15, 23, 42, 0.55);
+    }
+    .form-modal__body {
+      padding: 18px 20px 22px;
+      overflow: auto;
+      background: rgba(248, 250, 252, 0.9);
+    }
+    .form-modal.is-open .form-modal__panel { animation: action-pop 180ms ease; }
+    .form-modal.is-open .form-modal__backdrop { animation: action-fade 180ms ease; }
     .cabinet-modal {
       position: fixed;
       inset: 0;
@@ -1529,10 +1596,20 @@
         max-height: calc(100vh - 32px);
         width: min(100%, calc(100% - 24px));
       }
+      .form-modal__panel {
+        margin: 12vh auto;
+        max-height: calc(100vh - 24vh);
+        width: min(100%, calc(100% - 24px));
+      }
     }
     @media (max-width: 520px) {
       .form-grid { grid-template-columns: 1fr; }
       .cabinet-form__fields { grid-template-columns: 1fr; }
+      .form-modal__panel {
+        margin: 8px auto;
+        max-height: calc(100vh - 16px);
+        width: min(100%, calc(100% - 16px));
+      }
       .panel-header {
         flex-direction: column;
         align-items: flex-start;
@@ -1933,6 +2010,21 @@
         </header>
         <div class="cabinet-modal__meta" id="cabinet-meta"></div>
         <div class="cabinet-modal__body" id="cabinet-content"></div>
+      </div>
+    </div>
+    <div id="form-modal" class="form-modal" aria-hidden="true">
+      <div class="form-modal__backdrop" data-form-dismiss></div>
+      <div class="form-modal__panel" role="dialog" aria-modal="true" aria-labelledby="form-modal-title">
+        <header class="form-modal__header">
+          <div>
+            <div class="form-modal__eyebrow" id="form-modal-eyebrow">Create</div>
+            <h2 class="form-modal__title" id="form-modal-title">New Asset</h2>
+          </div>
+          <div class="form-modal__actions">
+            <button class="btn btn-ghost" type="button" data-form-dismiss>Close</button>
+          </div>
+        </header>
+        <div class="form-modal__body" id="form-modal-body"></div>
       </div>
     </div>
     <div id="action-modal" class="action-modal action-modal--info" aria-hidden="true">

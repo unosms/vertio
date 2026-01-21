@@ -26,6 +26,10 @@ const actionModalLabel = document.getElementById("action-modal-label");
 const actionModalHint = document.getElementById("action-modal-hint");
 const actionModalError = document.getElementById("action-modal-error");
 const actionModalOptions = document.getElementById("action-modal-options");
+const formModal = document.getElementById("form-modal");
+const formModalTitle = document.getElementById("form-modal-title");
+const formModalEyebrow = document.getElementById("form-modal-eyebrow");
+const formModalBody = document.getElementById("form-modal-body");
 const layerToggles = {
     sites: document.getElementById("layer-sites"),
     manholes: document.getElementById("layer-manholes"),
@@ -76,6 +80,7 @@ let searchMarker = null;
 let searchToken = 0;
 let searchResults = [];
 let actionModalState = null;
+let formModalState = null;
 
 let isSatellite = false;
 let activeSidebarTool = "info";
@@ -583,9 +588,53 @@ function updateModalLock() {
     const cabinetOpen = document.querySelector(".cabinet-modal.is-open");
     const actionOpen =
         actionModal && actionModal.classList.contains("is-open");
+    const formOpen = formModal && formModal.classList.contains("is-open");
     const lockBody =
-        !!actionOpen || (!!cabinetOpen && !isCabinetStandalone);
+        !!actionOpen ||
+        !!formOpen ||
+        (!!cabinetOpen && !isCabinetStandalone);
     document.body.classList.toggle("modal-open", lockBody);
+}
+
+function setFormModalOpen(open) {
+    if (!formModal) return;
+    formModal.classList.toggle("is-open", open);
+    formModal.setAttribute("aria-hidden", open ? "false" : "true");
+    updateModalLock();
+}
+
+function closeFormModal(options = {}) {
+    if (!formModal) return;
+    const skipOnClose = !!options.skipOnClose;
+    const onClose = formModalState?.onClose;
+    formModalState = null;
+    if (formModalBody) {
+        formModalBody.innerHTML = "";
+    }
+    setFormModalOpen(false);
+    if (!skipOnClose && typeof onClose === "function") {
+        onClose();
+    }
+}
+
+function openFormModal(options = {}) {
+    if (!formModal || !formModalBody) return;
+    formModalState = {
+        type: options.type || null,
+        onClose: options.onClose || null,
+    };
+    if (formModalTitle) {
+        formModalTitle.textContent = options.title || "New Asset";
+    }
+    if (formModalEyebrow) {
+        formModalEyebrow.textContent = options.eyebrow || "Create";
+    }
+    formModalBody.innerHTML = options.content || "";
+    formModalBody.scrollTop = 0;
+    setFormModalOpen(true);
+    if (typeof options.onOpen === "function") {
+        options.onOpen();
+    }
 }
 
 function setActionModalError(message) {
@@ -856,6 +905,26 @@ function initActionModal() {
         if (event.key === "Enter") {
             event.preventDefault();
             submitActionModal();
+        }
+    });
+}
+
+function initFormModal() {
+    if (!formModal) return;
+    const closeEls = formModal.querySelectorAll("[data-form-dismiss]");
+    closeEls.forEach((el) => {
+        el.onclick = () => closeFormModal();
+    });
+    document.addEventListener("keydown", (event) => {
+        if (!formModal.classList.contains("is-open")) {
+            return;
+        }
+        if (actionModal && actionModal.classList.contains("is-open")) {
+            return;
+        }
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeFormModal();
         }
     });
 }
@@ -3906,6 +3975,224 @@ function initCabinetModal() {
     });
 }
 
+function renderOdfFormMarkup(defaultName) {
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Create ODF</div>
+              <div class="form-subtitle">Define cabinet position and port capacity.</div>
+            </div>
+            <span class="form-chip">ODF</span>
+          </div>
+          <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="odf-name">Name<span class="form-required">*</span></label>
+              <input id="odf-name" placeholder="ODF-01" value="${escapeHtml(defaultName)}" />
+              <div class="form-hint">Short label shown in the cabinet.</div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="odf-rack">Rack</label>
+                <input id="odf-rack" placeholder="Rack A" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="odf-u-position">U Position</label>
+                <input id="odf-u-position" placeholder="U12" />
+              </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="odf-notes">Notes</label>
+              <input id="odf-notes" placeholder="Optional notes" />
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="odf-panels">Panels</label>
+                <input id="odf-panels" type="number" min="0" value="1" />
+                <div class="form-hint">How many panels exist.</div>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="odf-ports">Ports per panel</label>
+                <input id="odf-ports" type="number" min="0" value="12" />
+                <div class="form-hint">Ports will be created automatically.</div>
+              </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label">Panel setup</label>
+              <label class="form-toggle">
+                <input id="odf-custom-panels" type="checkbox" />
+                Customize ports per panel
+              </label>
+              <div class="form-hint">Enable to set different port counts per panel.</div>
+            </div>
+            <div id="odf-panels-custom" class="form-list">
+              <div class="form-list__head">
+                <div class="form-label">Panels</div>
+                <button class="btn btn-inline" id="odf-panel-add" type="button">Add Panel</button>
+              </div>
+              <div class="form-list__labels">
+                <span>Panel</span>
+                <span>Ports</span>
+                <span></span>
+              </div>
+              <div id="odf-panel-list"></div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="odf-save" type="button">Create ODF</button>
+              <button class="btn btn-ghost" id="odf-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function renderOltFormMarkup(defaultName) {
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Create OLT</div>
+              <div class="form-subtitle">Define chassis details and board capacity.</div>
+            </div>
+            <span class="form-chip">OLT</span>
+          </div>
+          <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="olt-name">Name<span class="form-required">*</span></label>
+              <input id="olt-name" placeholder="OLT-01" value="${escapeHtml(defaultName)}" />
+              <div class="form-hint">Short label shown in the cabinet.</div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="olt-vendor">Vendor</label>
+                <input id="olt-vendor" placeholder="Huawei" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="olt-model">Model</label>
+                <input id="olt-model" placeholder="MA5608T" />
+              </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="olt-mgmt-ip">Management IP</label>
+              <input id="olt-mgmt-ip" placeholder="192.168.1.10" />
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="olt-rack">Rack</label>
+                <input id="olt-rack" placeholder="Rack B" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="olt-u-position">U Position</label>
+                <input id="olt-u-position" placeholder="U8" />
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="olt-status">Status</label>
+                <select id="olt-status">
+                  <option value="active">Active</option>
+                  <option value="maintenance">Maintenance</option>
+                  <option value="faulty">Faulty</option>
+                  <option value="retired">Retired</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="olt-notes">Notes</label>
+                <input id="olt-notes" placeholder="Optional notes" />
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="olt-boards">Boards</label>
+                <input id="olt-boards" type="number" min="0" value="1" />
+                <div class="form-hint">Number of installed boards.</div>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="olt-ports">Ports per board</label>
+                <input id="olt-ports" type="number" min="0" value="16" />
+                <div class="form-hint">Ports will be created automatically.</div>
+              </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label">Board setup</label>
+              <label class="form-toggle">
+                <input id="olt-custom-boards" type="checkbox" />
+                Customize ports per board
+              </label>
+              <div class="form-hint">Enable to set different port counts per board.</div>
+            </div>
+            <div id="olt-boards-custom" class="form-list">
+              <div class="form-list__head">
+                <div class="form-label">Boards</div>
+                <button class="btn btn-inline" id="olt-board-add" type="button">Add Board</button>
+              </div>
+              <div class="form-list__labels">
+                <span>Slot</span>
+                <span>Ports</span>
+                <span></span>
+              </div>
+              <div id="olt-board-list"></div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="olt-save" type="button">Create OLT</button>
+              <button class="btn btn-ghost" id="olt-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function renderCableFormMarkup(defaultName, startLabel, endLabel, pointCount) {
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Create Cable</div>
+              <div class="form-subtitle">Define tube and fiber capacity.</div>
+            </div>
+            <span class="form-chip">Cable</span>
+          </div>
+          <div class="form-body">
+            <div class="odf-meta">
+              <div>Start: ${escapeHtml(startLabel)}</div>
+              <div>End: ${escapeHtml(endLabel)}</div>
+              <div>Points: ${pointCount}</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="cable-name">Name<span class="form-required">*</span></label>
+              <input id="cable-name" placeholder="Cable-01" value="${escapeHtml(defaultName)}" />
+              <div class="form-hint">Short label for traces and cabinets.</div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="cable-tubes">Tubes</label>
+                <input id="cable-tubes" type="number" min="1" value="4" />
+                <div class="form-hint">How many tubes are inside.</div>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="cable-cores">Cores per tube</label>
+                <input id="cable-cores" type="number" min="1" value="12" />
+                <div class="form-hint">Fiber cores per tube.</div>
+              </div>
+            </div>
+            <div class="form-field">
+              <div class="form-hint" id="cable-fiber-total">Total fibers: 48</div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="cable-save" type="button">Save Cable</button>
+              <button class="btn btn-ghost" id="cable-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
 function renderSiteDetails(site) {
     clearTrace();
     setSiteConnections(site.connections || []);
@@ -4028,167 +4315,6 @@ function renderSiteDetails(site) {
           </div>
         </div>
       </div>
-      <div id="odf-form" class="asset-form" style="display:none;">
-        <div class="form-card">
-          <div class="form-head">
-            <div>
-              <div class="form-title">Create ODF</div>
-              <div class="form-subtitle">Define cabinet position and port capacity.</div>
-            </div>
-            <span class="form-chip">ODF</span>
-          </div>
-          <div class="form-body">
-            <div class="form-field">
-              <label class="form-label" for="odf-name">Name<span class="form-required">*</span></label>
-              <input id="odf-name" placeholder="ODF-01" value="${escapeHtml(odfNameDefault)}" />
-              <div class="form-hint">Short label shown in the cabinet.</div>
-            </div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label class="form-label" for="odf-rack">Rack</label>
-                <input id="odf-rack" placeholder="Rack A" />
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="odf-u-position">U Position</label>
-                <input id="odf-u-position" placeholder="U12" />
-              </div>
-            </div>
-            <div class="form-field">
-              <label class="form-label" for="odf-notes">Notes</label>
-              <input id="odf-notes" placeholder="Optional notes" />
-            </div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label class="form-label" for="odf-panels">Panels</label>
-                <input id="odf-panels" type="number" min="0" value="1" />
-                <div class="form-hint">How many panels exist.</div>
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="odf-ports">Ports per panel</label>
-                <input id="odf-ports" type="number" min="0" value="12" />
-                <div class="form-hint">Ports will be created automatically.</div>
-              </div>
-            </div>
-            <div class="form-field">
-              <label class="form-label">Panel setup</label>
-              <label class="form-toggle">
-                <input id="odf-custom-panels" type="checkbox" />
-                Customize ports per panel
-              </label>
-              <div class="form-hint">Enable to set different port counts per panel.</div>
-            </div>
-            <div id="odf-panels-custom" class="form-list">
-              <div class="form-list__head">
-                <div class="form-label">Panels</div>
-                <button class="btn btn-inline" id="odf-panel-add" type="button">Add Panel</button>
-              </div>
-              <div class="form-list__labels">
-                <span>Panel</span>
-                <span>Ports</span>
-                <span></span>
-              </div>
-              <div id="odf-panel-list"></div>
-            </div>
-            <div class="form-actions">
-              <button class="btn" id="odf-save" type="button">Create ODF</button>
-              <button class="btn btn-ghost" id="odf-cancel" type="button">Cancel</button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div id="olt-form" class="asset-form" style="display:none;">
-        <div class="form-card">
-          <div class="form-head">
-            <div>
-              <div class="form-title">Create OLT</div>
-              <div class="form-subtitle">Define chassis details and board capacity.</div>
-            </div>
-            <span class="form-chip">OLT</span>
-          </div>
-          <div class="form-body">
-            <div class="form-field">
-              <label class="form-label" for="olt-name">Name<span class="form-required">*</span></label>
-              <input id="olt-name" placeholder="OLT-01" value="${escapeHtml(oltNameDefault)}" />
-              <div class="form-hint">Short label shown in the cabinet.</div>
-            </div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label class="form-label" for="olt-vendor">Vendor</label>
-                <input id="olt-vendor" placeholder="Huawei" />
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="olt-model">Model</label>
-                <input id="olt-model" placeholder="MA5608T" />
-              </div>
-            </div>
-            <div class="form-field">
-              <label class="form-label" for="olt-mgmt-ip">Management IP</label>
-              <input id="olt-mgmt-ip" placeholder="192.168.1.10" />
-            </div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label class="form-label" for="olt-rack">Rack</label>
-                <input id="olt-rack" placeholder="Rack B" />
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="olt-u-position">U Position</label>
-                <input id="olt-u-position" placeholder="U8" />
-              </div>
-            </div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label class="form-label" for="olt-status">Status</label>
-                <select id="olt-status">
-                  <option value="active">Active</option>
-                  <option value="maintenance">Maintenance</option>
-                  <option value="faulty">Faulty</option>
-                  <option value="retired">Retired</option>
-                </select>
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="olt-notes">Notes</label>
-                <input id="olt-notes" placeholder="Optional notes" />
-              </div>
-            </div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label class="form-label" for="olt-boards">Boards</label>
-                <input id="olt-boards" type="number" min="0" value="1" />
-                <div class="form-hint">Number of installed boards.</div>
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="olt-ports">Ports per board</label>
-                <input id="olt-ports" type="number" min="0" value="16" />
-                <div class="form-hint">Ports will be created automatically.</div>
-              </div>
-            </div>
-            <div class="form-field">
-              <label class="form-label">Board setup</label>
-              <label class="form-toggle">
-                <input id="olt-custom-boards" type="checkbox" />
-                Customize ports per board
-              </label>
-              <div class="form-hint">Enable to set different port counts per board.</div>
-            </div>
-            <div id="olt-boards-custom" class="form-list">
-              <div class="form-list__head">
-                <div class="form-label">Boards</div>
-                <button class="btn btn-inline" id="olt-board-add" type="button">Add Board</button>
-              </div>
-              <div class="form-list__labels">
-                <span>Slot</span>
-                <span>Ports</span>
-                <span></span>
-              </div>
-              <div id="olt-board-list"></div>
-            </div>
-            <div class="form-actions">
-              <button class="btn" id="olt-save" type="button">Create OLT</button>
-              <button class="btn btn-ghost" id="olt-cancel" type="button">Cancel</button>
-            </div>
-          </div>
-        </div>
-      </div>
       <h4 class="section-title">ODFs</h4>
       <div id="odf-list">${odfItems}</div>
       <div id="odf-view"></div>
@@ -4198,72 +4324,218 @@ function renderSiteDetails(site) {
       <div id="trace"></div>
     `;
 
-    const setFormOpen = (element, open) => {
-        if (!element) {
-            return;
+    const openOdfForm = () => {
+        openFormModal({
+            eyebrow: "Create ODF",
+            title: "New ODF",
+            content: renderOdfFormMarkup(odfNameDefault),
+        });
+        initCustomList({
+            toggleId: "odf-custom-panels",
+            wrapId: "odf-panels-custom",
+            listId: "odf-panel-list",
+            addBtnId: "odf-panel-add",
+            countInputId: "odf-panels",
+            portsInputId: "odf-ports",
+            defaultPorts: 12,
+            numberLabel: "Panel number",
+            portsLabel: "Ports",
+            numberPlaceholder: "Panel #",
+            portsPlaceholder: "Ports",
+        });
+        const cancelBtn = document.getElementById("odf-cancel");
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
         }
-        element.style.display = open ? "block" : "none";
-        element.classList.toggle("is-open", open);
+        const saveBtn = document.getElementById("odf-save");
+        if (saveBtn) {
+            saveBtn.onclick = async () => {
+                const name =
+                    document.getElementById("odf-name").value || "ODF";
+                const rack = document.getElementById("odf-rack").value;
+                const uPosition =
+                    document.getElementById("odf-u-position").value;
+                const notes = document.getElementById("odf-notes").value;
+                const panelsInput = document.getElementById("odf-panels");
+                const portsInput = document.getElementById("odf-ports");
+                const customToggle = document.getElementById(
+                    "odf-custom-panels",
+                );
+                const useCustom = !!customToggle?.checked;
+                if (useCustom) {
+                    const entries = await collectCustomListEntries(
+                        document.getElementById("odf-panel-list"),
+                        {
+                            label: "Panel",
+                            numberLabel: "Panel number",
+                            portsLabel: "Ports",
+                        },
+                    );
+                    if (!entries) {
+                        return;
+                    }
+                    const created = await api(
+                        `/api/sites/${site.id}/odfs`,
+                        "POST",
+                        {
+                            name,
+                            rack: rack || null,
+                            u_position: uPosition || null,
+                            notes: notes || null,
+                            panels_count: 0,
+                            ports_per_panel: 0,
+                        },
+                    );
+                    if (created?.id) {
+                        for (const entry of entries) {
+                            await api(
+                                `/api/odfs/${created.id}/trays`,
+                                "POST",
+                                {
+                                    tray_no: entry.number,
+                                    ports_count: entry.ports,
+                                },
+                            );
+                        }
+                    }
+                    await loadSiteDetails(site.id);
+                    closeFormModal();
+                    return;
+                }
+                const panelsCount = getNumericInputValue(panelsInput, 1);
+                const portsPerPanel = getNumericInputValue(portsInput, 12);
+
+                await api(`/api/sites/${site.id}/odfs`, "POST", {
+                    name,
+                    rack: rack || null,
+                    u_position: uPosition || null,
+                    notes: notes || null,
+                    panels_count: panelsCount,
+                    ports_per_panel: portsPerPanel,
+                });
+
+                await loadSiteDetails(site.id);
+                closeFormModal();
+            };
+        }
+    };
+
+    const openOltForm = () => {
+        openFormModal({
+            eyebrow: "Create OLT",
+            title: "New OLT",
+            content: renderOltFormMarkup(oltNameDefault),
+        });
+        initCustomList({
+            toggleId: "olt-custom-boards",
+            wrapId: "olt-boards-custom",
+            listId: "olt-board-list",
+            addBtnId: "olt-board-add",
+            countInputId: "olt-boards",
+            portsInputId: "olt-ports",
+            defaultPorts: 16,
+            numberLabel: "Board slot",
+            portsLabel: "Ports",
+            numberPlaceholder: "Slot #",
+            portsPlaceholder: "Ports",
+        });
+        const cancelBtn = document.getElementById("olt-cancel");
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
+        }
+        const saveBtn = document.getElementById("olt-save");
+        if (saveBtn) {
+            saveBtn.onclick = async () => {
+                const name =
+                    document.getElementById("olt-name").value || "OLT";
+                const vendor = document.getElementById("olt-vendor").value;
+                const model = document.getElementById("olt-model").value;
+                const mgmtIp = document.getElementById("olt-mgmt-ip").value;
+                const rack = document.getElementById("olt-rack").value;
+                const uPosition =
+                    document.getElementById("olt-u-position").value;
+                const status = document.getElementById("olt-status").value;
+                const notes = document.getElementById("olt-notes").value;
+                const boardsInput = document.getElementById("olt-boards");
+                const portsInput = document.getElementById("olt-ports");
+                const customToggle = document.getElementById(
+                    "olt-custom-boards",
+                );
+                const useCustom = !!customToggle?.checked;
+                if (useCustom) {
+                    const entries = await collectCustomListEntries(
+                        document.getElementById("olt-board-list"),
+                        {
+                            label: "Board",
+                            numberLabel: "Slot number",
+                            portsLabel: "Ports",
+                        },
+                    );
+                    if (!entries) {
+                        return;
+                    }
+                    const created = await api(
+                        `/api/sites/${site.id}/olts`,
+                        "POST",
+                        {
+                            name,
+                            vendor: vendor || null,
+                            model: model || null,
+                            mgmt_ip: mgmtIp || null,
+                            rack: rack || null,
+                            u_position: uPosition || null,
+                            status: status || null,
+                            notes: notes || null,
+                            boards_count: 0,
+                            ports_per_board: 0,
+                        },
+                    );
+                    if (created?.id) {
+                        for (const entry of entries) {
+                            await api(
+                                `/api/olts/${created.id}/boards`,
+                                "POST",
+                                {
+                                    slot_number: entry.number,
+                                    ports_count: entry.ports,
+                                },
+                            );
+                        }
+                    }
+                    await loadSiteDetails(site.id);
+                    closeFormModal();
+                    return;
+                }
+                const boardsCount = getNumericInputValue(boardsInput, 0);
+                const portsPerBoard = getNumericInputValue(portsInput, 0);
+
+                await api(`/api/sites/${site.id}/olts`, "POST", {
+                    name,
+                    vendor: vendor || null,
+                    model: model || null,
+                    mgmt_ip: mgmtIp || null,
+                    rack: rack || null,
+                    u_position: uPosition || null,
+                    status: status || null,
+                    notes: notes || null,
+                    boards_count: boardsCount,
+                    ports_per_board: portsPerBoard,
+                });
+
+                await loadSiteDetails(site.id);
+                closeFormModal();
+            };
+        }
     };
 
     const addBtn = document.getElementById("odf-add-btn");
-    const form = document.getElementById("odf-form");
-    const oltForm = document.getElementById("olt-form");
-    initCustomList({
-        toggleId: "odf-custom-panels",
-        wrapId: "odf-panels-custom",
-        listId: "odf-panel-list",
-        addBtnId: "odf-panel-add",
-        countInputId: "odf-panels",
-        portsInputId: "odf-ports",
-        defaultPorts: 12,
-        numberLabel: "Panel number",
-        portsLabel: "Ports",
-        numberPlaceholder: "Panel #",
-        portsPlaceholder: "Ports",
-    });
-    initCustomList({
-        toggleId: "olt-custom-boards",
-        wrapId: "olt-boards-custom",
-        listId: "olt-board-list",
-        addBtnId: "olt-board-add",
-        countInputId: "olt-boards",
-        portsInputId: "olt-ports",
-        defaultPorts: 16,
-        numberLabel: "Board slot",
-        portsLabel: "Ports",
-        numberPlaceholder: "Slot #",
-        portsPlaceholder: "Ports",
-    });
-    if (addBtn && form) {
-        addBtn.onclick = () => {
-            const open = form.style.display === "none";
-            setFormOpen(form, open);
-            if (open) {
-                setFormOpen(oltForm, false);
-            }
-        };
+    if (addBtn) {
+        addBtn.onclick = () => openOdfForm();
     }
 
     const oltAddBtn = document.getElementById("olt-add-btn");
-    if (oltAddBtn && oltForm) {
-        oltAddBtn.onclick = () => {
-            const open = oltForm.style.display === "none";
-            setFormOpen(oltForm, open);
-            if (open) {
-                setFormOpen(form, false);
-            }
-        };
-    }
-
-    const odfCancel = document.getElementById("odf-cancel");
-    if (odfCancel && form) {
-        odfCancel.onclick = () => setFormOpen(form, false);
-    }
-
-    const oltCancel = document.getElementById("olt-cancel");
-    if (oltCancel && oltForm) {
-        oltCancel.onclick = () => setFormOpen(oltForm, false);
+    if (oltAddBtn) {
+        oltAddBtn.onclick = () => openOltForm();
     }
 
     const deleteBtn = document.getElementById("site-delete-btn");
@@ -4279,135 +4551,6 @@ function renderSiteDetails(site) {
             await loadFeatures();
             await ensureLayers();
             clearDetails();
-        };
-    }
-
-    const saveBtn = document.getElementById("odf-save");
-    if (saveBtn) {
-        saveBtn.onclick = async () => {
-            const name = document.getElementById("odf-name").value || "ODF";
-            const rack = document.getElementById("odf-rack").value;
-            const uPosition = document.getElementById("odf-u-position").value;
-            const notes = document.getElementById("odf-notes").value;
-            const panelsInput = document.getElementById("odf-panels");
-            const portsInput = document.getElementById("odf-ports");
-            const customToggle = document.getElementById("odf-custom-panels");
-            const useCustom = !!customToggle?.checked;
-            if (useCustom) {
-                const entries = await collectCustomListEntries(
-                    document.getElementById("odf-panel-list"),
-                    {
-                        label: "Panel",
-                        numberLabel: "Panel number",
-                        portsLabel: "Ports",
-                    },
-                );
-                if (!entries) {
-                    return;
-                }
-                const created = await api(`/api/sites/${site.id}/odfs`, "POST", {
-                    name,
-                    rack: rack || null,
-                    u_position: uPosition || null,
-                    notes: notes || null,
-                    panels_count: 0,
-                    ports_per_panel: 0,
-                });
-                if (created?.id) {
-                    for (const entry of entries) {
-                        await api(`/api/odfs/${created.id}/trays`, "POST", {
-                            tray_no: entry.number,
-                            ports_count: entry.ports,
-                        });
-                    }
-                }
-                await loadSiteDetails(site.id);
-                return;
-            }
-            const panelsCount = getNumericInputValue(panelsInput, 1);
-            const portsPerPanel = getNumericInputValue(portsInput, 12);
-
-            await api(`/api/sites/${site.id}/odfs`, "POST", {
-                name,
-                rack: rack || null,
-                u_position: uPosition || null,
-                notes: notes || null,
-                panels_count: panelsCount,
-                ports_per_panel: portsPerPanel,
-            });
-
-            await loadSiteDetails(site.id);
-        };
-    }
-
-    const oltSaveBtn = document.getElementById("olt-save");
-    if (oltSaveBtn) {
-        oltSaveBtn.onclick = async () => {
-            const name = document.getElementById("olt-name").value || "OLT";
-            const vendor = document.getElementById("olt-vendor").value;
-            const model = document.getElementById("olt-model").value;
-            const mgmtIp = document.getElementById("olt-mgmt-ip").value;
-            const rack = document.getElementById("olt-rack").value;
-            const uPosition =
-                document.getElementById("olt-u-position").value;
-            const status = document.getElementById("olt-status").value;
-            const notes = document.getElementById("olt-notes").value;
-            const boardsInput = document.getElementById("olt-boards");
-            const portsInput = document.getElementById("olt-ports");
-            const customToggle = document.getElementById("olt-custom-boards");
-            const useCustom = !!customToggle?.checked;
-            if (useCustom) {
-                const entries = await collectCustomListEntries(
-                    document.getElementById("olt-board-list"),
-                    {
-                        label: "Board",
-                        numberLabel: "Slot number",
-                        portsLabel: "Ports",
-                    },
-                );
-                if (!entries) {
-                    return;
-                }
-                const created = await api(`/api/sites/${site.id}/olts`, "POST", {
-                    name,
-                    vendor: vendor || null,
-                    model: model || null,
-                    mgmt_ip: mgmtIp || null,
-                    rack: rack || null,
-                    u_position: uPosition || null,
-                    status: status || null,
-                    notes: notes || null,
-                    boards_count: 0,
-                    ports_per_board: 0,
-                });
-                if (created?.id) {
-                    for (const entry of entries) {
-                        await api(`/api/olts/${created.id}/boards`, "POST", {
-                            slot_number: entry.number,
-                            ports_count: entry.ports,
-                        });
-                    }
-                }
-                await loadSiteDetails(site.id);
-                return;
-            }
-            const boardsCount = getNumericInputValue(boardsInput, 0);
-            const portsPerBoard = getNumericInputValue(portsInput, 0);
-
-            await api(`/api/sites/${site.id}/olts`, "POST", {
-                name,
-                vendor: vendor || null,
-                model: model || null,
-                mgmt_ip: mgmtIp || null,
-                rack: rack || null,
-                u_position: uPosition || null,
-                status: status || null,
-                notes: notes || null,
-                boards_count: boardsCount,
-                ports_per_board: portsPerBoard,
-            });
-
-            await loadSiteDetails(site.id);
         };
     }
 
@@ -5319,6 +5462,7 @@ document.getElementById("tool-cancel").onclick = () => setTool(null);
 initSidebar();
 initCabinetModal();
 initActionModal();
+initFormModal();
 initMapSearch();
 const panelEl = document.querySelector(".panel");
 if (panelEl) {
@@ -5954,25 +6098,51 @@ function updateTempRoute() {
 }
 
 function cableForm() {
+    const startLabel = cableStart
+        ? `${cableStart.kind}#${cableStart.id}`
+        : "-";
+    const endLabel = cableEnd ? `${cableEnd.kind}#${cableEnd.id}` : "-";
+    const hint = cableEnd
+        ? "Cable is ready. Finish details in the modal."
+        : "Click route points, then select the end asset.";
+    renderForm(`
+    <h4>Draw Cable</h4>
+    <div class="small">Start: ${startLabel}</div>
+    <div class="small">End: ${endLabel}</div>
+    <div class="small">${hint}</div>
+  `);
+
+    if (!cableStart || !cableEnd || cableRoute.length < 2) {
+        return;
+    }
+
     const cableNameDefault = nextIncrementalName(
         "Cable",
         getExistingCableNames(),
     );
-    renderForm(`
-    <h4>Create Cable</h4>
-    <div class="small">Start: ${cableStart ? `${cableStart.kind}#${cableStart.id}` : "-"}</div>
-    <div class="small">End: ${cableEnd ? `${cableEnd.kind}#${cableEnd.id}` : "-"}</div>
-    <input id="name" placeholder="Cable name" value="${escapeHtml(cableNameDefault)}" />
-    <input id="tubes" type="number" min="1" value="4" placeholder="Tube count" />
-    <input id="cores" type="number" min="1" value="12" placeholder="Cores per tube" />
-    <div class="small" id="fiber-total">Total fibers: 48</div>
-    <button class="btn" id="save" ${!cableStart || !cableEnd || cableRoute.length < 2 ? "disabled" : ""}>Save Cable</button>
-  `);
 
-    const saveBtn = document.getElementById("save");
-    const tubesInput = document.getElementById("tubes");
-    const coresInput = document.getElementById("cores");
-    const totalEl = document.getElementById("fiber-total");
+    openFormModal({
+        type: "cable",
+        eyebrow: "Create Cable",
+        title: "New Cable",
+        content: renderCableFormMarkup(
+            cableNameDefault,
+            startLabel,
+            endLabel,
+            cableRoute.length,
+        ),
+        onClose: () => {
+            if (tool === "cable") {
+                setTool("cable");
+            }
+        },
+    });
+
+    const saveBtn = document.getElementById("cable-save");
+    const cancelBtn = document.getElementById("cable-cancel");
+    const tubesInput = document.getElementById("cable-tubes");
+    const coresInput = document.getElementById("cable-cores");
+    const totalEl = document.getElementById("cable-fiber-total");
     const updateTotal = () => {
         const tubeCount = parseInt(tubesInput?.value ?? "", 10);
         const coresPerTube = parseInt(coresInput?.value ?? "", 10);
@@ -5997,16 +6167,17 @@ function cableForm() {
         coresInput.oninput = () => updateTotal();
     }
     updateTotal();
+
+    if (cancelBtn) {
+        cancelBtn.onclick = () => {
+            closeFormModal();
+        };
+    }
+
     if (saveBtn) {
         saveBtn.onclick = async () => {
-            const tubeCount = parseInt(
-                tubesInput?.value ?? "",
-                10,
-            );
-            const coresPerTube = parseInt(
-                coresInput?.value ?? "",
-                10,
-            );
+            const tubeCount = parseInt(tubesInput?.value ?? "", 10);
+            const coresPerTube = parseInt(coresInput?.value ?? "", 10);
             const fiberCount = tubeCount * coresPerTube;
             if (
                 !Number.isFinite(tubeCount) ||
@@ -6048,8 +6219,13 @@ function cableForm() {
                 });
                 return;
             }
+
+            const nameInput = document.getElementById("cable-name");
+            const nameValue = nameInput?.value?.trim();
+            const name = nameValue || cableNameDefault;
+
             await api("/api/cables", "POST", {
-                name: document.getElementById("name").value,
+                name,
                 fiber_count: fiberCount,
                 tube_count: tubeCount,
                 a: { type: cableStart.kind.toUpperCase(), id: cableStart.id },
@@ -6063,6 +6239,7 @@ function cableForm() {
             });
             await loadFeatures();
             await ensureLayers();
+            closeFormModal({ skipOnClose: true });
             setTool(null);
         };
     }
