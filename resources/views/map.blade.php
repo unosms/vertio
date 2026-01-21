@@ -1413,6 +1413,9 @@
     .cabinet-grid--odf-cable {
       grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
     }
+    .cabinet-grid--cable-closure {
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    }
     .cabinet-section {
       display: flex;
       flex-direction: column;

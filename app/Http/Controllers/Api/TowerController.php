@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Cable;
 use App\Models\Connection;
 use App\Models\Tower;
 use App\Support\Gis;
@@ -16,12 +17,51 @@ class TowerController extends Controller
         $tower->load(['closures.splitters.ports', 'closures.fibers.tube.cable']);
 
         $closureIds = $tower->closures->pluck('id')->all();
-        $fiberIds = $closureIds
+        $closureFiberIds = $closureIds
             ? DB::table('closure_fibers')
                 ->whereIn('closure_id', $closureIds)
                 ->pluck('fiber_id')
                 ->all()
             : [];
+        $closureCableIds = $tower->closures
+            ->flatMap(fn($closure) => $closure->fibers->pluck('cable_id'))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $endpointCableIds = Cable::query()
+            ->where(function ($query) use ($tower) {
+                $query->where('a_type', 'TOWER')
+                    ->where('a_id', $tower->id);
+            })
+            ->orWhere(function ($query) use ($tower) {
+                $query->where('b_type', 'TOWER')
+                    ->where('b_id', $tower->id);
+            })
+            ->pluck('id')
+            ->all();
+        $allCableIds = array_values(
+            array_unique(array_merge($closureCableIds, $endpointCableIds)),
+        );
+        $cables = $allCableIds
+            ? Cable::query()
+                ->whereIn('id', $allCableIds)
+                ->with([
+                    'fibers' => fn($query) => $query
+                        ->orderBy('fiber_no')
+                        ->with('tube'),
+                ])
+                ->orderBy('id')
+                ->get()
+            : collect();
+        $cableFiberIds = $cables
+            ->flatMap(fn($cable) => $cable->fibers->pluck('id'))
+            ->unique()
+            ->values()
+            ->all();
+        $fiberIds = array_values(
+            array_unique(array_merge($closureFiberIds, $cableFiberIds)),
+        );
         $splitterPortIds = $closureIds
             ? DB::table('splitter_ports')
                 ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
@@ -72,6 +112,32 @@ class TowerController extends Controller
             'id' => $tower->id,
             'name' => $tower->name,
             'connections' => $connections,
+            'cables' => $cables->map(function ($cable) {
+                $fibers = $cable->fibers->map(function ($fiber) use ($cable) {
+                    return [
+                        'id' => $fiber->id,
+                        'fiber_no' => $fiber->fiber_no,
+                        'color' => $fiber->color,
+                        'status' => $fiber->status,
+                        'tube_id' => $fiber->tube_id,
+                        'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
+                        'cable_id' => $cable->id,
+                        'cable_name' => $cable->name,
+                    ];
+                })->values();
+
+                return [
+                    'id' => $cable->id,
+                    'name' => $cable->name,
+                    'fiber_count' => $cable->fiber_count,
+                    'tube_count' => $cable->tube_count,
+                    'a_type' => $cable->a_type,
+                    'a_id' => $cable->a_id,
+                    'b_type' => $cable->b_type,
+                    'b_id' => $cable->b_id,
+                    'fibers' => $fibers,
+                ];
+            })->values(),
             'closures' => $tower->closures->map(function ($closure) {
                 return [
                     'id' => $closure->id,

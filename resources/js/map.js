@@ -3724,7 +3724,11 @@ function renderTowerCabinetModal(tower) {
     }
 
     const closures = tower.closures || [];
+    const cables = tower.cables || [];
     const stats = getClosureStats(closures);
+    const cableCards = cables.length
+        ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
+        : '<div class="small">No cables connected to this tower.</div>';
     const cardsHtml = closures.length
         ? closures
               .map((closure) =>
@@ -3742,14 +3746,31 @@ function renderTowerCabinetModal(tower) {
     }
     metaEl.innerHTML = `
       <div class="cabinet-meta__item">ID: ${tower.id}</div>
+      <div class="cabinet-meta__item">Cables: ${cables.length}</div>
       <div class="cabinet-meta__item">Boxes: ${closures.length}</div>
       <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
       <div class="cabinet-meta__item">Splitters: ${stats.splitters}</div>
     `;
 
+    const gridClass = cables.length
+        ? "cabinet-grid cabinet-grid--cable-closure"
+        : "cabinet-grid cabinet-grid--single";
+    const cableSection = cables.length
+        ? `
+        <section class="cabinet-section cabinet-section--cable">
+          <div class="cabinet-section__head">
+            <h3>Passing Cables</h3>
+            <span class="chip">${cables.length} total</span>
+          </div>
+          ${cableCards}
+        </section>
+      `
+        : "";
+
     contentEl.innerHTML = `
       <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Right-click a connected port to disconnect.</div>
-      <div class="cabinet-grid cabinet-grid--single">
+      <div class="${gridClass}">
+        ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
           <div class="cabinet-section__head">
             <h3>Tower Boxes</h3>
@@ -3760,11 +3781,13 @@ function renderTowerCabinetModal(tower) {
       </div>
     `;
 
+    applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
     clearCabinetWireScope();
     clearCabinetWireObserver();
     observeCabinetWires(contentEl);
     armCabinetWireScope(contentEl);
     bindCabinetWireScopes(contentEl);
+    bindCabinetSortHandlers(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "tower", id: tower.id });
     updatePortDragState();
@@ -3782,7 +3805,11 @@ function renderManholeCabinetModal(manhole) {
     }
 
     const closures = manhole.closures || [];
+    const cables = manhole.cables || [];
     const stats = getClosureStats(closures);
+    const cableCards = cables.length
+        ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
+        : '<div class="small">No cables connected to this manhole.</div>';
     const cardsHtml = closures.length
         ? closures
               .map((closure) =>
@@ -3800,14 +3827,31 @@ function renderManholeCabinetModal(manhole) {
     }
     metaEl.innerHTML = `
       <div class="cabinet-meta__item">ID: ${manhole.id}</div>
+      <div class="cabinet-meta__item">Cables: ${cables.length}</div>
       <div class="cabinet-meta__item">Closures: ${closures.length}</div>
       <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
       <div class="cabinet-meta__item">Splitters: ${stats.splitters}</div>
     `;
 
+    const gridClass = cables.length
+        ? "cabinet-grid cabinet-grid--cable-closure"
+        : "cabinet-grid cabinet-grid--single";
+    const cableSection = cables.length
+        ? `
+        <section class="cabinet-section cabinet-section--cable">
+          <div class="cabinet-section__head">
+            <h3>Passing Cables</h3>
+            <span class="chip">${cables.length} total</span>
+          </div>
+          ${cableCards}
+        </section>
+      `
+        : "";
+
     contentEl.innerHTML = `
       <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Right-click a connected port to disconnect.</div>
-      <div class="cabinet-grid cabinet-grid--single">
+      <div class="${gridClass}">
+        ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
           <div class="cabinet-section__head">
             <h3>Manhole Closures</h3>
@@ -3818,11 +3862,13 @@ function renderManholeCabinetModal(manhole) {
       </div>
     `;
 
+    applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
     clearCabinetWireScope();
     clearCabinetWireObserver();
     observeCabinetWires(contentEl);
     armCabinetWireScope(contentEl);
     bindCabinetWireScopes(contentEl);
+    bindCabinetSortHandlers(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "manhole", id: manhole.id });
     updatePortDragState();
@@ -4900,6 +4946,7 @@ function renderManholeDetails(manhole) {
     const closureNameDefault = nextIncrementalName(
         "Closure",
         closures.map((closure) => closure.name),
+        { maxDigits: 5 },
     );
 
     const manholeName = manhole.name || `Manhole-${manhole.id}`;
@@ -5018,6 +5065,7 @@ function renderTowerDetails(tower) {
     const boxNameDefault = nextIncrementalName(
         "Box",
         closures.map((closure) => closure.name),
+        { maxDigits: 5 },
     );
 
     const towerName = tower.name || `Tower-${tower.id}`;
