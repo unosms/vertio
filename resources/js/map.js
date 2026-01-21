@@ -2257,15 +2257,8 @@ function renderOdfView(odf) {
       ${metaLine}
       ${notesLine}
       <div class="small">Panels: ${trayCount} | Ports: ${portCount}</div>
-      <div class="panel-actions">
-        <button class="btn btn-inline" data-cabinet-focus="odf-${odf.id}">Open Cabinet View</button>
-      </div>
-      <div class="small">Panels and ports are shown in the cabinet view.</div>
+      <div class="small">Manage panels and ports in the cabinet page.</div>
     `;
-    const focusBtn = viewEl.querySelector("[data-cabinet-focus]");
-    if (focusBtn) {
-        focusBtn.onclick = () => openCabinetWithFocus("odf", odf.id);
-    }
 }
 
 function renderOltView(olt) {
@@ -2298,15 +2291,8 @@ function renderOltView(olt) {
       ${metaLine}
       ${notesLine}
       <div class="small">Boards: ${boardCount} | Ports: ${portCount}</div>
-      <div class="panel-actions">
-        <button class="btn btn-inline" data-cabinet-focus="olt-${olt.id}">Open Cabinet View</button>
-      </div>
-      <div class="small">Boards and ports are shown in the cabinet view.</div>
+      <div class="small">Manage boards and ports in the cabinet page.</div>
     `;
-    const focusBtn = viewEl.querySelector("[data-cabinet-focus]");
-    if (focusBtn) {
-        focusBtn.onclick = () => openCabinetWithFocus("olt", olt.id);
-    }
 }
 
 function closeCabinetForms(container) {
@@ -3910,8 +3896,7 @@ function renderSiteDetails(site) {
               ${notes}
               <div class="small">Panels: ${trayCount} | Ports: ${portCount}</div>
             </div>
-            <div class="row">
-              <button class="btn btn-inline" data-odf-cabinet="${odf.id}">Cabinet</button>
+            <div class="row row--right">
               <button class="btn btn-inline" data-odf-delete="${odf.id}">Delete</button>
             </div>
           </div>
@@ -3950,8 +3935,7 @@ function renderSiteDetails(site) {
               ${notes}
               <div class="small">Boards: ${boardCount} | Ports: ${portCount}</div>
             </div>
-            <div class="row">
-              <button class="btn btn-inline" data-olt-cabinet="${olt.id}">Cabinet</button>
+            <div class="row row--right">
               <button class="btn btn-inline" data-olt-delete="${olt.id}">Delete</button>
             </div>
           </div>
@@ -3961,18 +3945,41 @@ function renderSiteDetails(site) {
         : '<div class="small">No OLTs yet.</div>';
 
     detailsEl.innerHTML = `
-      <h3>Site</h3>
-      <div><b>${escapeHtml(site.name)}</b></div>
+      <div class="details-header">
+        <div>
+          <div class="details-kicker">Site</div>
+          <div class="details-title">${escapeHtml(site.name)}</div>
+        </div>
+        <div class="details-actions-inline">
+          <a class="btn btn-ghost" id="site-cabinet-page" href="/cabinet/${site.id}" target="_blank" rel="noopener">Cabinet Page</a>
+          <a class="btn btn-ghost" id="site-odf-cable-page" href="/cabinet/${site.id}/odf-cable" target="_blank" rel="noopener">ODF + Cable</a>
+        </div>
+      </div>
       <div class="odf-meta">
         <div>ID: ${site.id}</div>
         <div>Type: ${escapeHtml(site.type)}</div>
       </div>
-      <button class="btn" id="site-cabinet-btn">Open Cabinet View</button>
-      <a class="btn btn-ghost" id="site-cabinet-page" href="/cabinet/${site.id}" target="_blank" rel="noopener">Open Cabinet Page</a>
-      <a class="btn btn-ghost" id="site-odf-cable-page" href="/cabinet/${site.id}/odf-cable" target="_blank" rel="noopener">ODF + Cable Page</a>
-      <button class="btn" id="odf-add-btn">Add ODF</button>
-      <button class="btn" id="olt-add-btn">Add OLT</button>
-      <button class="btn btn-ghost" id="site-delete-btn">Delete Site</button>
+      <div class="detail-actions">
+        <div class="action-block">
+          <div class="action-block__head">
+            <div class="action-block__title">Create</div>
+            <div class="action-block__hint">Add cabinets to this site.</div>
+          </div>
+          <div class="action-block__actions">
+            <button class="btn" id="odf-add-btn">Add ODF</button>
+            <button class="btn" id="olt-add-btn">Add OLT</button>
+          </div>
+        </div>
+        <div class="action-block action-block--danger">
+          <div class="action-block__head">
+            <div class="action-block__title">Danger Zone</div>
+            <div class="action-block__hint">Deletes this site and its assets.</div>
+          </div>
+          <div class="action-block__actions">
+            <button class="btn btn-danger" id="site-delete-btn">Delete Site</button>
+          </div>
+        </div>
+      </div>
       <div id="odf-form" class="asset-form" style="display:none;">
         <div class="form-card">
           <div class="form-head">
@@ -4142,11 +4149,6 @@ function renderSiteDetails(site) {
       <div id="olt-view"></div>
       <div id="trace"></div>
     `;
-
-    const cabinetBtn = document.getElementById("site-cabinet-btn");
-    if (cabinetBtn) {
-        cabinetBtn.onclick = () => openCabinetModal(site, "site");
-    }
 
     const setFormOpen = (element, open) => {
         if (!element) {
@@ -4596,16 +4598,37 @@ function renderManholeDetails(manhole) {
 
     const manholeName = manhole.name || `Manhole-${manhole.id}`;
     detailsEl.innerHTML = `
-      <h3>Manhole</h3>
-      <div><b>${escapeHtml(manholeName)}</b></div>
+      <div class="details-header">
+        <div>
+          <div class="details-kicker">Manhole</div>
+          <div class="details-title">${escapeHtml(manholeName)}</div>
+        </div>
+        <div class="details-actions-inline">
+          <a class="btn btn-ghost" id="manhole-cabinet-page" href="/manholes/${manhole.id}/cabinet" target="_blank" rel="noopener">Cabinet Page</a>
+        </div>
+      </div>
       <div class="odf-meta">
         <div>ID: ${manhole.id}</div>
       </div>
-      <div class="panel-actions">
-        <button class="btn" id="closure-add-btn">Add Closure</button>
-        <button class="btn" id="manhole-cabinet-btn">Open Cabinet View</button>
-        <a class="btn btn-ghost" id="manhole-cabinet-page" href="/manholes/${manhole.id}/cabinet" target="_blank" rel="noopener">Open Cabinet Page</a>
-        <button class="btn btn-ghost" id="manhole-delete-btn">Delete Manhole</button>
+      <div class="detail-actions">
+        <div class="action-block">
+          <div class="action-block__head">
+            <div class="action-block__title">Manage</div>
+            <div class="action-block__hint">Add closures and splice assets.</div>
+          </div>
+          <div class="action-block__actions">
+            <button class="btn" id="closure-add-btn">Add Closure</button>
+          </div>
+        </div>
+        <div class="action-block action-block--danger">
+          <div class="action-block__head">
+            <div class="action-block__title">Danger Zone</div>
+            <div class="action-block__hint">Deletes this manhole and its closures.</div>
+          </div>
+          <div class="action-block__actions">
+            <button class="btn btn-danger" id="manhole-delete-btn">Delete Manhole</button>
+          </div>
+        </div>
       </div>
       <div id="closure-form" class="asset-form" style="display:none;">
         <div class="form-card">
@@ -4646,11 +4669,6 @@ function renderManholeDetails(manhole) {
     const cancelBtn = document.getElementById("closure-cancel");
     if (cancelBtn && form) {
         cancelBtn.onclick = () => setAssetFormOpen(form, false);
-    }
-
-    const cabinetBtn = document.getElementById("manhole-cabinet-btn");
-    if (cabinetBtn) {
-        cabinetBtn.onclick = () => loadManholeCabinet(manhole.id);
     }
 
     const deleteBtn = document.getElementById("manhole-delete-btn");
@@ -4698,17 +4716,38 @@ function renderTowerDetails(tower) {
 
     const towerName = tower.name || `Tower-${tower.id}`;
     detailsEl.innerHTML = `
-      <h3>Tower</h3>
-      <div><b>${escapeHtml(towerName)}</b></div>
+      <div class="details-header">
+        <div>
+          <div class="details-kicker">Tower</div>
+          <div class="details-title">${escapeHtml(towerName)}</div>
+        </div>
+        <div class="details-actions-inline">
+          <a class="btn btn-ghost" id="tower-cabinet-page" href="/towers/${tower.id}/cabinet" target="_blank" rel="noopener">Cabinet Page</a>
+        </div>
+      </div>
       <div class="odf-meta">
         <div>ID: ${tower.id}</div>
       </div>
-      <div class="panel-actions">
-        <button class="btn" id="tower-closure-add-btn">Add Box</button>
-        <button class="btn" id="tower-cabinet-btn">Open Cabinet View</button>
-        <a class="btn btn-ghost" id="tower-cabinet-page" href="/towers/${tower.id}/cabinet" target="_blank" rel="noopener">Open Cabinet Page</a>
-        <button class="btn" id="tower-trace">Trace from Tower</button>
-        <button class="btn btn-ghost" id="tower-delete-btn">Delete Tower</button>
+      <div class="detail-actions">
+        <div class="action-block">
+          <div class="action-block__head">
+            <div class="action-block__title">Operations</div>
+            <div class="action-block__hint">Manage boxes and trace fibers.</div>
+          </div>
+          <div class="action-block__actions">
+            <button class="btn" id="tower-closure-add-btn">Add Box</button>
+            <button class="btn btn-ghost" id="tower-trace">Trace from Tower</button>
+          </div>
+        </div>
+        <div class="action-block action-block--danger">
+          <div class="action-block__head">
+            <div class="action-block__title">Danger Zone</div>
+            <div class="action-block__hint">Deletes this tower and its boxes.</div>
+          </div>
+          <div class="action-block__actions">
+            <button class="btn btn-danger" id="tower-delete-btn">Delete Tower</button>
+          </div>
+        </div>
       </div>
       <div id="tower-closure-form" class="asset-form" style="display:none;">
         <div class="form-card">
@@ -4749,11 +4788,6 @@ function renderTowerDetails(tower) {
     const cancelBtn = document.getElementById("tower-closure-cancel");
     if (cancelBtn && form) {
         cancelBtn.onclick = () => setAssetFormOpen(form, false);
-    }
-
-    const cabinetBtn = document.getElementById("tower-cabinet-btn");
-    if (cabinetBtn) {
-        cabinetBtn.onclick = () => loadTowerCabinet(tower.id);
     }
 
     const traceBtn = document.getElementById("tower-trace");
@@ -4804,14 +4838,34 @@ function renderBuildingDetails(building) {
     clearTrace();
     const name = building.name || `Building-${building.id}`;
     detailsEl.innerHTML = `
-      <h3>Building</h3>
-      <div><b>${escapeHtml(name)}</b></div>
+      <div class="details-header">
+        <div>
+          <div class="details-kicker">Building</div>
+          <div class="details-title">${escapeHtml(name)}</div>
+        </div>
+      </div>
       <div class="odf-meta">
         <div>ID: ${building.id}</div>
         <div>Customers: ${building.customers_count ?? "-"}</div>
       </div>
-      <button class="btn" id="building-trace">Trace from Building</button>
-      <button class="btn btn-ghost" id="building-delete-btn">Delete Building</button>
+      <div class="detail-actions">
+        <div class="action-block">
+          <div class="action-block__head">
+            <div class="action-block__title">Operations</div>
+          </div>
+          <div class="action-block__actions">
+            <button class="btn btn-ghost" id="building-trace">Trace from Building</button>
+          </div>
+        </div>
+        <div class="action-block action-block--danger">
+          <div class="action-block__head">
+            <div class="action-block__title">Danger Zone</div>
+          </div>
+          <div class="action-block__actions">
+            <button class="btn btn-danger" id="building-delete-btn">Delete Building</button>
+          </div>
+        </div>
+      </div>
       <div id="trace"></div>
     `;
 
@@ -4907,15 +4961,28 @@ function renderCableDetails(cable) {
         : '<div class="small">No tubes found for this cable.</div>';
 
     detailsEl.innerHTML = `
-      <h3>Cable</h3>
-      <div><b>${escapeHtml(cable.name || `Cable-${cable.id}`)}</b></div>
+      <div class="details-header">
+        <div>
+          <div class="details-kicker">Cable</div>
+          <div class="details-title">${escapeHtml(cable.name || `Cable-${cable.id}`)}</div>
+        </div>
+      </div>
       <div class="odf-meta">
         <div>ID: ${cable.id}</div>
         <div>Fibers: ${cable.fiber_count ?? "-"}</div>
         <div>Tubes: ${cable.tube_count ?? "-"}</div>
         <div>Cores/Tube: ${coresPerTube}</div>
       </div>
-      <button class="btn btn-ghost" id="cable-delete-btn">Delete Cable</button>
+      <div class="detail-actions">
+        <div class="action-block action-block--danger">
+          <div class="action-block__head">
+            <div class="action-block__title">Danger Zone</div>
+          </div>
+          <div class="action-block__actions">
+            <button class="btn btn-danger" id="cable-delete-btn">Delete Cable</button>
+          </div>
+        </div>
+      </div>
       <div class="section-title">Tubes & Cores</div>
       <div class="tube-list">${tubesHtml}</div>
       <div class="section-title">Trace fiber</div>
