@@ -1377,13 +1377,18 @@ function groupFibersByCableTube(fibers) {
             fiber.cable_name ||
             (fiber.cable_id ? `Cable ${fiber.cable_id}` : "Cable");
         const tubeNo = fiber.tube_no ?? "-";
+        const tubeId = fiber.tube_id ?? null;
         const key = `${cableName}::${tubeNo}`;
         if (!groups.has(key)) {
             groups.set(key, {
                 cableName,
                 tubeNo,
+                tubeId,
                 fibers: [],
             });
+        }
+        if (!groups.get(key).tubeId && tubeId) {
+            groups.get(key).tubeId = tubeId;
         }
         groups.get(key).fibers.push(fiber);
     });
@@ -1703,6 +1708,104 @@ function setCabinetSortActive(active) {
     document.body.classList.toggle("cabinet-sort-active", !!active);
 }
 
+const CABINET_SORT_STORAGE_KEY = "cabinet-sort-order";
+
+function readCabinetSortStorage() {
+    try {
+        const raw = window.localStorage?.getItem(CABINET_SORT_STORAGE_KEY);
+        if (!raw) {
+            return {};
+        }
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") {
+            return {};
+        }
+        return parsed;
+    } catch (err) {
+        return {};
+    }
+}
+
+function writeCabinetSortStorage(data) {
+    try {
+        window.localStorage?.setItem(
+            CABINET_SORT_STORAGE_KEY,
+            JSON.stringify(data),
+        );
+    } catch (err) {
+        // Ignore storage failures.
+    }
+}
+
+function storeCabinetSortOrder(type, group, order) {
+    if (!type || !group || !Array.isArray(order)) {
+        return;
+    }
+    const storage = readCabinetSortStorage();
+    storage[`${type}:${group}`] = order;
+    writeCabinetSortStorage(storage);
+}
+
+function applyCabinetSortStorage(container, allowedTypes = null) {
+    if (!container) {
+        return;
+    }
+    const storage = readCabinetSortStorage();
+    if (!storage || typeof storage !== "object") {
+        return;
+    }
+    const items = Array.from(
+        container.querySelectorAll(
+            "[data-sort-type][data-sort-group][data-sort-id]",
+        ),
+    );
+    if (!items.length) {
+        return;
+    }
+    const groupMap = new Map();
+    items.forEach((item) => {
+        const type = item.dataset.sortType;
+        const group = item.dataset.sortGroup;
+        if (!type || !group) {
+            return;
+        }
+        if (Array.isArray(allowedTypes) && !allowedTypes.includes(type)) {
+            return;
+        }
+        const key = `${type}:${group}`;
+        if (!groupMap.has(key)) {
+            groupMap.set(key, []);
+        }
+        groupMap.get(key).push(item);
+    });
+    groupMap.forEach((groupItems, key) => {
+        const order = storage[key];
+        if (!Array.isArray(order) || !order.length) {
+            return;
+        }
+        const parent = groupItems[0]?.parentElement;
+        if (!parent) {
+            return;
+        }
+        const itemMap = new Map();
+        groupItems.forEach((item) => {
+            itemMap.set(item.dataset.sortId, item);
+        });
+        order.forEach((id) => {
+            const el = itemMap.get(String(id));
+            if (el && parent.contains(el)) {
+                parent.appendChild(el);
+            }
+            itemMap.delete(String(id));
+        });
+        itemMap.forEach((el) => {
+            if (parent.contains(el)) {
+                parent.appendChild(el);
+            }
+        });
+    });
+}
+
 async function persistCabinetSortOrder(dragState) {
     if (!dragState?.parent) {
         return;
@@ -1714,6 +1817,13 @@ async function persistCabinetSortOrder(dragState) {
     );
     const nextIds = items.map((item) => item.dataset.sortId);
     if (dragState.order.join("|") === nextIds.join("|")) {
+        return;
+    }
+
+    const usesApi =
+        dragState.type === "odf-tray" || dragState.type === "olt-board";
+    if (!usesApi) {
+        storeCabinetSortOrder(dragState.type, dragState.group, nextIds);
         return;
     }
 
@@ -1757,7 +1867,7 @@ function handleCabinetSortDragStart(event, item) {
         return;
     }
     const handle = event.target?.closest
-        ? event.target.closest(".panel-strip")
+        ? event.target.closest(".panel-strip, .cabinet-card__head")
         : null;
     if (!handle) {
         event.preventDefault();
@@ -1843,7 +1953,7 @@ function bindCabinetSortHandlers(container) {
         return;
     }
     const items = container.querySelectorAll(
-        ".odf-tray[data-sort-type][data-sort-id]",
+        "[data-sort-type][data-sort-id]",
     );
     items.forEach((item) => {
         item.draggable = true;
@@ -3193,6 +3303,16 @@ function renderOltCabinetCard(olt) {
 
 function renderFiberGroup(group, closureId, options = {}) {
     const closureAttr = closureId ? ` data-closure-id="${closureId}"` : "";
+    const sortType = options.sortType || "";
+    const sortId =
+        options.sortId === undefined || options.sortId === null
+            ? ""
+            : String(options.sortId);
+    const sortGroup = options.sortGroup || "";
+    const sortAttrs =
+        sortType && sortId && sortGroup
+            ? ` data-sort-type="${sortType}" data-sort-id="${sortId}" data-sort-group="${sortGroup}" draggable="true"`
+            : "";
     const wrapperClasses = [
         options.asTray ? "odf-tray" : null,
         options.wrapperClass || "panel-frame cabinet-fiber-group",
@@ -3213,7 +3333,7 @@ function renderFiberGroup(group, closureId, options = {}) {
         .join("");
 
     return `
-      <div class="${wrapperClasses}">
+      <div class="${wrapperClasses}"${sortAttrs}>
         <div class="panel-strip panel-strip--fiber">
           <div class="panel-strip__title">${escapeHtml(titleText)}</div>
           <div class="panel-strip__meta">${escapeHtml(metaText)}</div>
@@ -3238,11 +3358,16 @@ function renderCableCabinetCard(cable) {
                   const tubeLabel = group.tubeNo
                       ? `Tube ${group.tubeNo}`
                       : "Tube";
+                  const tubeSortId =
+                      group.tubeId ?? `tube-${group.tubeNo}`;
                   return renderFiberGroup(group, null, {
                       asTray: true,
                       title: tubeLabel,
                       meta: `${group.fibers.length} fibers`,
                       wrapperClass: "panel-frame cabinet-fiber-group cabinet-fiber-group--cable",
+                      sortType: "cable-tube",
+                      sortId: tubeSortId,
+                      sortGroup: `cable-${cable.id}-tubes`,
                   });
               })
               .join("")
@@ -3252,7 +3377,7 @@ function renderCableCabinetCard(cable) {
     const tubeCount =
         cable.tube_count ?? (cable.tubes ? cable.tubes.length : "-");
     return `
-      <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}">
+      <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}" data-sort-type="cable" data-sort-id="${cable.id}" data-sort-group="cables" draggable="true">
         <div class="cabinet-card__head">
           <div>
             <div class="cabinet-card__title">${escapeHtml(cableName)}</div>
@@ -3437,6 +3562,7 @@ function renderCabinetModal(site) {
       </div>
     `;
 
+    applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
     clearCabinetWireScope();
     clearCabinetWireObserver();
     observeCabinetWires(contentEl);
@@ -3508,6 +3634,7 @@ function renderCableOdfCabinetModal(site) {
       </div>
     `;
 
+    applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
     clearCabinetWireScope();
     clearCabinetWireObserver();
     observeCabinetWires(contentEl);

@@ -821,11 +821,12 @@
       margin-bottom: 10px;
     }
     .cabinet-modal .panel-strip { cursor: grab; }
-    .cabinet-modal .odf-tray.is-sort-dragging {
+    .cabinet-card--cable .cabinet-card__head { cursor: grab; }
+    .cabinet-modal [data-sort-type].is-sort-dragging {
       opacity: 0.6;
       border-style: dashed;
     }
-    .cabinet-modal .odf-tray.is-sort-over {
+    .cabinet-modal [data-sort-type].is-sort-over {
       border-color: rgba(37, 99, 235, 0.7);
       box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
     }
@@ -982,6 +983,12 @@
     body.cabinet-standalone #app {
       display: block;
       min-height: 100dvh;
+      height: auto;
+    }
+    body.cabinet-standalone {
+      height: auto;
+      min-height: 100%;
+      overflow: auto;
     }
     body.cabinet-standalone .sidebar,
     body.cabinet-standalone .panel {
@@ -1012,7 +1019,10 @@
       height: auto;
       box-shadow: var(--shadow);
     }
-    body.cabinet-standalone .cabinet-modal__body { max-height: none; }
+    body.cabinet-standalone .cabinet-modal__body {
+      max-height: none;
+      overflow: visible;
+    }
     body.cabinet-standalone .cabinet-modal__actions [data-modal-close] {
       display: none;
     }
