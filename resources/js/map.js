@@ -66,6 +66,7 @@ let cabinetSortDrag = null;
 let currentSite = null;
 let currentTower = null;
 let currentManhole = null;
+let mapFeatureData = null;
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
@@ -1350,6 +1351,45 @@ function portStatusClass(status) {
         return "used";
     }
     return "free";
+}
+
+function nextIncrementalName(prefix, names = []) {
+    const base = String(prefix || "Item");
+    const upper = base.toUpperCase();
+    let max = 0;
+    let count = 0;
+    (names || []).forEach((name) => {
+        if (!name) {
+            return;
+        }
+        const trimmed = String(name).trim();
+        if (!trimmed) {
+            return;
+        }
+        if (!trimmed.toUpperCase().startsWith(upper)) {
+            return;
+        }
+        count += 1;
+        const match = trimmed.match(/(\d+)$/);
+        if (!match) {
+            return;
+        }
+        const num = Number.parseInt(match[1], 10);
+        if (Number.isFinite(num)) {
+            max = Math.max(max, num);
+        }
+    });
+    if (max > 0) {
+        return `${base}-${max + 1}`;
+    }
+    return `${base}-${Math.max(count, 1)}`;
+}
+
+function getExistingCableNames() {
+    const features = mapFeatureData?.cables?.features || [];
+    return features
+        .map((feature) => feature?.properties?.name)
+        .filter((name) => name);
 }
 
 function buildMetaLine(parts) {
@@ -3871,6 +3911,14 @@ function renderSiteDetails(site) {
     setSiteConnections(site.connections || []);
     const odfs = site.odfs || [];
     const olts = site.olts || [];
+    const odfNameDefault = nextIncrementalName(
+        "ODF",
+        odfs.map((odf) => odf.name),
+    );
+    const oltNameDefault = nextIncrementalName(
+        "OLT",
+        olts.map((olt) => olt.name),
+    );
     const odfItems = odfs.length
         ? odfs
               .map((odf) => {
@@ -3992,7 +4040,7 @@ function renderSiteDetails(site) {
           <div class="form-body">
             <div class="form-field">
               <label class="form-label" for="odf-name">Name<span class="form-required">*</span></label>
-              <input id="odf-name" placeholder="ODF-01" value="ODF-${Date.now()}" />
+              <input id="odf-name" placeholder="ODF-01" value="${escapeHtml(odfNameDefault)}" />
               <div class="form-hint">Short label shown in the cabinet.</div>
             </div>
             <div class="form-grid">
@@ -4060,7 +4108,7 @@ function renderSiteDetails(site) {
           <div class="form-body">
             <div class="form-field">
               <label class="form-label" for="olt-name">Name<span class="form-required">*</span></label>
-              <input id="olt-name" placeholder="OLT-01" value="OLT-${Date.now()}" />
+              <input id="olt-name" placeholder="OLT-01" value="${escapeHtml(oltNameDefault)}" />
               <div class="form-hint">Short label shown in the cabinet.</div>
             </div>
             <div class="form-grid">
@@ -4595,6 +4643,10 @@ function renderManholeDetails(manhole) {
     const closures = manhole.closures || [];
     const labels = { singular: "Closure", plural: "Closures" };
     const closuresHtml = renderClosureList(closures, labels);
+    const closureNameDefault = nextIncrementalName(
+        "Closure",
+        closures.map((closure) => closure.name),
+    );
 
     const manholeName = manhole.name || `Manhole-${manhole.id}`;
     detailsEl.innerHTML = `
@@ -4642,7 +4694,7 @@ function renderManholeDetails(manhole) {
           <div class="form-body">
             <div class="form-field">
               <label class="form-label" for="closure-name">Name<span class="form-required">*</span></label>
-              <input id="closure-name" placeholder="Closure name" value="Closure-${Date.now()}" />
+              <input id="closure-name" placeholder="Closure name" value="${escapeHtml(closureNameDefault)}" />
               <div class="form-hint">Use a short label for trace and inventory.</div>
             </div>
             <div class="form-actions">
@@ -4713,6 +4765,10 @@ function renderTowerDetails(tower) {
     const closures = tower.closures || [];
     const labels = { singular: "Box", plural: "Boxes" };
     const closuresHtml = renderClosureList(closures, labels);
+    const boxNameDefault = nextIncrementalName(
+        "Box",
+        closures.map((closure) => closure.name),
+    );
 
     const towerName = tower.name || `Tower-${tower.id}`;
     detailsEl.innerHTML = `
@@ -4761,7 +4817,7 @@ function renderTowerDetails(tower) {
           <div class="form-body">
             <div class="form-field">
               <label class="form-label" for="tower-closure-name">Name<span class="form-required">*</span></label>
-              <input id="tower-closure-name" placeholder="Box name" value="Box-${Date.now()}" />
+              <input id="tower-closure-name" placeholder="Box name" value="${escapeHtml(boxNameDefault)}" />
               <div class="form-hint">Use a short label for trace and inventory.</div>
             </div>
             <div class="form-actions">
@@ -5082,6 +5138,7 @@ async function loadManholeCabinet(manholeId) {
 // ---- Sources/Layers ----
 async function loadFeatures() {
     const data = await api("/api/map/features");
+    mapFeatureData = data;
 
     for (const key of ["sites", "manholes", "towers", "buildings", "cables"]) {
         const srcId = `src-${key}`;
@@ -5897,11 +5954,15 @@ function updateTempRoute() {
 }
 
 function cableForm() {
+    const cableNameDefault = nextIncrementalName(
+        "Cable",
+        getExistingCableNames(),
+    );
     renderForm(`
     <h4>Create Cable</h4>
     <div class="small">Start: ${cableStart ? `${cableStart.kind}#${cableStart.id}` : "-"}</div>
     <div class="small">End: ${cableEnd ? `${cableEnd.kind}#${cableEnd.id}` : "-"}</div>
-    <input id="name" placeholder="Cable name" value="Cable-${Date.now()}" />
+    <input id="name" placeholder="Cable name" value="${escapeHtml(cableNameDefault)}" />
     <input id="tubes" type="number" min="1" value="4" placeholder="Tube count" />
     <input id="cores" type="number" min="1" value="12" placeholder="Cores per tube" />
     <div class="small" id="fiber-total">Total fibers: 48</div>
