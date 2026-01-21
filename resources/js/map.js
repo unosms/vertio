@@ -1493,11 +1493,19 @@ function portStatusClass(status) {
     return "free";
 }
 
-function nextIncrementalName(prefix, names = []) {
+function nextIncrementalName(prefix, names = [], options = {}) {
     const base = String(prefix || "Item");
     const upper = base.toUpperCase();
     let max = 0;
     let count = 0;
+    const maxDigits =
+        options.maxDigits !== undefined && options.maxDigits !== null
+            ? Number(options.maxDigits)
+            : null;
+    const maxValue =
+        options.maxValue !== undefined && options.maxValue !== null
+            ? Number(options.maxValue)
+            : null;
     (names || []).forEach((name) => {
         if (!name) {
             return;
@@ -1509,12 +1517,19 @@ function nextIncrementalName(prefix, names = []) {
         if (!trimmed.toUpperCase().startsWith(upper)) {
             return;
         }
-        count += 1;
         const match = trimmed.match(/(\d+)$/);
         if (!match) {
+            count += 1;
+            return;
+        }
+        if (Number.isFinite(maxDigits) && match[1].length > maxDigits) {
             return;
         }
         const num = Number.parseInt(match[1], 10);
+        if (Number.isFinite(maxValue) && num > maxValue) {
+            return;
+        }
+        count += 1;
         if (Number.isFinite(num)) {
             max = Math.max(max, num);
         }
@@ -6227,13 +6242,17 @@ async function handlePortDrop(event, node) {
         clearDragState();
         return;
     }
-    const color = await promptConnectionColor();
-    if (!color) {
+    const details = await promptConnectionDetails(
+        formatEndpointLabel(source.type, source.id, source.label),
+        formatEndpointLabel(target.type, target.id, target.label),
+    );
+    if (!details?.confirmed || !details.color) {
         updateConnectStatus("Connection cancelled.");
         clearDragState();
         return;
     }
-    const note = await promptConnectionNote();
+    const color = details.color;
+    const note = details.note || null;
     try {
         const created = await connectEndpoints(source, target, note, color);
         if (created?.id) {
@@ -6327,6 +6346,7 @@ function cableForm() {
     const cableNameDefault = nextIncrementalName(
         "Cable",
         getExistingCableNames(),
+        { maxDigits: 5 },
     );
 
     openFormModal({
