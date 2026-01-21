@@ -1759,6 +1759,55 @@ function isOdfCablePairAllowed(aType, bType) {
     );
 }
 
+function getFiberConnectionScopeError(a, b) {
+    if (!a || !b || !a.type || !b.type) {
+        return null;
+    }
+    const aType = a.type;
+    const bType = b.type;
+    const hasFiber = aType === "FIBER" || bType === "FIBER";
+    if (!hasFiber) {
+        return null;
+    }
+
+    const isFiberOdf =
+        (aType === "FIBER" && bType === "ODF_PORT") ||
+        (bType === "FIBER" && aType === "ODF_PORT");
+    const isFiberOlt =
+        (aType === "FIBER" && bType === "OLT_PORT") ||
+        (bType === "FIBER" && aType === "OLT_PORT");
+    if (isFiberOdf || isFiberOlt) {
+        const fiber = aType === "FIBER" ? a : b;
+        if (fiber?.closureId) {
+            return "Fibers assigned to a box cannot connect to ODF/OLT ports.";
+        }
+        return null;
+    }
+
+    const isSplicePair =
+        (aType === "FIBER" && (bType === "FIBER" || bType === "SPLITTER_PORT")) ||
+        (bType === "FIBER" && (aType === "FIBER" || aType === "SPLITTER_PORT"));
+    if (!isSplicePair) {
+        return null;
+    }
+
+    const closureIds = [];
+    if (aType === "FIBER" || aType === "SPLITTER_PORT") {
+        closureIds.push(a.closureId ?? null);
+    }
+    if (bType === "FIBER" || bType === "SPLITTER_PORT") {
+        closureIds.push(b.closureId ?? null);
+    }
+    if (closureIds.some((id) => !id)) {
+        return "Assign the fiber to a box before splicing.";
+    }
+    const unique = new Set(closureIds);
+    if (unique.size !== 1) {
+        return "Fibers and splitter ports must be in the same box.";
+    }
+    return null;
+}
+
 function schedulePortWireRender() {
     if (wireRenderHandle) {
         return;
@@ -6105,6 +6154,17 @@ async function handleConnectClick(type, id, label, closureId = null) {
         updateConnectStatus("Connection cancelled.");
         return;
     }
+    const scopeError = getFiberConnectionScopeError(a, b);
+    if (scopeError) {
+        await showAlert(scopeError, {
+            title: "Connection blocked",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        clearPendingConnection();
+        updateConnectStatus("Connection cancelled.");
+        return;
+    }
     if (
         a.closureId &&
         b.closureId &&
@@ -6226,6 +6286,9 @@ function handlePortDragOver(event, node) {
     if (isOdfCableViewActive() && !isOdfCablePairAllowed(dragSource.type, target.type)) {
         return;
     }
+    if (getFiberConnectionScopeError(dragSource, target)) {
+        return;
+    }
     if (
         dragSource?.closureId &&
         target.closureId &&
@@ -6268,6 +6331,17 @@ async function handlePortDrop(event, node) {
     }
     if (isOdfCableViewActive() && !isOdfCablePairAllowed(source.type, target.type)) {
         updateConnectStatus("Only fiber to ODF port connections are allowed.");
+        clearDragState();
+        return;
+    }
+    const scopeError = getFiberConnectionScopeError(source, target);
+    if (scopeError) {
+        await showAlert(scopeError, {
+            title: "Connection blocked",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        updateConnectStatus("Connection cancelled.");
         clearDragState();
         return;
     }
