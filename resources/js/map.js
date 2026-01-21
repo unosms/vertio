@@ -70,6 +70,7 @@ let cabinetSortDrag = null;
 let currentSite = null;
 let currentTower = null;
 let currentManhole = null;
+let currentBuilding = null;
 let mapFeatureData = null;
 
 let traceCableIds = [];
@@ -1759,6 +1760,81 @@ function isOdfCablePairAllowed(aType, bType) {
     );
 }
 
+function getAutoAssignFiberTarget(a, b) {
+    if (!a || !b) {
+        return null;
+    }
+    if (a.type === "FIBER" && !a.closureId && Number.isFinite(b.closureId)) {
+        return { fiber: a, closureId: b.closureId };
+    }
+    if (b.type === "FIBER" && !b.closureId && Number.isFinite(a.closureId)) {
+        return { fiber: b, closureId: a.closureId };
+    }
+    return null;
+}
+
+function canAutoAssignFiber(a, b) {
+    return Boolean(getAutoAssignFiberTarget(a, b));
+}
+
+async function ensureFiberAssignmentForConnection(a, b) {
+    const target = getAutoAssignFiberTarget(a, b);
+    if (!target) {
+        return { proceed: true, skipConfirm: false, reload: false };
+    }
+    const fiberLabel = formatEndpointLabel(
+        "FIBER",
+        target.fiber.id,
+        target.fiber.label,
+    );
+    const confirmed = await confirmAction(
+        `Assign ${fiberLabel} to this box and connect?`,
+        {
+            title: "Assign fiber",
+            confirmText: "Assign & connect",
+            cancelText: "Cancel",
+            tone: "info",
+            eyebrow: "Connection",
+        },
+    );
+    if (!confirmed) {
+        return { proceed: false, skipConfirm: false, reload: false };
+    }
+    try {
+        await api(`/api/closures/${target.closureId}/fibers`, "POST", {
+            fiber_id: target.fiber.id,
+        });
+        target.fiber.closureId = target.closureId;
+    } catch (err) {
+        console.error(err);
+        await showAlert("Failed to assign this fiber to the box.", {
+            title: "Assign failed",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        return { proceed: false, skipConfirm: false, reload: false };
+    }
+    return { proceed: true, skipConfirm: true, reload: true };
+}
+
+async function reloadCabinetAfterAssignment() {
+    const modal = document.getElementById("cabinet-modal");
+    if (!modal || !modal.classList.contains("is-open")) {
+        return;
+    }
+    if (cabinetAssetType === "tower" && currentTower?.id) {
+        await loadTowerCabinet(currentTower.id);
+        return;
+    }
+    if (cabinetAssetType === "manhole" && currentManhole?.id) {
+        await loadManholeCabinet(currentManhole.id);
+        return;
+    }
+    if (cabinetAssetType === "building" && currentBuilding?.id) {
+        await loadBuildingCabinet(currentBuilding.id);
+    }
+}
+
 function getFiberConnectionScopeError(a, b) {
     if (!a || !b || !a.type || !b.type) {
         return null;
@@ -3081,10 +3157,15 @@ function bindCabinetClosureActions(container, context) {
         return;
     }
 
-    const reload = () =>
-        context.type === "tower"
-            ? loadTowerCabinet(context.id)
-            : loadManholeCabinet(context.id);
+    const reload = () => {
+        if (context.type === "tower") {
+            return loadTowerCabinet(context.id);
+        }
+        if (context.type === "building") {
+            return loadBuildingCabinet(context.id);
+        }
+        return loadManholeCabinet(context.id);
+    };
 
     const fiberAddButtons = container.querySelectorAll(
         "[data-closure-fiber-add]",
@@ -3097,7 +3178,9 @@ function bindCabinetClosureActions(container, context) {
             const closures =
                 context.type === "tower"
                     ? currentTower?.closures || []
-                    : currentManhole?.closures || [];
+                    : context.type === "building"
+                      ? currentBuilding?.closures || []
+                      : currentManhole?.closures || [];
             const closure = closures.find((item) => item.id === closureId);
             if (!closure) {
                 return;
@@ -3112,7 +3195,7 @@ function bindCabinetClosureActions(container, context) {
                       .join("")
                 : '<option value="">No fibers assigned</option>';
             const fallbackName =
-                context.type === "tower" ? "Box" : "Closure";
+                context.type === "manhole" ? "Closure" : "Box";
             const closureName =
                 closure.name || `${fallbackName}-${closure.id}`;
 
@@ -3924,6 +4007,88 @@ function renderManholeCabinetModal(manhole) {
     schedulePortWireRender();
 }
 
+function renderBuildingCabinetModal(building) {
+    const modal = document.getElementById("cabinet-modal");
+    const titleEl = document.getElementById("cabinet-title");
+    const eyebrowEl = document.getElementById("cabinet-eyebrow");
+    const metaEl = document.getElementById("cabinet-meta");
+    const contentEl = document.getElementById("cabinet-content");
+    if (!modal || !titleEl || !metaEl || !contentEl || !building) {
+        return;
+    }
+
+    const closures = building.closures || [];
+    const cables = building.cables || [];
+    const stats = getClosureStats(closures);
+    const cableCards = cables.length
+        ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
+        : '<div class="small">No cables connected to this building.</div>';
+    const cardsHtml = closures.length
+        ? closures
+              .map((closure) =>
+                  renderClosureCabinetCard(closure, {
+                      singular: "Box",
+                      plural: "Boxes",
+                  }),
+              )
+              .join("")
+        : '<div class="small">No boxes yet.</div>';
+
+    titleEl.textContent = building.name || `Building ${building.id}`;
+    if (eyebrowEl) {
+        eyebrowEl.textContent = "Building Cabinet View";
+    }
+    metaEl.innerHTML = `
+      <div class="cabinet-meta__item">ID: ${building.id}</div>
+      <div class="cabinet-meta__item">Customers: ${building.customers_count ?? "-"}</div>
+      <div class="cabinet-meta__item">Cables: ${cables.length}</div>
+      <div class="cabinet-meta__item">Boxes: ${closures.length}</div>
+      <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
+      <div class="cabinet-meta__item">Splitters: ${stats.splitters}</div>
+    `;
+
+    const gridClass = cables.length
+        ? "cabinet-grid cabinet-grid--cable-closure"
+        : "cabinet-grid cabinet-grid--single";
+    const cableSection = cables.length
+        ? `
+        <section class="cabinet-section cabinet-section--cable">
+          <div class="cabinet-section__head">
+            <h3>Passing Cables</h3>
+            <span class="chip">${cables.length} total</span>
+          </div>
+          ${cableCards}
+        </section>
+      `
+        : "";
+
+    contentEl.innerHTML = `
+      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Right-click a connected port to disconnect.</div>
+      <div class="${gridClass}">
+        ${cableSection}
+        <section class="cabinet-section cabinet-section--closure">
+          <div class="cabinet-section__head">
+            <h3>Building Boxes</h3>
+            <span class="chip">${closures.length} total</span>
+          </div>
+          ${cardsHtml}
+        </section>
+      </div>
+    `;
+
+    applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
+    clearCabinetWireScope();
+    clearCabinetWireObserver();
+    observeCabinetWires(contentEl);
+    armCabinetWireScope(contentEl);
+    bindCabinetWireScopes(contentEl);
+    bindCabinetSortHandlers(contentEl);
+    bindTraceHandlers(contentEl, { connectDrag: true });
+    bindCabinetClosureActions(contentEl, { type: "building", id: building.id });
+    updatePortDragState();
+    schedulePortWireRender();
+}
+
 function scrollCabinetToAsset(type, id) {
     const contentEl = document.getElementById("cabinet-content");
     if (!contentEl || !id) {
@@ -3960,6 +4125,8 @@ function openCabinetModal(data, mode = "site") {
         renderTowerCabinetModal(target);
     } else if (mode === "manhole") {
         renderManholeCabinetModal(target);
+    } else if (mode === "building") {
+        renderBuildingCabinetModal(target);
     } else if (mode === "odf-cable") {
         renderCableOdfCabinetModal(target);
     } else {
@@ -4876,7 +5043,7 @@ function renderClosureView(closure, labels) {
           <div class="panel-actions panel-actions--mini">
             <button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete Splitter</button>
           </div>
-          ${renderSplitterPorts(splitter)}
+          ${renderSplitterPorts(splitter, { includeInput: true, closureId: closure.id })}
         </div>
       `;
               })
@@ -5234,12 +5401,23 @@ function renderTowerDetails(tower) {
 
 function renderBuildingDetails(building) {
     clearTrace();
+    const closures = building.closures || [];
+    const labels = { singular: "Box", plural: "Boxes" };
+    const closuresHtml = renderClosureList(closures, labels);
+    const boxNameDefault = nextIncrementalName(
+        "Box",
+        closures.map((closure) => closure.name),
+        { maxDigits: 5 },
+    );
     const name = building.name || `Building-${building.id}`;
     detailsEl.innerHTML = `
       <div class="details-header">
         <div>
           <div class="details-kicker">Building</div>
           <div class="details-title">${escapeHtml(name)}</div>
+        </div>
+        <div class="details-actions-inline">
+          <a class="btn btn-ghost" id="building-cabinet-page" href="/buildings/${building.id}/cabinet" target="_blank" rel="noopener">Cabinet Page</a>
         </div>
       </div>
       <div class="odf-meta">
@@ -5250,8 +5428,10 @@ function renderBuildingDetails(building) {
         <div class="action-block">
           <div class="action-block__head">
             <div class="action-block__title">Operations</div>
+            <div class="action-block__hint">Manage boxes and trace fibers.</div>
           </div>
           <div class="action-block__actions">
+            <button class="btn" id="building-closure-add-btn">Add Box</button>
             <button class="btn btn-ghost" id="building-trace">Trace from Building</button>
           </div>
         </div>
@@ -5264,8 +5444,53 @@ function renderBuildingDetails(building) {
           </div>
         </div>
       </div>
+      <h4 class="section-title">${labels.plural}</h4>
+      <div id="building-closure-list">${closuresHtml}</div>
+      <div id="closure-view"></div>
       <div id="trace"></div>
     `;
+
+    const addBtn = document.getElementById("building-closure-add-btn");
+    if (addBtn) {
+        addBtn.onclick = () => {
+            openFormModal({
+                eyebrow: "Create",
+                title: "Create Box",
+                content: renderSimpleNameFormMarkup({
+                    title: "Create Box",
+                    subtitle: "Add a fiber box inside this building.",
+                    chip: "Box",
+                    label: "Name",
+                    placeholder: "Box name",
+                    value: boxNameDefault,
+                    hint: "Use a short label for trace and inventory.",
+                    required: true,
+                    saveText: "Save Box",
+                }),
+            });
+
+            const nameInput = document.getElementById("form-modal-name");
+            const saveBtn = document.getElementById("form-modal-save");
+            const cancelBtn = document.getElementById("form-modal-cancel");
+            if (nameInput) {
+                nameInput.focus();
+                nameInput.select();
+            }
+            if (cancelBtn) {
+                cancelBtn.onclick = () => closeFormModal();
+            }
+            if (saveBtn) {
+                saveBtn.onclick = async () => {
+                    const name = nameInput?.value?.trim() || "Box";
+                    await api(`/api/buildings/${building.id}/closures`, "POST", {
+                        name,
+                    });
+                    await loadBuildingDetails(building.id);
+                    closeFormModal({ skipOnClose: true });
+                };
+            }
+        };
+    }
 
     const traceBtn = document.getElementById("building-trace");
     if (traceBtn) {
@@ -5287,6 +5512,14 @@ function renderBuildingDetails(building) {
             clearDetails();
         };
     }
+
+    initClosureDetailActions({
+        closures,
+        labels,
+        reload: () => loadBuildingDetails(building.id),
+    });
+
+    bindTraceHandlers(detailsEl);
 }
 
 function renderCableDetails(cable) {
@@ -5475,6 +5708,13 @@ async function loadManholeCabinet(manholeId) {
     currentManhole = manhole;
     setSiteConnections(manhole.connections || []);
     openCabinetModal(manhole, "manhole");
+}
+
+async function loadBuildingCabinet(buildingId) {
+    const building = await api(`/api/buildings/${buildingId}`);
+    currentBuilding = building;
+    setSiteConnections(building.connections || []);
+    openCabinetModal(building, "building");
 }
 
 // ---- Sources/Layers ----
@@ -6154,6 +6394,12 @@ async function handleConnectClick(type, id, label, closureId = null) {
         updateConnectStatus("Connection cancelled.");
         return;
     }
+    const assignment = await ensureFiberAssignmentForConnection(a, b);
+    if (!assignment.proceed) {
+        clearPendingConnection();
+        updateConnectStatus("Connection cancelled.");
+        return;
+    }
     const scopeError = getFiberConnectionScopeError(a, b);
     if (scopeError) {
         await showAlert(scopeError, {
@@ -6199,10 +6445,12 @@ async function handleConnectClick(type, id, label, closureId = null) {
         updateConnectStatus("Connection cancelled.");
         return;
     }
-    if (!(await confirmConnection(a, b))) {
-        clearPendingConnection();
-        updateConnectStatus("Connection cancelled.");
-        return;
+    if (!assignment.skipConfirm) {
+        if (!(await confirmConnection(a, b))) {
+            clearPendingConnection();
+            updateConnectStatus("Connection cancelled.");
+            return;
+        }
     }
     const details = await promptConnectionDetails(
         formatEndpointLabel(a.type, a.id, a.label),
@@ -6240,6 +6488,9 @@ async function handleConnectClick(type, id, label, closureId = null) {
             )}`,
         );
         runTrace(a.type, a.id);
+        if (assignment.reload) {
+            await reloadCabinetAfterAssignment();
+        }
     } catch (err) {
         console.error(err);
     }
@@ -6286,7 +6537,8 @@ function handlePortDragOver(event, node) {
     if (isOdfCableViewActive() && !isOdfCablePairAllowed(dragSource.type, target.type)) {
         return;
     }
-    if (getFiberConnectionScopeError(dragSource, target)) {
+    const scopeError = getFiberConnectionScopeError(dragSource, target);
+    if (scopeError && !canAutoAssignFiber(dragSource, target)) {
         return;
     }
     if (
@@ -6334,6 +6586,12 @@ async function handlePortDrop(event, node) {
         clearDragState();
         return;
     }
+    const assignment = await ensureFiberAssignmentForConnection(source, target);
+    if (!assignment.proceed) {
+        updateConnectStatus("Connection cancelled.");
+        clearDragState();
+        return;
+    }
     const scopeError = getFiberConnectionScopeError(source, target);
     if (scopeError) {
         await showAlert(scopeError, {
@@ -6359,10 +6617,12 @@ async function handlePortDrop(event, node) {
     }
     event.preventDefault();
     setDropTarget(null);
-    if (!(await confirmConnection(source, target))) {
-        updateConnectStatus("Connection cancelled.");
-        clearDragState();
-        return;
+    if (!assignment.skipConfirm) {
+        if (!(await confirmConnection(source, target))) {
+            updateConnectStatus("Connection cancelled.");
+            clearDragState();
+            return;
+        }
     }
     const details = await promptConnectionDetails(
         formatEndpointLabel(source.type, source.id, source.label),
@@ -6403,6 +6663,9 @@ async function handlePortDrop(event, node) {
             )}`,
         );
         runTrace(source.type, source.id);
+        if (assignment.reload) {
+            await reloadCabinetAfterAssignment();
+        }
     } catch (err) {
         console.error(err);
     } finally {
@@ -6730,6 +6993,8 @@ map.on("load", async () => {
     if (isCabinetStandalone && cabinetAssetId > 0) {
         if (cabinetAssetType === "tower") {
             await loadTowerCabinet(cabinetAssetId);
+        } else if (cabinetAssetType === "building") {
+            await loadBuildingCabinet(cabinetAssetId);
         } else if (cabinetAssetType === "manhole") {
             await loadManholeCabinet(cabinetAssetId);
         } else {

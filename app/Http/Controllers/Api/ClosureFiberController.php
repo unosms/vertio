@@ -125,6 +125,9 @@ class ClosureFiberController extends Controller
         if ($closure->manhole_id) {
             return ['MANHOLE', (int) $closure->manhole_id];
         }
+        if ($closure->building_id) {
+            return ['BUILDING', (int) $closure->building_id];
+        }
         return [null, null];
     }
 }

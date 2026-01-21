@@ -36,3 +36,11 @@ Route::get('/manholes/{manhole}/cabinet', function (string $manhole) {
         'cabinetAssetId' => (int) $manhole,
     ]);
 })->whereNumber('manhole');
+
+Route::get('/buildings/{building}/cabinet', function (string $building) {
+    return view('map', [
+        'cabinetStandalone' => true,
+        'cabinetAssetType' => 'building',
+        'cabinetAssetId' => (int) $building,
+    ]);
+})->whereNumber('building');

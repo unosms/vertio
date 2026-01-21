@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Cable;
 use App\Models\Connection;
 use App\Models\Building;
 use App\Support\Gis;
@@ -13,10 +14,160 @@ class BuildingController extends Controller
 {
     public function show(Building $building)
     {
+        $building->load(['closures.splitters.ports', 'closures.fibers.tube.cable']);
+
+        $closureIds = $building->closures->pluck('id')->all();
+        $closureFiberIds = $closureIds
+            ? DB::table('closure_fibers')
+                ->whereIn('closure_id', $closureIds)
+                ->pluck('fiber_id')
+                ->all()
+            : [];
+        $closureCableIds = $building->closures
+            ->flatMap(fn($closure) => $closure->fibers->pluck('cable_id'))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $endpointCableIds = Cable::query()
+            ->where(function ($query) use ($building) {
+                $query->where('a_type', 'BUILDING')
+                    ->where('a_id', $building->id);
+            })
+            ->orWhere(function ($query) use ($building) {
+                $query->where('b_type', 'BUILDING')
+                    ->where('b_id', $building->id);
+            })
+            ->pluck('id')
+            ->all();
+        $allCableIds = array_values(
+            array_unique(array_merge($closureCableIds, $endpointCableIds)),
+        );
+        $cables = $allCableIds
+            ? Cable::query()
+                ->whereIn('id', $allCableIds)
+                ->with([
+                    'fibers' => fn($query) => $query
+                        ->orderBy('fiber_no')
+                        ->with('tube'),
+                ])
+                ->orderBy('id')
+                ->get()
+            : collect();
+        $cableFiberIds = $cables
+            ->flatMap(fn($cable) => $cable->fibers->pluck('id'))
+            ->unique()
+            ->values()
+            ->all();
+        $fiberIds = array_values(
+            array_unique(array_merge($closureFiberIds, $cableFiberIds)),
+        );
+        $splitterPortIds = $closureIds
+            ? DB::table('splitter_ports')
+                ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+                ->whereIn('splitters.closure_id', $closureIds)
+                ->pluck('splitter_ports.id')
+                ->all()
+            : [];
+
+        $connections = [];
+        if ($fiberIds || $splitterPortIds) {
+            $connections = Connection::query()
+                ->where(function ($query) use ($fiberIds, $splitterPortIds) {
+                    if ($fiberIds) {
+                        $query->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('a_type', 'FIBER')
+                                ->whereIn('a_id', $fiberIds);
+                        })->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('b_type', 'FIBER')
+                                ->whereIn('b_id', $fiberIds);
+                        });
+                    }
+                    if ($splitterPortIds) {
+                        $query->orWhere(function ($q) use ($splitterPortIds) {
+                            $q->where('a_type', 'SPLITTER_PORT')
+                                ->whereIn('a_id', $splitterPortIds);
+                        })->orWhere(function ($q) use ($splitterPortIds) {
+                            $q->where('b_type', 'SPLITTER_PORT')
+                                ->whereIn('b_id', $splitterPortIds);
+                        });
+                    }
+                })
+                ->get(['id', 'a_type', 'a_id', 'b_type', 'b_id', 'note', 'color'])
+                ->map(function ($conn) {
+                    return [
+                        'id' => $conn->id,
+                        'a_type' => $conn->a_type,
+                        'a_id' => (int) $conn->a_id,
+                        'b_type' => $conn->b_type,
+                        'b_id' => (int) $conn->b_id,
+                        'note' => $conn->note,
+                        'color' => $conn->color,
+                    ];
+                })
+                ->values();
+        }
+
         return response()->json([
             'id' => $building->id,
             'name' => $building->name,
             'customers_count' => $building->customers_count,
+            'connections' => $connections,
+            'cables' => $cables->map(function ($cable) {
+                $fibers = $cable->fibers->map(function ($fiber) use ($cable) {
+                    return [
+                        'id' => $fiber->id,
+                        'fiber_no' => $fiber->fiber_no,
+                        'color' => $fiber->color,
+                        'status' => $fiber->status,
+                        'tube_id' => $fiber->tube_id,
+                        'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
+                        'cable_id' => $cable->id,
+                        'cable_name' => $cable->name,
+                    ];
+                })->values();
+
+                return [
+                    'id' => $cable->id,
+                    'name' => $cable->name,
+                    'fiber_count' => $cable->fiber_count,
+                    'tube_count' => $cable->tube_count,
+                    'a_type' => $cable->a_type,
+                    'a_id' => $cable->a_id,
+                    'b_type' => $cable->b_type,
+                    'b_id' => $cable->b_id,
+                    'fibers' => $fibers,
+                ];
+            })->values(),
+            'closures' => $building->closures->map(function ($closure) {
+                return [
+                    'id' => $closure->id,
+                    'name' => $closure->name,
+                    'fibers' => $closure->fibers->map(function ($fiber) {
+                        return [
+                            'id' => $fiber->id,
+                            'fiber_no' => $fiber->fiber_no,
+                            'color' => $fiber->color,
+                            'status' => $fiber->status,
+                            'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
+                            'cable_id' => $fiber->cable_id,
+                            'cable_name' => $fiber->tube?->cable?->name,
+                        ];
+                    })->values(),
+                    'splitters' => $closure->splitters->map(function ($splitter) {
+                        return [
+                            'id' => $splitter->id,
+                            'ratio' => $splitter->ratio,
+                            'in_port_label' => $splitter->in_port_label,
+                            'ports' => $splitter->ports->map(fn($port) => [
+                                'id' => $port->id,
+                                'port_no' => $port->port_no,
+                                'status' => $port->status,
+                            ])->values(),
+                        ];
+                    })->values(),
+                ];
+            })->values(),
         ]);
     }
 
@@ -54,6 +205,21 @@ class BuildingController extends Controller
 
     public function destroy(Building $building)
     {
+        $portIds = DB::table('splitter_ports')
+            ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+            ->join('closures', 'closures.id', '=', 'splitters.closure_id')
+            ->where('closures.building_id', $building->id)
+            ->pluck('splitter_ports.id')
+            ->all();
+
+        Connection::deleteForTypeIds('SPLITTER_PORT', $portIds);
+
+        $fiberIds = DB::table('closure_fibers')
+            ->join('closures', 'closures.id', '=', 'closure_fibers.closure_id')
+            ->where('closures.building_id', $building->id)
+            ->pluck('closure_fibers.fiber_id')
+            ->all();
+        Connection::deleteForTypeIds('FIBER', $fiberIds);
         Connection::deleteForTypeIds('BUILDING', [$building->id]);
         $building->delete();
 

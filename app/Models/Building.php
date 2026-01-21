@@ -3,8 +3,14 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Building extends Model
 {
     protected $fillable = ['name', 'customers_count'];
+
+    public function closures(): HasMany
+    {
+        return $this->hasMany(ManholeClosure::class, 'building_id');
+    }
 }
