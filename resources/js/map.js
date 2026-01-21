@@ -1860,17 +1860,13 @@ function handleCabinetSortDragStart(event, item) {
     if (!sortType || !sortGroup) {
         return;
     }
-    const portTarget = event.target?.closest
-        ? event.target.closest(".odf-port")
+    const target = event.target;
+    const blocked = target?.closest
+        ? target.closest(
+              ".odf-port, .port, .cabinet-form, .panel-actions, button, input, select, textarea, a, .btn",
+          )
         : null;
-    if (portTarget) {
-        return;
-    }
-    const handle = event.target?.closest
-        ? event.target.closest(".panel-strip, .cabinet-card__head")
-        : null;
-    if (!handle) {
-        event.preventDefault();
+    if (blocked) {
         return;
     }
     cabinetSortDrag = {
@@ -3955,8 +3951,8 @@ function renderSiteDetails(site) {
         <div>Type: ${escapeHtml(site.type)}</div>
       </div>
       <button class="btn" id="site-cabinet-btn">Open Cabinet View</button>
-      <a class="btn btn-ghost" id="site-cabinet-page" href="/cabinet/${site.id}">Open Cabinet Page</a>
-      <a class="btn btn-ghost" id="site-odf-cable-page" href="/cabinet/${site.id}/odf-cable">ODF + Cable Page</a>
+      <a class="btn btn-ghost" id="site-cabinet-page" href="/cabinet/${site.id}" target="_blank" rel="noopener">Open Cabinet Page</a>
+      <a class="btn btn-ghost" id="site-odf-cable-page" href="/cabinet/${site.id}/odf-cable" target="_blank" rel="noopener">ODF + Cable Page</a>
       <button class="btn" id="odf-add-btn">Add ODF</button>
       <button class="btn" id="olt-add-btn">Add OLT</button>
       <button class="btn btn-ghost" id="site-delete-btn">Delete Site</button>
@@ -4591,7 +4587,7 @@ function renderManholeDetails(manhole) {
       <div class="panel-actions">
         <button class="btn" id="closure-add-btn">Add Closure</button>
         <button class="btn" id="manhole-cabinet-btn">Open Cabinet View</button>
-        <a class="btn btn-ghost" id="manhole-cabinet-page" href="/manholes/${manhole.id}/cabinet">Open Cabinet Page</a>
+        <a class="btn btn-ghost" id="manhole-cabinet-page" href="/manholes/${manhole.id}/cabinet" target="_blank" rel="noopener">Open Cabinet Page</a>
         <button class="btn btn-ghost" id="manhole-delete-btn">Delete Manhole</button>
       </div>
       <div id="closure-form" class="asset-form" style="display:none;">
@@ -4693,7 +4689,7 @@ function renderTowerDetails(tower) {
       <div class="panel-actions">
         <button class="btn" id="tower-closure-add-btn">Add Box</button>
         <button class="btn" id="tower-cabinet-btn">Open Cabinet View</button>
-        <a class="btn btn-ghost" id="tower-cabinet-page" href="/towers/${tower.id}/cabinet">Open Cabinet Page</a>
+        <a class="btn btn-ghost" id="tower-cabinet-page" href="/towers/${tower.id}/cabinet" target="_blank" rel="noopener">Open Cabinet Page</a>
         <button class="btn" id="tower-trace">Trace from Tower</button>
         <button class="btn btn-ghost" id="tower-delete-btn">Delete Tower</button>
       </div>
