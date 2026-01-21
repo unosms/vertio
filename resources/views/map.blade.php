@@ -1238,6 +1238,9 @@
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: 18px;
     }
+    .cabinet-grid--with-cables {
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1fr);
+    }
     .cabinet-section {
       display: flex;
       flex-direction: column;
@@ -1250,6 +1253,9 @@
     }
     .cabinet-section--olt {
       background: rgba(15, 23, 42, 0.04);
+    }
+    .cabinet-section--cable {
+      background: rgba(14, 116, 144, 0.05);
     }
     .cabinet-section__head {
       display: flex;
@@ -1273,6 +1279,10 @@
     }
     .cabinet-card--olt {
       background: linear-gradient(180deg, #ffffff, #f8fafc);
+    }
+    .cabinet-card--cable {
+      background: linear-gradient(180deg, #f8fafc, #eef2f7);
+      border-color: rgba(148, 163, 184, 0.55);
     }
     .cabinet-card__head {
       display: flex;
@@ -1335,6 +1345,9 @@
     .cabinet-fiber-group {
       background: linear-gradient(180deg, #f8fafc, #f1f5f9);
       border-color: rgba(148, 163, 184, 0.55);
+    }
+    .cabinet-fiber-group--cable {
+      background: linear-gradient(180deg, #f8fafc, #e2e8f0);
     }
     .fiber-grid {
       grid-template-columns: repeat(auto-fit, minmax(34px, 1fr));

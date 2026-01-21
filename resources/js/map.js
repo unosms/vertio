@@ -3142,26 +3142,80 @@ function renderOltCabinetCard(olt) {
     `;
 }
 
-function renderFiberGroup(group, closureId) {
+function renderFiberGroup(group, closureId, options = {}) {
+    const closureAttr = closureId ? ` data-closure-id="${closureId}"` : "";
+    const wrapperClasses = [
+        options.asTray ? "odf-tray" : null,
+        options.wrapperClass || "panel-frame cabinet-fiber-group",
+    ]
+        .filter(Boolean)
+        .join(" ");
+    const titleText = options.title ?? group.cableName;
+    const metaText =
+        options.meta ??
+        `Tube ${group.tubeNo} | ${group.fibers.length} fibers`;
     const portsHtml = group.fibers
         .map((fiber) => {
             const label = formatFiberLabel(fiber);
             const swatch = resolveSwatchColor(fiber.color);
             const status = isPortConnected("FIBER", fiber.id) ? "used" : "free";
-            return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};" data-closure-id="${closureId}" data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}"><span class="port-num">${fiber.fiber_no}</span></div>`;
+            return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}"><span class="port-num">${fiber.fiber_no}</span></div>`;
         })
         .join("");
 
     return `
-      <div class="panel-frame cabinet-fiber-group">
+      <div class="${wrapperClasses}">
         <div class="panel-strip panel-strip--fiber">
-          <div class="panel-strip__title">${escapeHtml(group.cableName)}</div>
-          <div class="panel-strip__meta">Tube ${escapeHtml(group.tubeNo)} | ${group.fibers.length} fibers</div>
+          <div class="panel-strip__title">${escapeHtml(titleText)}</div>
+          <div class="panel-strip__meta">${escapeHtml(metaText)}</div>
         </div>
         <div class="panel-ports">
           <div class="odf-grid fiber-grid">${portsHtml}</div>
         </div>
       </div>
+    `;
+}
+
+function renderCableCabinetCard(cable) {
+    const fibers = (cable.fibers || []).map((fiber) => ({
+        ...fiber,
+        cable_id: cable.id,
+        cable_name: cable.name,
+    }));
+    const fiberGroups = groupFibersByCableTube(fibers);
+    const groupsHtml = fiberGroups.length
+        ? fiberGroups
+              .map((group) => {
+                  const tubeLabel = group.tubeNo
+                      ? `Tube ${group.tubeNo}`
+                      : "Tube";
+                  return renderFiberGroup(group, null, {
+                      asTray: true,
+                      title: tubeLabel,
+                      meta: `${group.fibers.length} fibers`,
+                      wrapperClass: "panel-frame cabinet-fiber-group cabinet-fiber-group--cable",
+                  });
+              })
+              .join("")
+        : '<div class="small">No fibers found for this cable.</div>';
+
+    const cableName = cable.name || `Cable-${cable.id}`;
+    const tubeCount =
+        cable.tube_count ?? (cable.tubes ? cable.tubes.length : "-");
+    return `
+      <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}">
+        <div class="cabinet-card__head">
+          <div>
+            <div class="cabinet-card__title">${escapeHtml(cableName)}</div>
+          </div>
+          <div class="cabinet-card__actions">
+            <div class="cabinet-card__stats">Tubes: ${tubeCount} | Fibers: ${fibers.length}</div>
+          </div>
+        </div>
+        <div class="cabinet-card__body">
+          ${groupsHtml}
+        </div>
+      </article>
     `;
 }
 
@@ -3275,6 +3329,10 @@ function renderCabinetModal(site) {
 
     const odfs = site.odfs || [];
     const olts = site.olts || [];
+    const cables = site.cables || [];
+    const cableCards = cables.length
+        ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
+        : '<div class="small">No cables connected to this site.</div>';
     const odfCards = odfs.length
         ? odfs.map((odf) => renderOdfCabinetCard(odf)).join("")
         : '<div class="small">No ODFs yet.</div>';
@@ -3289,13 +3347,30 @@ function renderCabinetModal(site) {
     metaEl.innerHTML = `
       <div class="cabinet-meta__item">ID: ${site.id}</div>
       <div class="cabinet-meta__item">Type: ${escapeHtml(site.type)}</div>
+      <div class="cabinet-meta__item">Cables: ${cables.length}</div>
       <div class="cabinet-meta__item">ODFs: ${odfs.length}</div>
       <div class="cabinet-meta__item">OLTs: ${olts.length}</div>
     `;
 
+    const gridClass = cables.length
+        ? "cabinet-grid cabinet-grid--with-cables"
+        : "cabinet-grid";
+    const cableSection = cables.length
+        ? `
+        <section class="cabinet-section cabinet-section--cable">
+          <div class="cabinet-section__head">
+            <h3>Cable Terminations</h3>
+            <span class="chip">${cables.length} total</span>
+          </div>
+          ${cableCards}
+        </section>
+      `
+        : "";
+
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a panel or board header to reorder. Drag a port onto another to connect. Right-click a connected port to disconnect.</div>
-      <div class="cabinet-grid">
+      <div class="cabinet-hint">Drag a panel or board header to reorder. Drag a port or fiber onto another to connect. Right-click a connected port to disconnect.</div>
+      <div class="${gridClass}">
+        ${cableSection}
         <section class="cabinet-section">
           <div class="cabinet-section__head">
             <h3>ODF Cabinets</h3>

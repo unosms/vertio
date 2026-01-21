@@ -173,11 +173,25 @@ class ConnectionController extends Controller
             return;
         }
 
+        $isFiberOdf =
+            ($aType === 'FIBER' && $bType === 'ODF_PORT') ||
+            ($bType === 'FIBER' && $aType === 'ODF_PORT');
+        if ($isFiberOdf) {
+            $fiberId = $aType === 'FIBER' ? $aId : $bId;
+            $closureId = $this->fiberClosureId($fiberId);
+            if ($closureId) {
+                throw ValidationException::withMessages([
+                    'a_id' => 'Fibers assigned to a box cannot connect to ODF ports',
+                ]);
+            }
+            return;
+        }
+
         $allowedPair = ($aType === 'FIBER' && in_array($bType, ['FIBER', 'SPLITTER_PORT'], true))
             || ($bType === 'FIBER' && in_array($aType, ['FIBER', 'SPLITTER_PORT'], true));
         if (!$allowedPair) {
             throw ValidationException::withMessages([
-                'a_id' => 'Fibers can only connect to fibers or splitter ports within the same box',
+                'a_id' => 'Fibers can only connect to fibers, splitter ports, or ODF ports',
             ]);
         }
 

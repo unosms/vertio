@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use App\Models\Cable;
 use App\Models\Connection;
 use App\Models\Site;
 use App\Support\Gis;
@@ -52,6 +53,22 @@ class SiteController extends Controller
     public function show(Site $site)
     {
         $site->load(['odfs.trays.ports', 'olts.boards.ports']);
+        $cables = Cable::query()
+            ->where(function ($query) use ($site) {
+                $query->where('a_type', 'SITE')
+                    ->where('a_id', $site->id);
+            })
+            ->orWhere(function ($query) use ($site) {
+                $query->where('b_type', 'SITE')
+                    ->where('b_id', $site->id);
+            })
+            ->with([
+                'fibers' => fn($query) => $query
+                    ->orderBy('fiber_no')
+                    ->with('tube'),
+            ])
+            ->orderBy('id')
+            ->get();
 
         $odfPortIds = DB::table('odf_ports')
             ->join('odf_trays', 'odf_trays.id', '=', 'odf_ports.tray_id')
@@ -163,6 +180,32 @@ class SiteController extends Controller
                             ])->values(),
                         ];
                     })->values(),
+                ];
+            })->values(),
+            'cables' => $cables->map(function ($cable) {
+                $fibers = $cable->fibers->map(function ($fiber) use ($cable) {
+                    return [
+                        'id' => $fiber->id,
+                        'fiber_no' => $fiber->fiber_no,
+                        'color' => $fiber->color,
+                        'status' => $fiber->status,
+                        'tube_id' => $fiber->tube_id,
+                        'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
+                        'cable_id' => $cable->id,
+                        'cable_name' => $cable->name,
+                    ];
+                })->values();
+
+                return [
+                    'id' => $cable->id,
+                    'name' => $cable->name,
+                    'fiber_count' => $cable->fiber_count,
+                    'tube_count' => $cable->tube_count,
+                    'a_type' => $cable->a_type,
+                    'a_id' => $cable->a_id,
+                    'b_type' => $cable->b_type,
+                    'b_id' => $cable->b_id,
+                    'fibers' => $fibers,
                 ];
             })->values(),
             'connections' => $connections,
