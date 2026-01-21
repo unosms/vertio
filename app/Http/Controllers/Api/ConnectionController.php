@@ -210,7 +210,35 @@ class ConnectionController extends Controller
         if ($isFiberOdf) {
             $fiberId = $aType === 'FIBER' ? $aId : $bId;
             $odfPortId = $aType === 'ODF_PORT' ? $aId : $bId;
+            $closureId = $this->fiberClosureId($fiberId);
+            if ($closureId) {
+                throw ValidationException::withMessages([
+                    'a_id' => 'Fibers assigned to a box cannot connect to ODF ports',
+                ]);
+            }
             $siteId = $this->odfPortSiteId($odfPortId);
+            $cableSiteIds = $this->fiberCableSiteIds($fiberId);
+            if (!$siteId || !in_array($siteId, $cableSiteIds, true)) {
+                throw ValidationException::withMessages([
+                    'a_id' => 'Fiber must belong to a cable connected to this site',
+                ]);
+            }
+            return;
+        }
+
+        $isFiberOlt =
+            ($aType === 'FIBER' && $bType === 'OLT_PORT') ||
+            ($bType === 'FIBER' && $aType === 'OLT_PORT');
+        if ($isFiberOlt) {
+            $fiberId = $aType === 'FIBER' ? $aId : $bId;
+            $oltPortId = $aType === 'OLT_PORT' ? $aId : $bId;
+            $closureId = $this->fiberClosureId($fiberId);
+            if ($closureId) {
+                throw ValidationException::withMessages([
+                    'a_id' => 'Fibers assigned to a box cannot connect to OLT ports',
+                ]);
+            }
+            $siteId = $this->oltPortSiteId($oltPortId);
             $cableSiteIds = $this->fiberCableSiteIds($fiberId);
             if (!$siteId || !in_array($siteId, $cableSiteIds, true)) {
                 throw ValidationException::withMessages([
@@ -224,7 +252,7 @@ class ConnectionController extends Controller
             || ($bType === 'FIBER' && in_array($aType, ['FIBER', 'SPLITTER_PORT'], true));
         if (!$allowedPair) {
             throw ValidationException::withMessages([
-                'a_id' => 'Fibers can only connect to fibers, splitter ports, or ODF ports',
+                'a_id' => 'Fibers can only connect to fibers, splitter ports, or ODF/OLT ports',
             ]);
         }
 
@@ -278,6 +306,15 @@ class ConnectionController extends Controller
             ->join('odfs', 'odfs.id', '=', 'odf_trays.odf_id')
             ->where('odf_ports.id', $portId)
             ->value('odfs.site_id');
+    }
+
+    private function oltPortSiteId(int $portId): ?int
+    {
+        return DB::table('olt_ports')
+            ->join('olt_boards', 'olt_boards.id', '=', 'olt_ports.olt_board_id')
+            ->join('olts', 'olts.id', '=', 'olt_boards.olt_id')
+            ->where('olt_ports.id', $portId)
+            ->value('olts.site_id');
     }
 
     private function fiberCableSiteIds(int $fiberId): array

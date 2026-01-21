@@ -582,7 +582,9 @@ function updateModalLock() {
     const cabinetOpen = document.querySelector(".cabinet-modal.is-open");
     const actionOpen =
         actionModal && actionModal.classList.contains("is-open");
-    document.body.classList.toggle("modal-open", !!(cabinetOpen || actionOpen));
+    const lockBody =
+        !!actionOpen || (!!cabinetOpen && !isCabinetStandalone);
+    document.body.classList.toggle("modal-open", lockBody);
 }
 
 function setActionModalError(message) {
