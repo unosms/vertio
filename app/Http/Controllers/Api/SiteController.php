@@ -84,10 +84,16 @@ class SiteController extends Controller
             ->pluck('olt_ports.id')
             ->all();
 
+        $fiberIds = $cables
+            ->flatMap(fn($cable) => $cable->fibers->pluck('id'))
+            ->unique()
+            ->values()
+            ->all();
+
         $connections = [];
-        if ($odfPortIds || $oltPortIds) {
+        if ($odfPortIds || $oltPortIds || $fiberIds) {
             $connections = Connection::query()
-                ->where(function ($query) use ($odfPortIds, $oltPortIds) {
+                ->where(function ($query) use ($odfPortIds, $oltPortIds, $fiberIds) {
                     if ($odfPortIds) {
                         $query->orWhere(function ($q) use ($odfPortIds) {
                             $q->where('a_type', 'ODF_PORT')
@@ -104,6 +110,15 @@ class SiteController extends Controller
                         })->orWhere(function ($q) use ($oltPortIds) {
                             $q->where('b_type', 'OLT_PORT')
                                 ->whereIn('b_id', $oltPortIds);
+                        });
+                    }
+                    if ($fiberIds) {
+                        $query->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('a_type', 'FIBER')
+                                ->whereIn('a_id', $fiberIds);
+                        })->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('b_type', 'FIBER')
+                                ->whereIn('b_id', $fiberIds);
                         });
                     }
                 })

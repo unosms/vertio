@@ -64,13 +64,13 @@ class ConnectionController extends Controller
 
         $this->assertFiberConnectionScope($aType, $aId, $bType, $bId);
 
-        if ($this->isConnectableType($aType) && $this->portAlreadyConnected($aType, $aId)) {
+        if ($this->isConnectableType($aType) && $this->portAlreadyConnected($aType, $aId, $bType)) {
             throw ValidationException::withMessages([
                 'a_id' => 'Port is already connected',
             ]);
         }
 
-        if ($this->isConnectableType($bType) && $this->portAlreadyConnected($bType, $bId)) {
+        if ($this->isConnectableType($bType) && $this->portAlreadyConnected($bType, $bId, $aType)) {
             throw ValidationException::withMessages([
                 'b_id' => 'Port is already connected',
             ]);
@@ -141,20 +141,51 @@ class ConnectionController extends Controller
         return str_ends_with($type, '_PORT');
     }
 
-    private function portAlreadyConnected(string $type, int $id): bool
+    private function portAlreadyConnected(
+        string $type,
+        int $id,
+        ?string $otherType = null
+    ): bool
     {
         if (!$this->isConnectableType($type)) {
             return false;
         }
 
-        return Connection::query()
+        $query = Connection::query()
             ->where(function ($query) use ($type, $id) {
                 $query->where('a_type', $type)->where('a_id', $id);
             })
             ->orWhere(function ($query) use ($type, $id) {
                 $query->where('b_type', $type)->where('b_id', $id);
-            })
-            ->exists();
+            });
+
+        if ($type !== 'ODF_PORT' || !$otherType) {
+            return $query->exists();
+        }
+
+        $connections = $query->get(['a_type', 'a_id', 'b_type', 'b_id']);
+        if ($connections->isEmpty()) {
+            return false;
+        }
+
+        $allowedOtherTypes = ['OLT_PORT', 'FIBER'];
+        if (!in_array($otherType, $allowedOtherTypes, true)) {
+            return true;
+        }
+
+        if ($connections->count() >= 2) {
+            return true;
+        }
+
+        foreach ($connections as $connection) {
+            $matchesA = $connection->a_type === $type && (int)$connection->a_id === $id;
+            $other = $matchesA ? $connection->b_type : $connection->a_type;
+            if ($other === $otherType) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function isConnectableType(string $type): bool
@@ -178,10 +209,12 @@ class ConnectionController extends Controller
             ($bType === 'FIBER' && $aType === 'ODF_PORT');
         if ($isFiberOdf) {
             $fiberId = $aType === 'FIBER' ? $aId : $bId;
-            $closureId = $this->fiberClosureId($fiberId);
-            if ($closureId) {
+            $odfPortId = $aType === 'ODF_PORT' ? $aId : $bId;
+            $siteId = $this->odfPortSiteId($odfPortId);
+            $cableSiteIds = $this->fiberCableSiteIds($fiberId);
+            if (!$siteId || !in_array($siteId, $cableSiteIds, true)) {
                 throw ValidationException::withMessages([
-                    'a_id' => 'Fibers assigned to a box cannot connect to ODF ports',
+                    'a_id' => 'Fiber must belong to a cable connected to this site',
                 ]);
             }
             return;
@@ -236,5 +269,36 @@ class ConnectionController extends Controller
             ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
             ->where('splitter_ports.id', $portId)
             ->value('splitters.closure_id');
+    }
+
+    private function odfPortSiteId(int $portId): ?int
+    {
+        return DB::table('odf_ports')
+            ->join('odf_trays', 'odf_trays.id', '=', 'odf_ports.tray_id')
+            ->join('odfs', 'odfs.id', '=', 'odf_trays.odf_id')
+            ->where('odf_ports.id', $portId)
+            ->value('odfs.site_id');
+    }
+
+    private function fiberCableSiteIds(int $fiberId): array
+    {
+        $row = DB::table('fibers')
+            ->join('cables', 'cables.id', '=', 'fibers.cable_id')
+            ->where('fibers.id', $fiberId)
+            ->select('cables.a_type', 'cables.a_id', 'cables.b_type', 'cables.b_id')
+            ->first();
+        if (!$row) {
+            return [];
+        }
+
+        $siteIds = [];
+        if (strtoupper($row->a_type) === 'SITE') {
+            $siteIds[] = (int)$row->a_id;
+        }
+        if (strtoupper($row->b_type) === 'SITE') {
+            $siteIds[] = (int)$row->b_id;
+        }
+
+        return $siteIds;
     }
 }

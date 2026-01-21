@@ -1241,6 +1241,9 @@
     .cabinet-grid--with-cables {
       grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1fr);
     }
+    .cabinet-grid--odf-cable {
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    }
     .cabinet-section {
       display: flex;
       flex-direction: column;
@@ -1616,7 +1619,7 @@
     }
   </style>
 </head>
-<body class="{{ !empty($cabinetStandalone) ? 'cabinet-standalone' : '' }}" data-cabinet-standalone="{{ !empty($cabinetStandalone) ? 'true' : 'false' }}" data-cabinet-site-id="{{ $cabinetSiteId ?? '' }}" data-cabinet-asset-type="{{ $cabinetAssetType ?? '' }}" data-cabinet-asset-id="{{ $cabinetAssetId ?? '' }}">
+  <body class="{{ !empty($cabinetStandalone) ? 'cabinet-standalone' : '' }}" data-cabinet-standalone="{{ !empty($cabinetStandalone) ? 'true' : 'false' }}" data-cabinet-site-id="{{ $cabinetSiteId ?? '' }}" data-cabinet-asset-type="{{ $cabinetAssetType ?? '' }}" data-cabinet-asset-id="{{ $cabinetAssetId ?? '' }}" data-cabinet-view="{{ $cabinetView ?? '' }}">
   <div id="app" class="layout">
     <aside class="sidebar" aria-label="Primary tools">
       <div class="sidebar__section">

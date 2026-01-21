@@ -40,6 +40,8 @@ const cabinetAssetId = Number(
         document.body?.dataset?.cabinetSiteId ||
         "",
 );
+const cabinetViewRaw = document.body?.dataset?.cabinetView || "";
+const cabinetView = cabinetViewRaw.trim().toLowerCase();
 const isCabinetStandalone =
     document.body?.dataset?.cabinetStandalone === "true";
 
@@ -54,6 +56,7 @@ let currentDropTarget = null;
 let siteConnections = [];
 let connectedPortKeys = new Set();
 let portConnectionColors = new Map();
+let portConnectionsByKey = new Map();
 let wireRenderHandle = null;
 let cabinetWireScope = null;
 let cabinetWireScopeReady = false;
@@ -1056,10 +1059,11 @@ function updatePortDragState() {
         }
         node.classList.toggle("port-connected", connected);
         const inModal = node.closest("#cabinet-modal");
+        const canDrag = canSelectEndpoint(data.type, data.id);
         if (modalOpen && inModal) {
-            node.draggable = !connected;
+            node.draggable = canDrag;
         } else {
-            node.draggable = tool === "connect-ports" && !connected;
+            node.draggable = tool === "connect-ports" && canDrag;
         }
     });
 }
@@ -1296,7 +1300,9 @@ function bindTraceHandlers(container, options = {}) {
             setPortWireFocus(wireContainer, focusKey);
         };
         node.classList.toggle("port-connected", connected);
-        node.draggable = (tool === "connect-ports" || connectDrag) && !connected;
+        node.draggable =
+            (tool === "connect-ports" || connectDrag) &&
+            canSelectEndpoint(data.type, data.id);
         node.ondragstart = (event) =>
             handlePortDragStart(event, node, connectDrag);
         node.ondragover = (event) => handlePortDragOver(event, node);
@@ -1469,18 +1475,27 @@ function getPortConnectionColor(type, id) {
 function updateConnectionIndex(connections) {
     connectedPortKeys = new Set();
     portConnectionColors = new Map();
+    portConnectionsByKey = new Map();
     (connections || []).forEach((conn) => {
         const color = resolveConnectionColor(conn);
-        if (isConnectableType(conn.a_type)) {
-            const key = portKey(conn.a_type, conn.a_id);
+        const indexEndpoint = (type, id, otherType, otherId) => {
+            if (!isConnectableType(type)) {
+                return;
+            }
+            const key = portKey(type, id);
             connectedPortKeys.add(key);
             portConnectionColors.set(key, color);
-        }
-        if (isConnectableType(conn.b_type)) {
-            const key = portKey(conn.b_type, conn.b_id);
-            connectedPortKeys.add(key);
-            portConnectionColors.set(key, color);
-        }
+            const existing = portConnectionsByKey.get(key) || [];
+            existing.push({
+                id: conn.id,
+                otherType,
+                otherId,
+            });
+            portConnectionsByKey.set(key, existing);
+        };
+
+        indexEndpoint(conn.a_type, conn.a_id, conn.b_type, conn.b_id);
+        indexEndpoint(conn.b_type, conn.b_id, conn.a_type, conn.a_id);
     });
 }
 
@@ -1493,6 +1508,38 @@ function setSiteConnections(connections) {
 
 function isPortConnected(type, id) {
     return connectedPortKeys.has(portKey(type, id));
+}
+
+function getConnectionsForPort(type, id) {
+    return portConnectionsByKey.get(portKey(type, id)) || [];
+}
+
+function canSelectEndpoint(type, id) {
+    if (type === "ODF_PORT") {
+        return getConnectionsForPort(type, id).length < 2;
+    }
+    return !isPortConnected(type, id);
+}
+
+function canAcceptConnection(type, id, otherType) {
+    const connections = getConnectionsForPort(type, id);
+    if (!connections.length) {
+        return true;
+    }
+    if (type !== "ODF_PORT") {
+        return false;
+    }
+    if (!otherType) {
+        return connections.length < 2;
+    }
+    const allowedTypes = new Set(["OLT_PORT", "FIBER"]);
+    if (!allowedTypes.has(otherType)) {
+        return false;
+    }
+    if (connections.length >= 2) {
+        return false;
+    }
+    return !connections.some((conn) => conn.otherType === otherType);
 }
 
 function schedulePortWireRender() {
@@ -3400,6 +3447,77 @@ function renderCabinetModal(site) {
     schedulePortWireRender();
 }
 
+function renderCableOdfCabinetModal(site) {
+    const modal = document.getElementById("cabinet-modal");
+    const titleEl = document.getElementById("cabinet-title");
+    const eyebrowEl = document.getElementById("cabinet-eyebrow");
+    const metaEl = document.getElementById("cabinet-meta");
+    const contentEl = document.getElementById("cabinet-content");
+    if (!modal || !titleEl || !metaEl || !contentEl || !site) {
+        return;
+    }
+
+    const odfs = site.odfs || [];
+    const cables = site.cables || [];
+    const odfCards = odfs.length
+        ? odfs.map((odf) => renderOdfCabinetCard(odf)).join("")
+        : '<div class="small">No ODFs yet.</div>';
+    const cableCards = cables.length
+        ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
+        : '<div class="small">No cables connected to this site.</div>';
+
+    titleEl.textContent = site.name || `Site ${site.id}`;
+    if (eyebrowEl) {
+        eyebrowEl.textContent = "ODF + Cable View";
+    }
+    metaEl.innerHTML = `
+      <div class="cabinet-meta__item">ID: ${site.id}</div>
+      <div class="cabinet-meta__item">Type: ${escapeHtml(site.type)}</div>
+      <div class="cabinet-meta__item">Cables: ${cables.length}</div>
+      <div class="cabinet-meta__item">ODFs: ${odfs.length}</div>
+    `;
+
+    const gridClass = cables.length
+        ? "cabinet-grid cabinet-grid--odf-cable"
+        : "cabinet-grid";
+    const cableSection = cables.length
+        ? `
+        <section class="cabinet-section cabinet-section--cable">
+          <div class="cabinet-section__head">
+            <h3>Cable Terminations</h3>
+            <span class="chip">${cables.length} total</span>
+          </div>
+          ${cableCards}
+        </section>
+      `
+        : "";
+
+    contentEl.innerHTML = `
+      <div class="cabinet-hint">Drag a fiber onto an ODF port to connect. Right-click a connected port to disconnect.</div>
+      <div class="${gridClass}">
+        ${cableSection}
+        <section class="cabinet-section">
+          <div class="cabinet-section__head">
+            <h3>ODF Cabinets</h3>
+            <span class="chip">${odfs.length} total</span>
+          </div>
+          ${odfCards}
+        </section>
+      </div>
+    `;
+
+    clearCabinetWireScope();
+    clearCabinetWireObserver();
+    observeCabinetWires(contentEl);
+    armCabinetWireScope(contentEl);
+    bindCabinetWireScopes(contentEl);
+    bindCabinetSortHandlers(contentEl);
+    bindTraceHandlers(contentEl, { connectDrag: true });
+    bindCabinetPanelActions(contentEl, site);
+    updatePortDragState();
+    schedulePortWireRender();
+}
+
 function getClosureStats(closures) {
     return (closures || []).reduce(
         (totals, closure) => {
@@ -3569,6 +3687,8 @@ function openCabinetModal(data, mode = "site") {
         renderTowerCabinetModal(target);
     } else if (mode === "manhole") {
         renderManholeCabinetModal(target);
+    } else if (mode === "odf-cable") {
+        renderCableOdfCabinetModal(target);
     } else {
         renderCabinetModal(target);
     }
@@ -3707,6 +3827,7 @@ function renderSiteDetails(site) {
       </div>
       <button class="btn" id="site-cabinet-btn">Open Cabinet View</button>
       <a class="btn btn-ghost" id="site-cabinet-page" href="/cabinet/${site.id}">Open Cabinet Page</a>
+      <a class="btn btn-ghost" id="site-odf-cable-page" href="/cabinet/${site.id}/odf-cable">ODF + Cable Page</a>
       <button class="btn" id="odf-add-btn">Add ODF</button>
       <button class="btn" id="olt-add-btn">Add OLT</button>
       <button class="btn btn-ghost" id="site-delete-btn">Delete Site</button>
@@ -5271,7 +5392,7 @@ async function handleConnectClick(type, id, label, closureId = null) {
         return;
     }
 
-    if (isPortConnected(type, id)) {
+    if (!canSelectEndpoint(type, id)) {
         updateConnectStatus("Port is already connected.");
         return;
     }
@@ -5296,6 +5417,26 @@ async function handleConnectClick(type, id, label, closureId = null) {
     ) {
         await showAlert("Select endpoints from the same box.", {
             title: "Different boxes",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        clearPendingConnection();
+        updateConnectStatus("Connection cancelled.");
+        return;
+    }
+    if (!canAcceptConnection(a.type, a.id, b.type)) {
+        await showAlert("This port already has a connection.", {
+            title: "Port busy",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        clearPendingConnection();
+        updateConnectStatus("Connection cancelled.");
+        return;
+    }
+    if (!canAcceptConnection(b.type, b.id, a.type)) {
+        await showAlert("This port already has a connection.", {
+            title: "Port busy",
             tone: "danger",
             confirmText: "OK",
         });
@@ -5357,7 +5498,7 @@ function handlePortDragStart(event, node, connectDrag) {
     if (!Number.isFinite(data.id)) {
         return;
     }
-    if (isPortConnected(data.type, data.id)) {
+    if (!canSelectEndpoint(data.type, data.id)) {
         updateConnectStatus("Port is already connected.");
         return;
     }
@@ -5384,21 +5525,13 @@ function handlePortDragOver(event, node) {
         return;
     }
     if (
-        source.closureId &&
-        target.closureId &&
-        source.closureId !== target.closureId
-    ) {
-        clearDragState();
-        return;
-    }
-    if (
         dragSource?.closureId &&
         target.closureId &&
         dragSource.closureId !== target.closureId
     ) {
         return;
     }
-    if (isPortConnected(target.type, target.id)) {
+    if (!canAcceptConnection(target.type, target.id, dragSource.type)) {
         return;
     }
     if (dragSource.type === target.type && dragSource.id === target.id) {
@@ -5431,7 +5564,10 @@ async function handlePortDrop(event, node) {
     if (!target || !isConnectableType(target.type)) {
         return;
     }
-    if (isPortConnected(target.type, target.id)) {
+    if (
+        !canAcceptConnection(source.type, source.id, target.type) ||
+        !canAcceptConnection(target.type, target.id, source.type)
+    ) {
         updateConnectStatus("Port is already connected.");
         clearDragState();
         return;
@@ -5775,7 +5911,8 @@ map.on("load", async () => {
             await loadManholeCabinet(cabinetAssetId);
         } else {
             await loadSiteDetails(cabinetAssetId);
-            openCabinetModal(currentSite, "site");
+            const mode = cabinetView === "odf-cable" ? "odf-cable" : "site";
+            openCabinetModal(currentSite, mode);
         }
     }
 });

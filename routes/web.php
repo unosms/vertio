@@ -11,6 +11,15 @@ Route::get('/cabinet/{site}', function (string $site) {
         'cabinetAssetId' => (int) $site,
     ]);
 })->whereNumber('site');
+Route::get('/cabinet/{site}/odf-cable', function (string $site) {
+    return view('map', [
+        'cabinetStandalone' => true,
+        'cabinetSiteId' => (int) $site,
+        'cabinetAssetType' => 'site',
+        'cabinetAssetId' => (int) $site,
+        'cabinetView' => 'odf-cable',
+    ]);
+})->whereNumber('site');
 
 Route::get('/towers/{tower}/cabinet', function (string $tower) {
     return view('map', [
