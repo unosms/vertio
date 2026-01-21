@@ -33,8 +33,12 @@ const layerToggles = {
     buildings: document.getElementById("layer-buildings"),
     cables: document.getElementById("layer-cables"),
 };
-const cabinetStandaloneSiteId = Number(
-    document.body?.dataset?.cabinetSiteId || "",
+const cabinetAssetTypeRaw = document.body?.dataset?.cabinetAssetType || "";
+const cabinetAssetType = cabinetAssetTypeRaw.trim().toLowerCase();
+const cabinetAssetId = Number(
+    document.body?.dataset?.cabinetAssetId ||
+        document.body?.dataset?.cabinetSiteId ||
+        "",
 );
 const isCabinetStandalone =
     document.body?.dataset?.cabinetStandalone === "true";
@@ -57,6 +61,8 @@ let cabinetWireObserver = null;
 let cabinetPointer = null;
 let cabinetSortDrag = null;
 let currentSite = null;
+let currentTower = null;
+let currentManhole = null;
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
@@ -1033,7 +1039,7 @@ function updatePortDragState() {
     );
     portNodes.forEach((node) => {
         const data = getPortData(node);
-        if (!data || !isPortType(data.type)) {
+        if (!data || !isConnectableType(data.type)) {
             return;
         }
         const connected = isPortConnected(data.type, data.id);
@@ -1259,11 +1265,16 @@ function bindTraceHandlers(container, options = {}) {
     );
     nodes.forEach((node) => {
         node.onclick = () => {
-            const type = node.getAttribute("data-trace-type");
-            const id = Number(node.getAttribute("data-trace-id"));
-            const label = node.getAttribute("data-trace-label");
+            const data = getPortData(node);
+            if (!data || !data.type || !Number.isFinite(data.id)) {
+                return;
+            }
+            const type = data.type;
+            const id = data.id;
+            const label = data.label;
+            const closureId = data.closureId ?? null;
             if (tool === "connect-ports") {
-                handleConnectClick(type, id, label);
+                handleConnectClick(type, id, label, closureId);
                 return;
             }
             runTrace(type, id);
@@ -1275,7 +1286,7 @@ function bindTraceHandlers(container, options = {}) {
     );
     portNodes.forEach((node) => {
         const data = getPortData(node);
-        if (!data || !isPortType(data.type)) {
+        if (!data || !isConnectableType(data.type)) {
             return;
         }
         const connected = isPortConnected(data.type, data.id);
@@ -1311,7 +1322,7 @@ function bindTraceHandlers(container, options = {}) {
         node.onblur = () => applyFocus(null);
         node.oncontextmenu = async (event) => {
             const info = getPortData(node);
-            if (!info || !isPortType(info.type)) {
+            if (!info || !isConnectableType(info.type)) {
                 return;
             }
             if (!isPortConnected(info.type, info.id)) {
@@ -1343,8 +1354,57 @@ function buildMetaLine(parts) {
         .join(" / ")}</div>`;
 }
 
+function formatFiberLabel(fiber) {
+    const cableName =
+        fiber.cable_name ||
+        (fiber.cable_id ? `Cable ${fiber.cable_id}` : "Cable");
+    const tubeLabel = fiber.tube_no ? `Tube ${fiber.tube_no}` : "Tube -";
+    return `${cableName} / ${tubeLabel} / Fiber ${fiber.fiber_no}`;
+}
+
+function groupFibersByCableTube(fibers) {
+    const groups = new Map();
+    (fibers || []).forEach((fiber) => {
+        const cableName =
+            fiber.cable_name ||
+            (fiber.cable_id ? `Cable ${fiber.cable_id}` : "Cable");
+        const tubeNo = fiber.tube_no ?? "-";
+        const key = `${cableName}::${tubeNo}`;
+        if (!groups.has(key)) {
+            groups.set(key, {
+                cableName,
+                tubeNo,
+                fibers: [],
+            });
+        }
+        groups.get(key).fibers.push(fiber);
+    });
+
+    const list = Array.from(groups.values());
+    list.forEach((group) => {
+        group.fibers.sort((a, b) => a.fiber_no - b.fiber_no);
+    });
+    list.sort((a, b) => {
+        const nameSort = a.cableName.localeCompare(b.cableName);
+        if (nameSort !== 0) {
+            return nameSort;
+        }
+        const aTube = Number.parseInt(a.tubeNo, 10);
+        const bTube = Number.parseInt(b.tubeNo, 10);
+        if (Number.isFinite(aTube) && Number.isFinite(bTube)) {
+            return aTube - bTube;
+        }
+        return String(a.tubeNo).localeCompare(String(b.tubeNo));
+    });
+    return list;
+}
+
 function isPortType(type) {
     return typeof type === "string" && type.endsWith("_PORT");
+}
+
+function isConnectableType(type) {
+    return type === "FIBER" || isPortType(type);
 }
 
 function portKey(type, id) {
@@ -1411,12 +1471,12 @@ function updateConnectionIndex(connections) {
     portConnectionColors = new Map();
     (connections || []).forEach((conn) => {
         const color = resolveConnectionColor(conn);
-        if (isPortType(conn.a_type)) {
+        if (isConnectableType(conn.a_type)) {
             const key = portKey(conn.a_type, conn.a_id);
             connectedPortKeys.add(key);
             portConnectionColors.set(key, color);
         }
-        if (isPortType(conn.b_type)) {
+        if (isConnectableType(conn.b_type)) {
             const key = portKey(conn.b_type, conn.b_id);
             connectedPortKeys.add(key);
             portConnectionColors.set(key, color);
@@ -2666,20 +2726,192 @@ function bindCabinetPanelActions(container, site) {
     });
 }
 
-function renderSplitterPorts(splitter) {
+async function loadClosureFiberOptions(closureId, selectEl) {
+    if (!selectEl || !closureId) {
+        return;
+    }
+    selectEl.innerHTML = '<option value="">Loading...</option>';
+    try {
+        const data = await api(`/api/closures/${closureId}/fiber-options`);
+        const fibers = data.fibers || [];
+        if (!fibers.length) {
+            selectEl.innerHTML = '<option value="">No available fibers</option>';
+            return;
+        }
+        selectEl.innerHTML = fibers
+            .map((fiber) => {
+                const label = formatFiberLabel(fiber);
+                return `<option value="${fiber.id}">${escapeHtml(label)}</option>`;
+            })
+            .join("");
+    } catch (err) {
+        console.error(err);
+        selectEl.innerHTML = '<option value="">Failed to load fibers</option>';
+    }
+}
+
+function openClosureFiberForm(container, formEl, closureId) {
+    if (!container || !formEl) {
+        return;
+    }
+    closeCabinetForms(container);
+    formEl.classList.add("is-open");
+    const selectEl = formEl.querySelector("[data-closure-fiber-select]");
+    loadClosureFiberOptions(closureId, selectEl);
+}
+
+function bindCabinetClosureActions(container, context) {
+    if (!container || !context?.type || !context?.id) {
+        return;
+    }
+
+    const reload = () =>
+        context.type === "tower"
+            ? loadTowerCabinet(context.id)
+            : loadManholeCabinet(context.id);
+
+    const fiberAddButtons = container.querySelectorAll(
+        "[data-closure-fiber-add]",
+    );
+    fiberAddButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const closureId = Number(
+                btn.getAttribute("data-closure-fiber-add"),
+            );
+            const formEl = container.querySelector(
+                `[data-closure-fiber-form="${closureId}"]`,
+            );
+            openClosureFiberForm(container, formEl, closureId);
+        };
+    });
+
+    const fiberSaveButtons = container.querySelectorAll(
+        "[data-closure-fiber-save]",
+    );
+    fiberSaveButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const closureId = Number(
+                btn.getAttribute("data-closure-fiber-save"),
+            );
+            const formEl = container.querySelector(
+                `[data-closure-fiber-form="${closureId}"]`,
+            );
+            const selectEl = formEl?.querySelector(
+                "[data-closure-fiber-select]",
+            );
+            const fiberId = Number(selectEl?.value || "");
+            if (!fiberId) {
+                await showAlert("Select a fiber to attach.", {
+                    title: "Missing fiber",
+                    tone: "info",
+                });
+                return;
+            }
+            await api(`/api/closures/${closureId}/fibers`, "POST", {
+                fiber_id: fiberId,
+            });
+            await reload();
+        };
+    });
+
+    const fiberRemoveButtons = container.querySelectorAll(
+        "[data-closure-fiber-remove]",
+    );
+    fiberRemoveButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const closureId = Number(
+                btn.getAttribute("data-closure-fiber-remove"),
+            );
+            const formEl = container.querySelector(
+                `[data-closure-fiber-form="${closureId}"]`,
+            );
+            const selectEl = formEl?.querySelector(
+                "[data-closure-fiber-detach]",
+            );
+            const fiberId = Number(selectEl?.value || "");
+            if (!fiberId) {
+                await showAlert("Select a fiber to detach.", {
+                    title: "Missing fiber",
+                    tone: "info",
+                });
+                return;
+            }
+            await api(`/api/closures/${closureId}/fibers/${fiberId}`, "DELETE");
+            await reload();
+        };
+    });
+
+    const splitterAddButtons = container.querySelectorAll(
+        "[data-closure-splitter-add]",
+    );
+    splitterAddButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const closureId = Number(
+                btn.getAttribute("data-closure-splitter-add"),
+            );
+            const ratio = btn.getAttribute("data-ratio");
+            if (!closureId || !ratio) {
+                return;
+            }
+            await api(`/api/closures/${closureId}/splitters`, "POST", {
+                ratio,
+                in_port_label: "IN",
+            });
+            await reload();
+        };
+    });
+
+    const splitterDeleteButtons = container.querySelectorAll(
+        "[data-splitter-delete]",
+    );
+    splitterDeleteButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const splitterId = Number(
+                btn.getAttribute("data-splitter-delete"),
+            );
+            const confirmed = await confirmDanger(
+                "Delete this splitter and its ports?",
+            );
+            if (!confirmed) {
+                return;
+            }
+            await api(`/api/splitters/${splitterId}`, "DELETE");
+            await reload();
+        };
+    });
+
+    const cancelButtons = container.querySelectorAll(
+        "[data-cabinet-form-cancel]",
+    );
+    cancelButtons.forEach((btn) => {
+        btn.onclick = () => closeCabinetForms(container);
+    });
+}
+
+function renderSplitterPorts(splitter, options = {}) {
     const ports = splitter.ports || [];
-    const outputPorts = ports.filter((port) => port.port_no > 0);
-    if (!outputPorts.length) {
+    const includeInput = options.includeInput === true;
+    const closureAttr = Number.isFinite(options.closureId)
+        ? ` data-closure-id="${options.closureId}"`
+        : "";
+    const visiblePorts = includeInput
+        ? ports.slice().sort((a, b) => a.port_no - b.port_no)
+        : ports.filter((port) => port.port_no > 0);
+    if (!visiblePorts.length) {
         return '<div class="small">No ports yet.</div>';
     }
-    const portsHtml = outputPorts
+    const portsHtml = visiblePorts
         .map((port) => {
             const status = portStatusClass(port.status);
-            const portLabel =
-                port.port_no === 0
-                    ? `Splitter ${splitter.ratio} Input`
-                    : `Splitter ${splitter.ratio} Port ${port.port_no}`;
-            return `<div class="odf-port port port--splitter ${status} traceable" title="${escapeHtml(status)}" data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${port.port_no}</span></div>`;
+            const isInput = port.port_no === 0;
+            const portLabel = isInput
+                ? `Splitter ${splitter.ratio} ${splitter.in_port_label || "IN"}`
+                : `Splitter ${splitter.ratio} Port ${port.port_no}`;
+            const portText = isInput
+                ? splitter.in_port_label || "IN"
+                : port.port_no;
+            const inputClass = isInput ? "port--splitter-input" : "";
+            return `<div class="odf-port port port--splitter ${inputClass} ${status} traceable" title="${escapeHtml(status)}"${closureAttr} data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${escapeHtml(portText)}</span></div>`;
         })
         .join("");
 
@@ -2910,9 +3142,131 @@ function renderOltCabinetCard(olt) {
     `;
 }
 
+function renderFiberGroup(group, closureId) {
+    const portsHtml = group.fibers
+        .map((fiber) => {
+            const label = formatFiberLabel(fiber);
+            const swatch = resolveSwatchColor(fiber.color);
+            const status = isPortConnected("FIBER", fiber.id) ? "used" : "free";
+            return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};" data-closure-id="${closureId}" data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}"><span class="port-num">${fiber.fiber_no}</span></div>`;
+        })
+        .join("");
+
+    return `
+      <div class="panel-frame cabinet-fiber-group">
+        <div class="panel-strip panel-strip--fiber">
+          <div class="panel-strip__title">${escapeHtml(group.cableName)}</div>
+          <div class="panel-strip__meta">Tube ${escapeHtml(group.tubeNo)} | ${group.fibers.length} fibers</div>
+        </div>
+        <div class="panel-ports">
+          <div class="odf-grid fiber-grid">${portsHtml}</div>
+        </div>
+      </div>
+    `;
+}
+
+function renderClosureCabinetCard(closure, labels) {
+    const fibers = closure.fibers || [];
+    const splitters = closure.splitters || [];
+    const fiberGroups = groupFibersByCableTube(fibers);
+    const fiberGroupsHtml = fiberGroups.length
+        ? fiberGroups.map((group) => renderFiberGroup(group, closure.id)).join("")
+        : '<div class="small">No fibers assigned yet.</div>';
+
+    const detachOptions = fibers.length
+        ? fibers
+              .map((fiber) => {
+                  const label = formatFiberLabel(fiber);
+                  return `<option value="${fiber.id}">${escapeHtml(label)}</option>`;
+              })
+              .join("")
+        : '<option value="">No fibers assigned</option>';
+
+    const splittersHtml = splitters.length
+        ? splitters
+              .map((splitter) => {
+                  return `
+        <div class="splitter-item">
+          <div class="splitter-title">Splitter ${escapeHtml(splitter.ratio)} | In: ${escapeHtml(splitter.in_port_label)}</div>
+          <div class="panel-actions panel-actions--mini">
+            <button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete Splitter</button>
+          </div>
+          ${renderSplitterPorts(splitter, { includeInput: true, closureId: closure.id })}
+        </div>
+      `;
+              })
+              .join("")
+        : '<div class="small">No splitters yet.</div>';
+
+    const cardTitle = closure.name || `${labels.singular}-${closure.id}`;
+    const formHtml = `
+      <div class="cabinet-form" data-closure-fiber-form="${closure.id}">
+        <div class="cabinet-form__title">Manage Fibers</div>
+        <div class="cabinet-form__fields">
+          <div class="form-field">
+            <label class="form-label">Attach fiber</label>
+            <select data-closure-fiber-select>
+              <option value="">Select a fiber</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label class="form-label">Detach fiber</label>
+            <select data-closure-fiber-detach>
+              ${detachOptions}
+            </select>
+          </div>
+        </div>
+        <div class="cabinet-form__actions">
+          <button class="btn btn-inline" data-closure-fiber-save="${closure.id}">Attach</button>
+          <button class="btn btn-inline btn-ghost" data-closure-fiber-remove="${closure.id}">Detach</button>
+          <button class="btn btn-inline btn-ghost" data-cabinet-form-cancel>Close</button>
+        </div>
+      </div>
+    `;
+
+    return `
+      <article class="cabinet-card cabinet-card--closure" data-closure-id="${closure.id}">
+        <div class="cabinet-card__head">
+          <div>
+            <div class="cabinet-card__title">${escapeHtml(cardTitle)}</div>
+          </div>
+          <div class="cabinet-card__actions">
+            <div class="cabinet-card__stats">Fibers: ${fibers.length} | Splitters: ${splitters.length}</div>
+            <button class="btn btn-inline" data-closure-fiber-add="${closure.id}">Manage Fibers</button>
+          </div>
+        </div>
+        <div class="cabinet-card__body">
+          ${formHtml}
+          <div class="odf-tray panel-frame cabinet-closure__scope">
+            <div class="panel-strip panel-strip--fiber">
+              <div class="panel-strip__title">${escapeHtml(labels.singular)} Layout</div>
+              <div class="panel-strip__meta">Fibers: ${fibers.length} | Splitters: ${splitters.length}</div>
+            </div>
+            <div class="cabinet-closure__sections">
+              <div class="cabinet-closure__section">
+                <div class="section-title">Fibers</div>
+                ${fiberGroupsHtml}
+              </div>
+              <div class="cabinet-closure__section">
+                <div class="section-title">Splitters</div>
+                <div class="panel-actions panel-actions--mini">
+                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:8">Add 1:8</button>
+                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:16">Add 1:16</button>
+                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:32">Add 1:32</button>
+                </div>
+                ${splittersHtml}
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+    `;
+}
+
 function renderCabinetModal(site) {
     const modal = document.getElementById("cabinet-modal");
     const titleEl = document.getElementById("cabinet-title");
+    const eyebrowEl = document.getElementById("cabinet-eyebrow");
     const metaEl = document.getElementById("cabinet-meta");
     const contentEl = document.getElementById("cabinet-content");
     if (!modal || !titleEl || !metaEl || !contentEl || !site) {
@@ -2929,6 +3283,9 @@ function renderCabinetModal(site) {
         : '<div class="small">No OLTs yet.</div>';
 
     titleEl.textContent = site.name || `Site ${site.id}`;
+    if (eyebrowEl) {
+        eyebrowEl.textContent = "Site Cabinet View";
+    }
     metaEl.innerHTML = `
       <div class="cabinet-meta__item">ID: ${site.id}</div>
       <div class="cabinet-meta__item">Type: ${escapeHtml(site.type)}</div>
@@ -2968,6 +3325,139 @@ function renderCabinetModal(site) {
     schedulePortWireRender();
 }
 
+function getClosureStats(closures) {
+    return (closures || []).reduce(
+        (totals, closure) => {
+            const fibers = closure.fibers || [];
+            const splitters = closure.splitters || [];
+            totals.fibers += fibers.length;
+            totals.splitters += splitters.length;
+            totals.ports += splitters.reduce(
+                (sum, splitter) => sum + (splitter.ports || []).length,
+                0,
+            );
+            return totals;
+        },
+        { fibers: 0, splitters: 0, ports: 0 },
+    );
+}
+
+function renderTowerCabinetModal(tower) {
+    const modal = document.getElementById("cabinet-modal");
+    const titleEl = document.getElementById("cabinet-title");
+    const eyebrowEl = document.getElementById("cabinet-eyebrow");
+    const metaEl = document.getElementById("cabinet-meta");
+    const contentEl = document.getElementById("cabinet-content");
+    if (!modal || !titleEl || !metaEl || !contentEl || !tower) {
+        return;
+    }
+
+    const closures = tower.closures || [];
+    const stats = getClosureStats(closures);
+    const cardsHtml = closures.length
+        ? closures
+              .map((closure) =>
+                  renderClosureCabinetCard(closure, {
+                      singular: "Box",
+                      plural: "Boxes",
+                  }),
+              )
+              .join("")
+        : '<div class="small">No boxes yet.</div>';
+
+    titleEl.textContent = tower.name || `Tower ${tower.id}`;
+    if (eyebrowEl) {
+        eyebrowEl.textContent = "Tower Cabinet View";
+    }
+    metaEl.innerHTML = `
+      <div class="cabinet-meta__item">ID: ${tower.id}</div>
+      <div class="cabinet-meta__item">Boxes: ${closures.length}</div>
+      <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
+      <div class="cabinet-meta__item">Splitters: ${stats.splitters}</div>
+    `;
+
+    contentEl.innerHTML = `
+      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-grid cabinet-grid--single">
+        <section class="cabinet-section cabinet-section--closure">
+          <div class="cabinet-section__head">
+            <h3>Tower Boxes</h3>
+            <span class="chip">${closures.length} total</span>
+          </div>
+          ${cardsHtml}
+        </section>
+      </div>
+    `;
+
+    clearCabinetWireScope();
+    clearCabinetWireObserver();
+    observeCabinetWires(contentEl);
+    armCabinetWireScope(contentEl);
+    bindCabinetWireScopes(contentEl);
+    bindTraceHandlers(contentEl, { connectDrag: true });
+    bindCabinetClosureActions(contentEl, { type: "tower", id: tower.id });
+    updatePortDragState();
+    schedulePortWireRender();
+}
+
+function renderManholeCabinetModal(manhole) {
+    const modal = document.getElementById("cabinet-modal");
+    const titleEl = document.getElementById("cabinet-title");
+    const eyebrowEl = document.getElementById("cabinet-eyebrow");
+    const metaEl = document.getElementById("cabinet-meta");
+    const contentEl = document.getElementById("cabinet-content");
+    if (!modal || !titleEl || !metaEl || !contentEl || !manhole) {
+        return;
+    }
+
+    const closures = manhole.closures || [];
+    const stats = getClosureStats(closures);
+    const cardsHtml = closures.length
+        ? closures
+              .map((closure) =>
+                  renderClosureCabinetCard(closure, {
+                      singular: "Closure",
+                      plural: "Closures",
+                  }),
+              )
+              .join("")
+        : '<div class="small">No closures yet.</div>';
+
+    titleEl.textContent = manhole.name || `Manhole ${manhole.id}`;
+    if (eyebrowEl) {
+        eyebrowEl.textContent = "Manhole Cabinet View";
+    }
+    metaEl.innerHTML = `
+      <div class="cabinet-meta__item">ID: ${manhole.id}</div>
+      <div class="cabinet-meta__item">Closures: ${closures.length}</div>
+      <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
+      <div class="cabinet-meta__item">Splitters: ${stats.splitters}</div>
+    `;
+
+    contentEl.innerHTML = `
+      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-grid cabinet-grid--single">
+        <section class="cabinet-section cabinet-section--closure">
+          <div class="cabinet-section__head">
+            <h3>Manhole Closures</h3>
+            <span class="chip">${closures.length} total</span>
+          </div>
+          ${cardsHtml}
+        </section>
+      </div>
+    `;
+
+    clearCabinetWireScope();
+    clearCabinetWireObserver();
+    observeCabinetWires(contentEl);
+    armCabinetWireScope(contentEl);
+    bindCabinetWireScopes(contentEl);
+    bindTraceHandlers(contentEl, { connectDrag: true });
+    bindCabinetClosureActions(contentEl, { type: "manhole", id: manhole.id });
+    updatePortDragState();
+    schedulePortWireRender();
+}
+
 function scrollCabinetToAsset(type, id) {
     const contentEl = document.getElementById("cabinet-content");
     if (!contentEl || !id) {
@@ -2988,18 +3478,25 @@ function openCabinetWithFocus(type, id) {
     if (!currentSite) {
         return;
     }
-    openCabinetModal(currentSite);
+    openCabinetModal(currentSite, "site");
     window.requestAnimationFrame(() => {
         scrollCabinetToAsset(type, id);
     });
 }
 
-function openCabinetModal(site) {
-    const targetSite = site || currentSite;
-    if (!targetSite) return;
+function openCabinetModal(data, mode = "site") {
+    const target =
+        data || (mode === "site" ? currentSite : null);
+    if (!target) return;
     const modal = document.getElementById("cabinet-modal");
     if (!modal) return;
-    renderCabinetModal(targetSite);
+    if (mode === "tower") {
+        renderTowerCabinetModal(target);
+    } else if (mode === "manhole") {
+        renderManholeCabinetModal(target);
+    } else {
+        renderCabinetModal(target);
+    }
     modal.classList.add("is-open");
     modal.setAttribute("aria-hidden", "false");
     updateModalLock();
@@ -3310,7 +3807,7 @@ function renderSiteDetails(site) {
 
     const cabinetBtn = document.getElementById("site-cabinet-btn");
     if (cabinetBtn) {
-        cabinetBtn.onclick = () => openCabinetModal(site);
+        cabinetBtn.onclick = () => openCabinetModal(site, "site");
     }
 
     const setFormOpen = (element, open) => {
@@ -3768,6 +4265,8 @@ function renderManholeDetails(manhole) {
       </div>
       <div class="panel-actions">
         <button class="btn" id="closure-add-btn">Add Closure</button>
+        <button class="btn" id="manhole-cabinet-btn">Open Cabinet View</button>
+        <a class="btn btn-ghost" id="manhole-cabinet-page" href="/manholes/${manhole.id}/cabinet">Open Cabinet Page</a>
         <button class="btn btn-ghost" id="manhole-delete-btn">Delete Manhole</button>
       </div>
       <div id="closure-form" class="asset-form" style="display:none;">
@@ -3809,6 +4308,11 @@ function renderManholeDetails(manhole) {
     const cancelBtn = document.getElementById("closure-cancel");
     if (cancelBtn && form) {
         cancelBtn.onclick = () => setAssetFormOpen(form, false);
+    }
+
+    const cabinetBtn = document.getElementById("manhole-cabinet-btn");
+    if (cabinetBtn) {
+        cabinetBtn.onclick = () => loadManholeCabinet(manhole.id);
     }
 
     const deleteBtn = document.getElementById("manhole-delete-btn");
@@ -3863,6 +4367,8 @@ function renderTowerDetails(tower) {
       </div>
       <div class="panel-actions">
         <button class="btn" id="tower-closure-add-btn">Add Box</button>
+        <button class="btn" id="tower-cabinet-btn">Open Cabinet View</button>
+        <a class="btn btn-ghost" id="tower-cabinet-page" href="/towers/${tower.id}/cabinet">Open Cabinet Page</a>
         <button class="btn" id="tower-trace">Trace from Tower</button>
         <button class="btn btn-ghost" id="tower-delete-btn">Delete Tower</button>
       </div>
@@ -3905,6 +4411,11 @@ function renderTowerDetails(tower) {
     const cancelBtn = document.getElementById("tower-closure-cancel");
     if (cancelBtn && form) {
         cancelBtn.onclick = () => setAssetFormOpen(form, false);
+    }
+
+    const cabinetBtn = document.getElementById("tower-cabinet-btn");
+    if (cabinetBtn) {
+        cabinetBtn.onclick = () => loadTowerCabinet(tower.id);
     }
 
     const traceBtn = document.getElementById("tower-trace");
@@ -4147,6 +4658,20 @@ async function loadManholeDetails(manholeId) {
     const manhole = await api(`/api/manholes/${manholeId}`);
     renderManholeDetails(manhole);
     await runTrace("MANHOLE", manhole.id);
+}
+
+async function loadTowerCabinet(towerId) {
+    const tower = await api(`/api/towers/${towerId}`);
+    currentTower = tower;
+    setSiteConnections(tower.connections || []);
+    openCabinetModal(tower, "tower");
+}
+
+async function loadManholeCabinet(manholeId) {
+    const manhole = await api(`/api/manholes/${manholeId}`);
+    currentManhole = manhole;
+    setSiteConnections(manhole.connections || []);
+    openCabinetModal(manhole, "manhole");
 }
 
 // ---- Sources/Layers ----
@@ -4513,7 +5038,7 @@ function getConnectionPeer(connection, type, id) {
 }
 
 async function disconnectPortConnection(portData, node) {
-    if (!portData || !isPortType(portData.type)) {
+    if (!portData || !isConnectableType(portData.type)) {
         return;
     }
     const connection = findConnectionForPort(portData.type, portData.id);
@@ -4591,10 +5116,12 @@ function getPortData(node) {
     if (!type || !idValue) {
         return null;
     }
+    const closureValue = node.getAttribute("data-closure-id");
     return {
         type,
         id: Number(idValue),
         label: node.getAttribute("data-trace-label"),
+        closureId: closureValue ? Number(closureValue) : null,
     };
 }
 
@@ -4659,9 +5186,9 @@ async function connectEndpoints(a, b, note, color) {
     });
 }
 
-async function handleConnectClick(type, id, label) {
-    if (!isPortType(type)) {
-        await showAlert("Please select port endpoints only.", {
+async function handleConnectClick(type, id, label, closureId = null) {
+    if (!isConnectableType(type)) {
+        await showAlert("Please select a port or fiber endpoint.", {
             title: "Invalid selection",
             tone: "danger",
             confirmText: "OK",
@@ -4675,7 +5202,7 @@ async function handleConnectClick(type, id, label) {
     }
 
     if (!pendingConnection) {
-        pendingConnection = { type, id, label };
+        pendingConnection = { type, id, label, closureId };
         updateConnectStatus();
         return;
     }
@@ -4686,7 +5213,21 @@ async function handleConnectClick(type, id, label) {
     }
 
     const a = pendingConnection;
-    const b = { type, id, label };
+    const b = { type, id, label, closureId };
+    if (
+        a.closureId &&
+        b.closureId &&
+        a.closureId !== b.closureId
+    ) {
+        await showAlert("Select endpoints from the same box.", {
+            title: "Different boxes",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        clearPendingConnection();
+        updateConnectStatus("Connection cancelled.");
+        return;
+    }
     if (!(await confirmConnection(a, b))) {
         clearPendingConnection();
         updateConnectStatus("Connection cancelled.");
@@ -4735,7 +5276,7 @@ function handlePortDragStart(event, node, connectDrag) {
         return;
     }
     const data = getPortData(node);
-    if (!data || !isPortType(data.type)) {
+    if (!data || !isConnectableType(data.type)) {
         return;
     }
     if (!Number.isFinite(data.id)) {
@@ -4764,7 +5305,22 @@ function handlePortDragOver(event, node) {
         return;
     }
     const target = getPortData(node);
-    if (!target || !isPortType(target.type)) {
+    if (!target || !isConnectableType(target.type)) {
+        return;
+    }
+    if (
+        source.closureId &&
+        target.closureId &&
+        source.closureId !== target.closureId
+    ) {
+        clearDragState();
+        return;
+    }
+    if (
+        dragSource?.closureId &&
+        target.closureId &&
+        dragSource.closureId !== target.closureId
+    ) {
         return;
     }
     if (isPortConnected(target.type, target.id)) {
@@ -4797,7 +5353,7 @@ async function handlePortDrop(event, node) {
         return;
     }
     const target = getPortData(node);
-    if (!target || !isPortType(target.type)) {
+    if (!target || !isConnectableType(target.type)) {
         return;
     }
     if (isPortConnected(target.type, target.id)) {
@@ -5137,8 +5693,14 @@ map.on("load", async () => {
     bindHoverPopups();
     setTool(null);
     clearDetails();
-    if (isCabinetStandalone && cabinetStandaloneSiteId > 0) {
-        await loadSiteDetails(cabinetStandaloneSiteId);
-        openCabinetModal(currentSite);
+    if (isCabinetStandalone && cabinetAssetId > 0) {
+        if (cabinetAssetType === "tower") {
+            await loadTowerCabinet(cabinetAssetId);
+        } else if (cabinetAssetType === "manhole") {
+            await loadManholeCabinet(cabinetAssetId);
+        } else {
+            await loadSiteDetails(cabinetAssetId);
+            openCabinetModal(currentSite, "site");
+        }
     }
 });

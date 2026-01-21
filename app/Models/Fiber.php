@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class Fiber extends Model
 {
@@ -17,5 +18,11 @@ class Fiber extends Model
     public function tube(): BelongsTo
     {
         return $this->belongsTo(Tube::class);
+    }
+
+    public function closures(): BelongsToMany
+    {
+        return $this->belongsToMany(ManholeClosure::class, 'closure_fibers')
+            ->withTimestamps();
     }
 }

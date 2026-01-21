@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\OdfTrayController;
 use App\Http\Controllers\Api\OltController;
 use App\Http\Controllers\Api\OltBoardController;
 use App\Http\Controllers\Api\SplitterController;
+use App\Http\Controllers\Api\ClosureFiberController;
 use App\Http\Controllers\Api\ConnectionController;
 use App\Http\Controllers\Api\TraceController;
 
@@ -37,6 +38,9 @@ Route::post('/manholes/{manhole}/closures', [ManholeClosureController::class, 's
 Route::get('/towers/{tower}', [TowerController::class, 'show']);
 Route::post('/towers/{tower}/closures', [TowerClosureController::class, 'store']);
 Route::post('/closures/{closure}/splitters', [SplitterController::class, 'store']);
+Route::get('/closures/{closure}/fiber-options', [ClosureFiberController::class, 'options']);
+Route::post('/closures/{closure}/fibers', [ClosureFiberController::class, 'store']);
+Route::delete('/closures/{closure}/fibers/{fiber}', [ClosureFiberController::class, 'destroy']);
 Route::delete('/manholes/{manhole}', [ManholeController::class, 'destroy']);
 Route::delete('/towers/{tower}', [TowerController::class, 'destroy']);
 Route::delete('/closures/{closure}', [ManholeClosureController::class, 'destroy']);

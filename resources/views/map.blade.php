@@ -739,6 +739,26 @@
       border-color: #f59e0b;
       box-shadow: inset 0 0 6px rgba(245, 158, 11, 0.35);
     }
+    .port--splitter-input {
+      background: linear-gradient(145deg, #0f172a, #1f2937);
+      border-color: #94a3b8;
+      color: #f8fafc;
+    }
+    .port--splitter-input::before {
+      border-color: #38bdf8;
+      box-shadow: inset 0 0 6px rgba(56, 189, 248, 0.35);
+    }
+    .port--fiber {
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #ffffff, var(--fiber-color, #e2e8f0));
+      border-color: rgba(15, 23, 42, 0.2);
+      color: #0f172a;
+    }
+    .port--fiber::before {
+      border-color: var(--fiber-color, #94a3b8);
+      background: #0f172a;
+      box-shadow: 0 0 6px rgba(15, 23, 42, 0.28);
+    }
     .port-num {
       position: relative;
       z-index: 2;
@@ -1290,6 +1310,40 @@
       flex-direction: column;
       gap: 10px;
     }
+    .cabinet-grid--single {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .cabinet-card--closure {
+      background: linear-gradient(180deg, #f8fafc, #eef2ff);
+      border-color: rgba(148, 163, 184, 0.55);
+    }
+    .cabinet-card--closure .panel-strip { cursor: default; }
+    .cabinet-closure__scope {
+      border-color: rgba(148, 163, 184, 0.55);
+      background: linear-gradient(180deg, #f8fafc, #eef2ff);
+    }
+    .cabinet-closure__sections {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+      gap: 12px;
+    }
+    .cabinet-closure__section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .cabinet-fiber-group {
+      background: linear-gradient(180deg, #f8fafc, #f1f5f9);
+      border-color: rgba(148, 163, 184, 0.55);
+    }
+    .fiber-grid {
+      grid-template-columns: repeat(auto-fit, minmax(34px, 1fr));
+      gap: 10px;
+    }
+    .panel-strip--fiber {
+      background: linear-gradient(90deg, #0f172a, #1f2937);
+      color: #e2e8f0;
+    }
     .cabinet-form {
       display: none;
       flex-direction: column;
@@ -1351,6 +1405,7 @@
     }
     @media (max-width: 980px) {
       .cabinet-grid { grid-template-columns: 1fr; }
+      .cabinet-closure__sections { grid-template-columns: 1fr; }
       .cabinet-modal__panel {
         margin: 16px auto;
         max-height: calc(100vh - 32px);
@@ -1548,7 +1603,7 @@
     }
   </style>
 </head>
-<body class="{{ !empty($cabinetStandalone) ? 'cabinet-standalone' : '' }}" data-cabinet-standalone="{{ !empty($cabinetStandalone) ? 'true' : 'false' }}" data-cabinet-site-id="{{ $cabinetSiteId ?? '' }}">
+<body class="{{ !empty($cabinetStandalone) ? 'cabinet-standalone' : '' }}" data-cabinet-standalone="{{ !empty($cabinetStandalone) ? 'true' : 'false' }}" data-cabinet-site-id="{{ $cabinetSiteId ?? '' }}" data-cabinet-asset-type="{{ $cabinetAssetType ?? '' }}" data-cabinet-asset-id="{{ $cabinetAssetId ?? '' }}">
   <div id="app" class="layout">
     <aside class="sidebar" aria-label="Primary tools">
       <div class="sidebar__section">
@@ -1750,7 +1805,7 @@
       <div class="cabinet-modal__panel" role="dialog" aria-modal="true" aria-labelledby="cabinet-title">
         <header class="cabinet-modal__header">
           <div>
-            <div class="cabinet-modal__eyebrow">Site Cabinet View</div>
+            <div class="cabinet-modal__eyebrow" id="cabinet-eyebrow">Site Cabinet View</div>
             <h2 class="cabinet-modal__title" id="cabinet-title">Site</h2>
           </div>
           <div class="cabinet-modal__actions">

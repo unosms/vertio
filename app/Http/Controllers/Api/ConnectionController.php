@@ -7,6 +7,7 @@ use App\Models\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\DB;
 
 class ConnectionController extends Controller
 {
@@ -61,13 +62,15 @@ class ConnectionController extends Controller
             $bId,
         );
 
-        if ($this->isPortType($aType) && $this->portAlreadyConnected($aType, $aId)) {
+        $this->assertFiberConnectionScope($aType, $aId, $bType, $bId);
+
+        if ($this->isConnectableType($aType) && $this->portAlreadyConnected($aType, $aId)) {
             throw ValidationException::withMessages([
                 'a_id' => 'Port is already connected',
             ]);
         }
 
-        if ($this->isPortType($bType) && $this->portAlreadyConnected($bType, $bId)) {
+        if ($this->isConnectableType($bType) && $this->portAlreadyConnected($bType, $bId)) {
             throw ValidationException::withMessages([
                 'b_id' => 'Port is already connected',
             ]);
@@ -140,7 +143,7 @@ class ConnectionController extends Controller
 
     private function portAlreadyConnected(string $type, int $id): bool
     {
-        if (!$this->isPortType($type)) {
+        if (!$this->isConnectableType($type)) {
             return false;
         }
 
@@ -152,5 +155,72 @@ class ConnectionController extends Controller
                 $query->where('b_type', $type)->where('b_id', $id);
             })
             ->exists();
+    }
+
+    private function isConnectableType(string $type): bool
+    {
+        return $type === 'FIBER' || $this->isPortType($type);
+    }
+
+    private function assertFiberConnectionScope(
+        string $aType,
+        int $aId,
+        string $bType,
+        int $bId
+    ): void {
+        $hasFiber = $aType === 'FIBER' || $bType === 'FIBER';
+        if (!$hasFiber) {
+            return;
+        }
+
+        $allowedPair = ($aType === 'FIBER' && in_array($bType, ['FIBER', 'SPLITTER_PORT'], true))
+            || ($bType === 'FIBER' && in_array($aType, ['FIBER', 'SPLITTER_PORT'], true));
+        if (!$allowedPair) {
+            throw ValidationException::withMessages([
+                'a_id' => 'Fibers can only connect to fibers or splitter ports within the same box',
+            ]);
+        }
+
+        $closureIds = [];
+        if ($aType === 'FIBER') {
+            $closureIds[] = $this->fiberClosureId($aId);
+        }
+        if ($bType === 'FIBER') {
+            $closureIds[] = $this->fiberClosureId($bId);
+        }
+        if ($aType === 'SPLITTER_PORT') {
+            $closureIds[] = $this->splitterPortClosureId($aId);
+        }
+        if ($bType === 'SPLITTER_PORT') {
+            $closureIds[] = $this->splitterPortClosureId($bId);
+        }
+
+        if (in_array(null, $closureIds, true)) {
+            throw ValidationException::withMessages([
+                'a_id' => 'Assign the fiber to a box before splicing',
+            ]);
+        }
+
+        $unique = array_unique($closureIds);
+        if (count($unique) !== 1) {
+            throw ValidationException::withMessages([
+                'a_id' => 'Fibers and splitter ports must be in the same box',
+            ]);
+        }
+    }
+
+    private function fiberClosureId(int $fiberId): ?int
+    {
+        return DB::table('closure_fibers')
+            ->where('fiber_id', $fiberId)
+            ->value('closure_id');
+    }
+
+    private function splitterPortClosureId(int $portId): ?int
+    {
+        return DB::table('splitter_ports')
+            ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+            ->where('splitter_ports.id', $portId)
+            ->value('splitters.closure_id');
     }
 }

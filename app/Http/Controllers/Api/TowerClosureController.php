@@ -34,6 +34,11 @@ class TowerClosureController extends Controller
             ->all();
 
         Connection::deleteForTypeIds('SPLITTER_PORT', $portIds);
+        $fiberIds = DB::table('closure_fibers')
+            ->where('closure_id', $closure->id)
+            ->pluck('fiber_id')
+            ->all();
+        Connection::deleteForTypeIds('FIBER', $fiberIds);
         $closure->delete();
 
         return response()->json(['ok' => true]);

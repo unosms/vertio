@@ -7,5 +7,23 @@ Route::get('/cabinet/{site}', function (string $site) {
     return view('map', [
         'cabinetStandalone' => true,
         'cabinetSiteId' => (int) $site,
+        'cabinetAssetType' => 'site',
+        'cabinetAssetId' => (int) $site,
     ]);
 })->whereNumber('site');
+
+Route::get('/towers/{tower}/cabinet', function (string $tower) {
+    return view('map', [
+        'cabinetStandalone' => true,
+        'cabinetAssetType' => 'tower',
+        'cabinetAssetId' => (int) $tower,
+    ]);
+})->whereNumber('tower');
+
+Route::get('/manholes/{manhole}/cabinet', function (string $manhole) {
+    return view('map', [
+        'cabinetStandalone' => true,
+        'cabinetAssetType' => 'manhole',
+        'cabinetAssetId' => (int) $manhole,
+    ]);
+})->whereNumber('manhole');

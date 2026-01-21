@@ -13,15 +13,80 @@ class TowerController extends Controller
 {
     public function show(Tower $tower)
     {
-        $tower->load(['closures.splitters.ports']);
+        $tower->load(['closures.splitters.ports', 'closures.fibers.tube.cable']);
+
+        $closureIds = $tower->closures->pluck('id')->all();
+        $fiberIds = $closureIds
+            ? DB::table('closure_fibers')
+                ->whereIn('closure_id', $closureIds)
+                ->pluck('fiber_id')
+                ->all()
+            : [];
+        $splitterPortIds = $closureIds
+            ? DB::table('splitter_ports')
+                ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+                ->whereIn('splitters.closure_id', $closureIds)
+                ->pluck('splitter_ports.id')
+                ->all()
+            : [];
+
+        $connections = [];
+        if ($fiberIds || $splitterPortIds) {
+            $connections = Connection::query()
+                ->where(function ($query) use ($fiberIds, $splitterPortIds) {
+                    if ($fiberIds) {
+                        $query->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('a_type', 'FIBER')
+                                ->whereIn('a_id', $fiberIds);
+                        })->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('b_type', 'FIBER')
+                                ->whereIn('b_id', $fiberIds);
+                        });
+                    }
+                    if ($splitterPortIds) {
+                        $query->orWhere(function ($q) use ($splitterPortIds) {
+                            $q->where('a_type', 'SPLITTER_PORT')
+                                ->whereIn('a_id', $splitterPortIds);
+                        })->orWhere(function ($q) use ($splitterPortIds) {
+                            $q->where('b_type', 'SPLITTER_PORT')
+                                ->whereIn('b_id', $splitterPortIds);
+                        });
+                    }
+                })
+                ->get(['id', 'a_type', 'a_id', 'b_type', 'b_id', 'note', 'color'])
+                ->map(function ($conn) {
+                    return [
+                        'id' => $conn->id,
+                        'a_type' => $conn->a_type,
+                        'a_id' => (int) $conn->a_id,
+                        'b_type' => $conn->b_type,
+                        'b_id' => (int) $conn->b_id,
+                        'note' => $conn->note,
+                        'color' => $conn->color,
+                    ];
+                })
+                ->values();
+        }
 
         return response()->json([
             'id' => $tower->id,
             'name' => $tower->name,
+            'connections' => $connections,
             'closures' => $tower->closures->map(function ($closure) {
                 return [
                     'id' => $closure->id,
                     'name' => $closure->name,
+                    'fibers' => $closure->fibers->map(function ($fiber) {
+                        return [
+                            'id' => $fiber->id,
+                            'fiber_no' => $fiber->fiber_no,
+                            'color' => $fiber->color,
+                            'status' => $fiber->status,
+                            'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
+                            'cable_id' => $fiber->cable_id,
+                            'cable_name' => $fiber->tube?->cable?->name,
+                        ];
+                    })->values(),
                     'splitters' => $closure->splitters->map(function ($splitter) {
                         return [
                             'id' => $splitter->id,
@@ -79,6 +144,13 @@ class TowerController extends Controller
             ->all();
 
         Connection::deleteForTypeIds('SPLITTER_PORT', $portIds);
+
+        $fiberIds = DB::table('closure_fibers')
+            ->join('closures', 'closures.id', '=', 'closure_fibers.closure_id')
+            ->where('closures.tower_id', $tower->id)
+            ->pluck('closure_fibers.fiber_id')
+            ->all();
+        Connection::deleteForTypeIds('FIBER', $fiberIds);
         $tower->delete();
 
         return response()->json(['ok' => true]);
