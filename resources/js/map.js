@@ -1005,6 +1005,77 @@ async function promptInteger(label, defaultValue, options = {}) {
     return result.confirmed ? result.value : null;
 }
 
+function promptNumberPorts(options = {}) {
+    return new Promise((resolve) => {
+        openFormModal({
+            eyebrow: options.eyebrow || "Configure",
+            title: options.title || "Update",
+            content: renderNumberPortsFormMarkup({
+                title: options.formTitle || options.title || "Update",
+                subtitle: options.subtitle || "",
+                chip: options.chip || "",
+                numberLabel: options.numberLabel || "Number",
+                portsLabel: options.portsLabel || "Ports",
+                numberValue: options.number ?? "",
+                portsValue: options.ports ?? "",
+                saveText: options.saveText || "Save",
+                cancelText: options.cancelText || "Cancel",
+            }),
+            onClose: () => resolve(null),
+        });
+
+        const numberInput = document.getElementById("form-modal-number");
+        const portsInput = document.getElementById("form-modal-ports");
+        const saveBtn = document.getElementById("form-modal-save");
+        const cancelBtn = document.getElementById("form-modal-cancel");
+
+        if (numberInput) {
+            numberInput.focus();
+            numberInput.select();
+        }
+
+        const submit = async () => {
+            const number = Number.parseInt(numberInput?.value ?? "", 10);
+            const ports = Number.parseInt(portsInput?.value ?? "", 10);
+            const minNumber = options.minNumber ?? 1;
+            const maxNumber = options.maxNumber ?? 96;
+            const minPorts = options.minPorts ?? 0;
+            const maxPorts = options.maxPorts ?? 96;
+            const numberLabel = options.numberLabel || "Number";
+            const portsLabel = options.portsLabel || "Ports";
+
+            if (
+                !Number.isFinite(number) ||
+                number < minNumber ||
+                number > maxNumber
+            ) {
+                await showAlert(
+                    `${numberLabel} must be between ${minNumber} and ${maxNumber}.`,
+                    { title: "Invalid number", tone: "danger" },
+                );
+                return;
+            }
+            if (!Number.isFinite(ports) || ports < minPorts || ports > maxPorts) {
+                await showAlert(
+                    `${portsLabel} must be between ${minPorts} and ${maxPorts}.`,
+                    { title: "Invalid ports", tone: "danger" },
+                );
+                return;
+            }
+
+            closeFormModal({ skipOnClose: true });
+            resolve({ number, ports });
+        };
+
+        if (saveBtn) {
+            saveBtn.onclick = () => submit();
+        }
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
+        }
+    });
+}
+
 function showHoverPopup(e) {
     const feature = e.features?.[0];
     if (!feature) return;
@@ -2404,67 +2475,6 @@ function renderOltView(olt) {
     `;
 }
 
-function closeCabinetForms(container) {
-    if (!container) {
-        return;
-    }
-    const forms = container.querySelectorAll(".cabinet-form.is-open");
-    forms.forEach((form) => form.classList.remove("is-open"));
-}
-
-function openCabinetForm(container, formEl, defaults) {
-    if (!container || !formEl) {
-        return;
-    }
-    closeCabinetForms(container);
-    formEl.classList.add("is-open");
-    const numberInput = formEl.querySelector("[data-form-number]");
-    const portsInput = formEl.querySelector("[data-form-ports]");
-    if (defaults && numberInput) {
-        numberInput.value = String(defaults.number ?? "");
-    }
-    if (defaults && portsInput) {
-        portsInput.value = String(defaults.ports ?? "");
-    }
-    if (numberInput) {
-        numberInput.focus();
-        numberInput.select();
-    }
-}
-
-async function getCabinetFormValues(formEl, options = {}) {
-    if (!formEl) {
-        return null;
-    }
-    const numberInput = formEl.querySelector("[data-form-number]");
-    const portsInput = formEl.querySelector("[data-form-ports]");
-    const number = Number.parseInt(numberInput?.value ?? "", 10);
-    const ports = Number.parseInt(portsInput?.value ?? "", 10);
-    const minNumber = options.minNumber ?? 1;
-    const maxNumber = options.maxNumber ?? 96;
-    const minPorts = options.minPorts ?? 0;
-    const maxPorts = options.maxPorts ?? 96;
-    const numberLabel = options.numberLabel || "Number";
-    const portsLabel = options.portsLabel || "Ports";
-
-    if (!Number.isFinite(number) || number < minNumber || number > maxNumber) {
-        await showAlert(
-            `${numberLabel} must be between ${minNumber} and ${maxNumber}.`,
-            { title: "Invalid number", tone: "danger" },
-        );
-        return null;
-    }
-    if (!Number.isFinite(ports) || ports < minPorts || ports > maxPorts) {
-        await showAlert(
-            `${portsLabel} must be between ${minPorts} and ${maxPorts}.`,
-            { title: "Invalid ports", tone: "danger" },
-        );
-        return null;
-    }
-
-    return { number, ports };
-}
-
 function getNumericInputValue(input, fallback) {
     const value = Number.parseInt(input?.value ?? "", 10);
     return Number.isFinite(value) ? value : fallback;
@@ -2659,21 +2669,27 @@ async function editOdfTray(odf, trayId, siteId) {
         return;
     }
     const ports = tray.ports || [];
-    const trayNo = await promptInteger("Panel number", tray.tray_no, {
-        min: 1,
-        max: 96,
+    const values = await promptNumberPorts({
+        eyebrow: "ODF Panel",
+        title: "Edit Panel",
+        formTitle: "Edit Panel",
+        subtitle: odf.name || "ODF",
+        chip: "Panel",
+        numberLabel: "Panel number",
+        portsLabel: "Ports",
+        number: tray.tray_no,
+        ports: ports.length,
+        minNumber: 1,
+        maxNumber: 96,
+        minPorts: 0,
+        maxPorts: 96,
+        saveText: "Save Panel",
     });
-    if (trayNo === null) {
+    if (!values) {
         return;
     }
-    const portsCount = await promptInteger(
-        "Ports in this panel",
-        ports.length,
-        { min: 0, max: 96 },
-    );
-    if (portsCount === null) {
-        return;
-    }
+    const trayNo = values.number;
+    const portsCount = values.ports;
     if (portsCount < ports.length) {
         const removePorts = ports.filter((port) => port.port_no > portsCount);
         const hasConnections = removePorts.some((port) =>
@@ -2745,22 +2761,27 @@ async function editOltBoard(olt, boardId, siteId) {
         return;
     }
     const ports = board.ports || [];
-    const slotNumber = await promptInteger(
-        "Board slot number",
-        board.slot_number,
-        { min: 1, max: 96 },
-    );
-    if (slotNumber === null) {
+    const values = await promptNumberPorts({
+        eyebrow: "OLT Board",
+        title: "Edit Board",
+        formTitle: "Edit Board",
+        subtitle: olt.name || "OLT",
+        chip: "Board",
+        numberLabel: "Slot number",
+        portsLabel: "Ports",
+        number: board.slot_number,
+        ports: ports.length,
+        minNumber: 1,
+        maxNumber: 96,
+        minPorts: 0,
+        maxPorts: 96,
+        saveText: "Save Board",
+    });
+    if (!values) {
         return;
     }
-    const portsCount = await promptInteger(
-        "Ports in this board",
-        ports.length,
-        { min: 0, max: 96 },
-    );
-    if (portsCount === null) {
-        return;
-    }
+    const slotNumber = values.number;
+    const portsCount = values.ports;
     if (portsCount < ports.length) {
         const removePorts = ports.filter(
             (port) => port.port_number > portsCount,
@@ -2840,14 +2861,26 @@ function bindCabinetPanelActions(container, site) {
                 trays[0]?.ports?.length !== undefined
                     ? trays[0].ports.length
                     : 12;
-            const card = btn.closest(".cabinet-card");
-            const formEl = card?.querySelector(
-                `[data-odf-form="${odf.id}"]`,
-            );
-            openCabinetForm(container, formEl, {
+            const values = await promptNumberPorts({
+                eyebrow: "ODF Panel",
+                title: "Add Panel",
+                formTitle: "Add Panel",
+                subtitle: odf.name || "ODF",
+                chip: "Panel",
+                numberLabel: "Panel number",
+                portsLabel: "Ports",
                 number: defaultTrayNo,
                 ports: defaultPorts,
+                minNumber: 1,
+                maxNumber: 96,
+                minPorts: 0,
+                maxPorts: 96,
+                saveText: "Add Panel",
             });
+            if (!values) {
+                return;
+            }
+            await addOdfTray(odf, siteId, values.number, values.ports);
         };
     });
 
@@ -2900,14 +2933,26 @@ function bindCabinetPanelActions(container, site) {
                 boards[0]?.ports?.length !== undefined
                     ? boards[0].ports.length
                     : 16;
-            const card = btn.closest(".cabinet-card");
-            const formEl = card?.querySelector(
-                `[data-olt-form="${olt.id}"]`,
-            );
-            openCabinetForm(container, formEl, {
+            const values = await promptNumberPorts({
+                eyebrow: "OLT Board",
+                title: "Add Board",
+                formTitle: "Add Board",
+                subtitle: olt.name || "OLT",
+                chip: "Board",
+                numberLabel: "Slot number",
+                portsLabel: "Ports",
                 number: defaultSlot,
                 ports: defaultPorts,
+                minNumber: 1,
+                maxNumber: 96,
+                minPorts: 0,
+                maxPorts: 96,
+                saveText: "Add Board",
             });
+            if (!values) {
+                return;
+            }
+            await addOltBoard(olt, siteId, values.number, values.ports);
         };
     });
 
@@ -2941,56 +2986,6 @@ function bindCabinetPanelActions(container, site) {
         };
     });
 
-    const traySaveButtons = container.querySelectorAll("[data-odf-tray-save]");
-    traySaveButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const odfId = Number(btn.getAttribute("data-odf-tray-save"));
-            const odf = odfs.find((item) => item.id === odfId);
-            if (!odf) {
-                return;
-            }
-            const formEl = btn.closest(".cabinet-form");
-            const values = await getCabinetFormValues(formEl, {
-                numberLabel: "Panel number",
-                portsLabel: "Ports",
-            });
-            if (!values) {
-                return;
-            }
-            await addOdfTray(odf, siteId, values.number, values.ports);
-            closeCabinetForms(container);
-        };
-    });
-
-    const boardSaveButtons = container.querySelectorAll(
-        "[data-olt-board-save]",
-    );
-    boardSaveButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const oltId = Number(btn.getAttribute("data-olt-board-save"));
-            const olt = olts.find((item) => item.id === oltId);
-            if (!olt) {
-                return;
-            }
-            const formEl = btn.closest(".cabinet-form");
-            const values = await getCabinetFormValues(formEl, {
-                numberLabel: "Slot number",
-                portsLabel: "Ports",
-            });
-            if (!values) {
-                return;
-            }
-            await addOltBoard(olt, siteId, values.number, values.ports);
-            closeCabinetForms(container);
-        };
-    });
-
-    const cancelButtons = container.querySelectorAll(
-        "[data-cabinet-form-cancel]",
-    );
-    cancelButtons.forEach((btn) => {
-        btn.onclick = () => closeCabinetForms(container);
-    });
 }
 
 async function loadClosureFiberOptions(closureId, selectEl) {
@@ -3017,16 +3012,6 @@ async function loadClosureFiberOptions(closureId, selectEl) {
     }
 }
 
-function openClosureFiberForm(container, formEl, closureId) {
-    if (!container || !formEl) {
-        return;
-    }
-    closeCabinetForms(container);
-    formEl.classList.add("is-open");
-    const selectEl = formEl.querySelector("[data-closure-fiber-select]");
-    loadClosureFiberOptions(closureId, selectEl);
-}
-
 function bindCabinetClosureActions(container, context) {
     if (!container || !context?.type || !context?.id) {
         return;
@@ -3045,66 +3030,90 @@ function bindCabinetClosureActions(container, context) {
             const closureId = Number(
                 btn.getAttribute("data-closure-fiber-add"),
             );
-            const formEl = container.querySelector(
-                `[data-closure-fiber-form="${closureId}"]`,
-            );
-            openClosureFiberForm(container, formEl, closureId);
-        };
-    });
-
-    const fiberSaveButtons = container.querySelectorAll(
-        "[data-closure-fiber-save]",
-    );
-    fiberSaveButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const closureId = Number(
-                btn.getAttribute("data-closure-fiber-save"),
-            );
-            const formEl = container.querySelector(
-                `[data-closure-fiber-form="${closureId}"]`,
-            );
-            const selectEl = formEl?.querySelector(
-                "[data-closure-fiber-select]",
-            );
-            const fiberId = Number(selectEl?.value || "");
-            if (!fiberId) {
-                await showAlert("Select a fiber to attach.", {
-                    title: "Missing fiber",
-                    tone: "info",
-                });
+            const closures =
+                context.type === "tower"
+                    ? currentTower?.closures || []
+                    : currentManhole?.closures || [];
+            const closure = closures.find((item) => item.id === closureId);
+            if (!closure) {
                 return;
             }
-            await api(`/api/closures/${closureId}/fibers`, "POST", {
-                fiber_id: fiberId,
+            const fibers = closure.fibers || [];
+            const detachOptions = fibers.length
+                ? fibers
+                      .map((fiber) => {
+                          const label = formatFiberLabel(fiber);
+                          return `<option value="${fiber.id}">${escapeHtml(label)}</option>`;
+                      })
+                      .join("")
+                : '<option value="">No fibers assigned</option>';
+            const fallbackName =
+                context.type === "tower" ? "Box" : "Closure";
+            const closureName =
+                closure.name || `${fallbackName}-${closure.id}`;
+
+            openFormModal({
+                eyebrow: "Manage Fibers",
+                title: "Manage Fibers",
+                content: renderClosureFiberFormMarkup(
+                    closureName,
+                    detachOptions,
+                ),
             });
-            await reload();
-        };
-    });
 
-    const fiberRemoveButtons = container.querySelectorAll(
-        "[data-closure-fiber-remove]",
-    );
-    fiberRemoveButtons.forEach((btn) => {
-        btn.onclick = async () => {
-            const closureId = Number(
-                btn.getAttribute("data-closure-fiber-remove"),
-            );
-            const formEl = container.querySelector(
-                `[data-closure-fiber-form="${closureId}"]`,
-            );
-            const selectEl = formEl?.querySelector(
-                "[data-closure-fiber-detach]",
-            );
-            const fiberId = Number(selectEl?.value || "");
-            if (!fiberId) {
-                await showAlert("Select a fiber to detach.", {
-                    title: "Missing fiber",
-                    tone: "info",
-                });
-                return;
+            const attachSelect =
+                document.getElementById("form-modal-attach");
+            const detachSelect =
+                document.getElementById("form-modal-detach");
+            const attachBtn =
+                document.getElementById("form-modal-attach-save");
+            const detachBtn =
+                document.getElementById("form-modal-detach-save");
+            const closeBtn =
+                document.getElementById("form-modal-cancel");
+
+            loadClosureFiberOptions(closureId, attachSelect);
+
+            if (attachBtn) {
+                attachBtn.onclick = async () => {
+                    const fiberId = Number(attachSelect?.value || "");
+                    if (!fiberId) {
+                        await showAlert("Select a fiber to attach.", {
+                            title: "Missing fiber",
+                            tone: "info",
+                        });
+                        return;
+                    }
+                    await api(`/api/closures/${closureId}/fibers`, "POST", {
+                        fiber_id: fiberId,
+                    });
+                    await reload();
+                    closeFormModal({ skipOnClose: true });
+                };
             }
-            await api(`/api/closures/${closureId}/fibers/${fiberId}`, "DELETE");
-            await reload();
+
+            if (detachBtn) {
+                detachBtn.onclick = async () => {
+                    const fiberId = Number(detachSelect?.value || "");
+                    if (!fiberId) {
+                        await showAlert("Select a fiber to detach.", {
+                            title: "Missing fiber",
+                            tone: "info",
+                        });
+                        return;
+                    }
+                    await api(
+                        `/api/closures/${closureId}/fibers/${fiberId}`,
+                        "DELETE",
+                    );
+                    await reload();
+                    closeFormModal({ skipOnClose: true });
+                };
+            }
+
+            if (closeBtn) {
+                closeBtn.onclick = () => closeFormModal();
+            }
         };
     });
 
@@ -3147,12 +3156,6 @@ function bindCabinetClosureActions(container, context) {
         };
     });
 
-    const cancelButtons = container.querySelectorAll(
-        "[data-cabinet-form-cancel]",
-    );
-    cancelButtons.forEach((btn) => {
-        btn.onclick = () => closeCabinetForms(container);
-    });
 }
 
 function renderSplitterPorts(splitter, options = {}) {
@@ -3242,26 +3245,6 @@ function renderOdfCabinetCard(odf) {
               .join("")
         : '<div class="small">No panels yet.</div>';
 
-    const formHtml = `
-      <div class="cabinet-form" data-odf-form="${odf.id}">
-        <div class="cabinet-form__title">Add Panel</div>
-        <div class="cabinet-form__fields">
-          <div class="form-field">
-            <label class="form-label">Panel number</label>
-            <input type="number" min="1" max="96" data-form-number />
-          </div>
-          <div class="form-field">
-            <label class="form-label">Ports</label>
-            <input type="number" min="0" max="96" data-form-ports />
-          </div>
-        </div>
-        <div class="cabinet-form__actions">
-          <button class="btn btn-inline" data-odf-tray-save="${odf.id}">Add Panel</button>
-          <button class="btn btn-inline btn-ghost" data-cabinet-form-cancel>Cancel</button>
-        </div>
-      </div>
-    `;
-
     return `
       <article class="cabinet-card" data-cabinet-odf-id="${odf.id}">
         <div class="cabinet-card__head">
@@ -3276,7 +3259,6 @@ function renderOdfCabinetCard(odf) {
           </div>
         </div>
         <div class="cabinet-card__body">
-          ${formHtml}
           ${traysHtml}
         </div>
       </article>
@@ -3368,26 +3350,6 @@ function renderOltCabinetCard(olt) {
               .join("")
         : '<div class="small">No boards yet.</div>';
 
-    const formHtml = `
-      <div class="cabinet-form" data-olt-form="${olt.id}">
-        <div class="cabinet-form__title">Add Board</div>
-        <div class="cabinet-form__fields">
-          <div class="form-field">
-            <label class="form-label">Slot number</label>
-            <input type="number" min="1" max="96" data-form-number />
-          </div>
-          <div class="form-field">
-            <label class="form-label">Ports</label>
-            <input type="number" min="0" max="96" data-form-ports />
-          </div>
-        </div>
-        <div class="cabinet-form__actions">
-          <button class="btn btn-inline" data-olt-board-save="${olt.id}">Add Board</button>
-          <button class="btn btn-inline btn-ghost" data-cabinet-form-cancel>Cancel</button>
-        </div>
-      </div>
-    `;
-
     return `
       <article class="cabinet-card cabinet-card--olt" data-cabinet-olt-id="${olt.id}">
         <div class="cabinet-card__head">
@@ -3402,7 +3364,6 @@ function renderOltCabinetCard(olt) {
           </div>
         </div>
         <div class="cabinet-card__body">
-          ${formHtml}
           ${boardsHtml}
         </div>
       </article>
@@ -3509,15 +3470,6 @@ function renderClosureCabinetCard(closure, labels) {
         ? fiberGroups.map((group) => renderFiberGroup(group, closure.id)).join("")
         : '<div class="small">No fibers assigned yet.</div>';
 
-    const detachOptions = fibers.length
-        ? fibers
-              .map((fiber) => {
-                  const label = formatFiberLabel(fiber);
-                  return `<option value="${fiber.id}">${escapeHtml(label)}</option>`;
-              })
-              .join("")
-        : '<option value="">No fibers assigned</option>';
-
     const splittersHtml = splitters.length
         ? splitters
               .map((splitter) => {
@@ -3535,31 +3487,6 @@ function renderClosureCabinetCard(closure, labels) {
         : '<div class="small">No splitters yet.</div>';
 
     const cardTitle = closure.name || `${labels.singular}-${closure.id}`;
-    const formHtml = `
-      <div class="cabinet-form" data-closure-fiber-form="${closure.id}">
-        <div class="cabinet-form__title">Manage Fibers</div>
-        <div class="cabinet-form__fields">
-          <div class="form-field">
-            <label class="form-label">Attach fiber</label>
-            <select data-closure-fiber-select>
-              <option value="">Select a fiber</option>
-            </select>
-          </div>
-          <div class="form-field">
-            <label class="form-label">Detach fiber</label>
-            <select data-closure-fiber-detach>
-              ${detachOptions}
-            </select>
-          </div>
-        </div>
-        <div class="cabinet-form__actions">
-          <button class="btn btn-inline" data-closure-fiber-save="${closure.id}">Attach</button>
-          <button class="btn btn-inline btn-ghost" data-closure-fiber-remove="${closure.id}">Detach</button>
-          <button class="btn btn-inline btn-ghost" data-cabinet-form-cancel>Close</button>
-        </div>
-      </div>
-    `;
-
     return `
       <article class="cabinet-card cabinet-card--closure" data-closure-id="${closure.id}">
         <div class="cabinet-card__head">
@@ -3572,7 +3499,6 @@ function renderClosureCabinetCard(closure, labels) {
           </div>
         </div>
         <div class="cabinet-card__body">
-          ${formHtml}
           <div class="odf-tray panel-frame cabinet-closure__scope">
             <div class="panel-strip panel-strip--fiber">
               <div class="panel-strip__title">${escapeHtml(labels.singular)} Layout</div>
@@ -4193,6 +4119,182 @@ function renderCableFormMarkup(defaultName, startLabel, endLabel, pointCount) {
     `;
 }
 
+function renderSimpleNameFormMarkup(options = {}) {
+    const title = options.title || "Create";
+    const subtitle = options.subtitle || "";
+    const chip = options.chip || "";
+    const label = options.label || "Name";
+    const placeholder = options.placeholder || "Name";
+    const value = options.value || "";
+    const hint = options.hint || "";
+    const required = options.required ? '<span class="form-required">*</span>' : "";
+    const saveText = options.saveText || "Save";
+    const cancelText = options.cancelText || "Cancel";
+    const subtitleHtml = subtitle
+        ? `<div class="form-subtitle">${escapeHtml(subtitle)}</div>`
+        : "";
+    const hintHtml = hint ? `<div class="form-hint">${escapeHtml(hint)}</div>` : "";
+    const chipHtml = chip ? `<span class="form-chip">${escapeHtml(chip)}</span>` : "";
+
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">${escapeHtml(title)}</div>
+              ${subtitleHtml}
+            </div>
+            ${chipHtml}
+          </div>
+          <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="form-modal-name">${escapeHtml(label)}${required}</label>
+              <input id="form-modal-name" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(value)}" />
+              ${hintHtml}
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="form-modal-save" type="button">${escapeHtml(saveText)}</button>
+              <button class="btn btn-ghost" id="form-modal-cancel" type="button">${escapeHtml(cancelText)}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function renderNumberPortsFormMarkup(options = {}) {
+    const title = options.title || "Configure";
+    const subtitle = options.subtitle || "";
+    const chip = options.chip || "";
+    const numberLabel = options.numberLabel || "Number";
+    const portsLabel = options.portsLabel || "Ports";
+    const numberValue = options.numberValue ?? "";
+    const portsValue = options.portsValue ?? "";
+    const saveText = options.saveText || "Save";
+    const cancelText = options.cancelText || "Cancel";
+    const subtitleHtml = subtitle
+        ? `<div class="form-subtitle">${escapeHtml(subtitle)}</div>`
+        : "";
+    const chipHtml = chip ? `<span class="form-chip">${escapeHtml(chip)}</span>` : "";
+
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">${escapeHtml(title)}</div>
+              ${subtitleHtml}
+            </div>
+            ${chipHtml}
+          </div>
+          <div class="form-body">
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="form-modal-number">${escapeHtml(numberLabel)}</label>
+                <input id="form-modal-number" type="number" min="1" max="96" value="${escapeHtml(String(numberValue))}" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="form-modal-ports">${escapeHtml(portsLabel)}</label>
+                <input id="form-modal-ports" type="number" min="0" max="96" value="${escapeHtml(String(portsValue))}" />
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="form-modal-save" type="button">${escapeHtml(saveText)}</button>
+              <button class="btn btn-ghost" id="form-modal-cancel" type="button">${escapeHtml(cancelText)}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function renderConnectionFormMarkup(aLabel, bLabel, options = {}) {
+    const noteValue = options.note || "";
+    const colorOptions = (options.colors || []).map((color) => {
+        const isSelected = color.value === options.color;
+        return `
+          <button type="button" class="action-option${isSelected ? " is-selected" : ""}" data-color="${color.value}" style="--swatch:${color.value};">
+            <span class="action-option__swatch"></span>
+            <span class="action-option__label">${escapeHtml(color.label)}</span>
+          </button>
+        `;
+    });
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Connect Ports</div>
+              <div class="form-subtitle">Choose color and label for this cable.</div>
+            </div>
+            <span class="form-chip">Connection</span>
+          </div>
+          <div class="form-body">
+            <div class="odf-meta">
+              <div>A: ${escapeHtml(aLabel)}</div>
+              <div>B: ${escapeHtml(bLabel)}</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label">Fiber color<span class="form-required">*</span></label>
+              <div class="action-modal__options is-visible" id="connection-color-options">
+                ${colorOptions.join("")}
+              </div>
+              <div class="form-error" id="connection-color-error"></div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="connection-label">Label</label>
+              <input id="connection-label" placeholder="Example: ODF-1 to OLT-2" value="${escapeHtml(noteValue)}" />
+              <div class="form-hint">Leave empty to keep it unlabeled.</div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="connection-save" type="button">Connect</button>
+              <button class="btn btn-ghost" id="connection-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function renderClosureFiberFormMarkup(closureName, detachOptionsHtml) {
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Manage Fibers</div>
+              <div class="form-subtitle">Attach or detach fibers for this box.</div>
+            </div>
+            <span class="form-chip">Fiber</span>
+          </div>
+          <div class="form-body">
+            <div class="odf-meta">
+              <div>Box: ${escapeHtml(closureName)}</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="form-modal-attach">Attach fiber</label>
+              <select id="form-modal-attach">
+                <option value="">Select a fiber</option>
+              </select>
+              <div class="form-hint">Available fibers are loaded automatically.</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="form-modal-detach">Detach fiber</label>
+              <select id="form-modal-detach">
+                ${detachOptionsHtml}
+              </select>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="form-modal-attach-save" type="button">Attach</button>
+              <button class="btn btn-ghost" id="form-modal-detach-save" type="button">Detach</button>
+              <button class="btn btn-ghost" id="form-modal-cancel" type="button">Close</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
 function renderSiteDetails(site) {
     clearTrace();
     setSiteConnections(site.connections || []);
@@ -4606,12 +4708,6 @@ function renderSiteDetails(site) {
     }
 }
 
-function setAssetFormOpen(formEl, open) {
-    if (!formEl) return;
-    formEl.style.display = open ? "block" : "none";
-    formEl.classList.toggle("is-open", open);
-}
-
 function getClosurePortCount(closure) {
     const splitters = closure?.splitters || [];
     return splitters.reduce((sum, splitter) => {
@@ -4825,28 +4921,6 @@ function renderManholeDetails(manhole) {
           </div>
         </div>
       </div>
-      <div id="closure-form" class="asset-form" style="display:none;">
-        <div class="form-card">
-          <div class="form-head">
-            <div>
-              <div class="form-title">Create Closure</div>
-              <div class="form-subtitle">Add a splice enclosure to this manhole.</div>
-            </div>
-            <span class="form-chip">Closure</span>
-          </div>
-          <div class="form-body">
-            <div class="form-field">
-              <label class="form-label" for="closure-name">Name<span class="form-required">*</span></label>
-              <input id="closure-name" placeholder="Closure name" value="${escapeHtml(closureNameDefault)}" />
-              <div class="form-hint">Use a short label for trace and inventory.</div>
-            </div>
-            <div class="form-actions">
-              <button class="btn" id="closure-save" type="button">Save Closure</button>
-              <button class="btn btn-ghost" id="closure-cancel" type="button">Cancel</button>
-            </div>
-          </div>
-        </div>
-      </div>
       <h4 class="section-title">${labels.plural}</h4>
       <div id="closure-list">${closuresHtml}</div>
       <div id="closure-view"></div>
@@ -4854,16 +4928,46 @@ function renderManholeDetails(manhole) {
     `;
 
     const addBtn = document.getElementById("closure-add-btn");
-    const form = document.getElementById("closure-form");
-    if (addBtn && form) {
+    if (addBtn) {
         addBtn.onclick = () => {
-            const open = form.style.display === "none";
-            setAssetFormOpen(form, open);
+            openFormModal({
+                eyebrow: "Create",
+                title: "Create Closure",
+                content: renderSimpleNameFormMarkup({
+                    title: "Create Closure",
+                    subtitle: "Add a splice enclosure to this manhole.",
+                    chip: "Closure",
+                    label: "Name",
+                    placeholder: "Closure name",
+                    value: closureNameDefault,
+                    hint: "Use a short label for trace and inventory.",
+                    required: true,
+                    saveText: "Save Closure",
+                }),
+            });
+
+            const nameInput = document.getElementById("form-modal-name");
+            const saveBtn = document.getElementById("form-modal-save");
+            const cancelBtn = document.getElementById("form-modal-cancel");
+            if (nameInput) {
+                nameInput.focus();
+                nameInput.select();
+            }
+            if (cancelBtn) {
+                cancelBtn.onclick = () => closeFormModal();
+            }
+            if (saveBtn) {
+                saveBtn.onclick = async () => {
+                    const name =
+                        nameInput?.value?.trim() || "Closure";
+                    await api(`/api/manholes/${manhole.id}/closures`, "POST", {
+                        name,
+                    });
+                    await loadManholeDetails(manhole.id);
+                    closeFormModal({ skipOnClose: true });
+                };
+            }
         };
-    }
-    const cancelBtn = document.getElementById("closure-cancel");
-    if (cancelBtn && form) {
-        cancelBtn.onclick = () => setAssetFormOpen(form, false);
     }
 
     const deleteBtn = document.getElementById("manhole-delete-btn");
@@ -4879,18 +4983,6 @@ function renderManholeDetails(manhole) {
             await loadFeatures();
             await ensureLayers();
             clearDetails();
-        };
-    }
-
-    const saveBtn = document.getElementById("closure-save");
-    if (saveBtn) {
-        saveBtn.onclick = async () => {
-            const name =
-                document.getElementById("closure-name").value || "Closure";
-            await api(`/api/manholes/${manhole.id}/closures`, "POST", {
-                name,
-            });
-            await loadManholeDetails(manhole.id);
         };
     }
 
@@ -4948,28 +5040,6 @@ function renderTowerDetails(tower) {
           </div>
         </div>
       </div>
-      <div id="tower-closure-form" class="asset-form" style="display:none;">
-        <div class="form-card">
-          <div class="form-head">
-            <div>
-              <div class="form-title">Create Box</div>
-              <div class="form-subtitle">Add a fiber box mounted on this tower.</div>
-            </div>
-            <span class="form-chip">Box</span>
-          </div>
-          <div class="form-body">
-            <div class="form-field">
-              <label class="form-label" for="tower-closure-name">Name<span class="form-required">*</span></label>
-              <input id="tower-closure-name" placeholder="Box name" value="${escapeHtml(boxNameDefault)}" />
-              <div class="form-hint">Use a short label for trace and inventory.</div>
-            </div>
-            <div class="form-actions">
-              <button class="btn" id="tower-closure-save" type="button">Save Box</button>
-              <button class="btn btn-ghost" id="tower-closure-cancel" type="button">Cancel</button>
-            </div>
-          </div>
-        </div>
-      </div>
       <h4 class="section-title">${labels.plural}</h4>
       <div id="tower-closure-list">${closuresHtml}</div>
       <div id="closure-view"></div>
@@ -4977,16 +5047,45 @@ function renderTowerDetails(tower) {
     `;
 
     const addBtn = document.getElementById("tower-closure-add-btn");
-    const form = document.getElementById("tower-closure-form");
-    if (addBtn && form) {
+    if (addBtn) {
         addBtn.onclick = () => {
-            const open = form.style.display === "none";
-            setAssetFormOpen(form, open);
+            openFormModal({
+                eyebrow: "Create",
+                title: "Create Box",
+                content: renderSimpleNameFormMarkup({
+                    title: "Create Box",
+                    subtitle: "Add a fiber box mounted on this tower.",
+                    chip: "Box",
+                    label: "Name",
+                    placeholder: "Box name",
+                    value: boxNameDefault,
+                    hint: "Use a short label for trace and inventory.",
+                    required: true,
+                    saveText: "Save Box",
+                }),
+            });
+
+            const nameInput = document.getElementById("form-modal-name");
+            const saveBtn = document.getElementById("form-modal-save");
+            const cancelBtn = document.getElementById("form-modal-cancel");
+            if (nameInput) {
+                nameInput.focus();
+                nameInput.select();
+            }
+            if (cancelBtn) {
+                cancelBtn.onclick = () => closeFormModal();
+            }
+            if (saveBtn) {
+                saveBtn.onclick = async () => {
+                    const name = nameInput?.value?.trim() || "Box";
+                    await api(`/api/towers/${tower.id}/closures`, "POST", {
+                        name,
+                    });
+                    await loadTowerDetails(tower.id);
+                    closeFormModal({ skipOnClose: true });
+                };
+            }
         };
-    }
-    const cancelBtn = document.getElementById("tower-closure-cancel");
-    if (cancelBtn && form) {
-        cancelBtn.onclick = () => setAssetFormOpen(form, false);
     }
 
     const traceBtn = document.getElementById("tower-trace");
@@ -5009,18 +5108,6 @@ function renderTowerDetails(tower) {
             await loadFeatures();
             await ensureLayers();
             clearDetails();
-        };
-    }
-
-    const saveBtn = document.getElementById("tower-closure-save");
-    if (saveBtn) {
-        saveBtn.onclick = async () => {
-            const name =
-                document.getElementById("tower-closure-name").value || "Box";
-            await api(`/api/towers/${tower.id}/closures`, "POST", {
-                name,
-            });
-            await loadTowerDetails(tower.id);
         };
     }
 
@@ -5477,84 +5564,160 @@ function renderForm(html) {
 }
 
 function assetCreateForm(kind, lngLat) {
-    if (kind === "site") {
-        renderForm(`
-      <h4>Add Site</h4>
-      <input id="name" placeholder="Site name" />
-      <button class="btn" id="save">Save</button>
-    `);
-        document.getElementById("save").onclick = async () => {
-            await api("/api/sites", "POST", {
-                name: document.getElementById("name").value || "New Site",
-                type: "SITE",
-                lng: lngLat.lng,
-                lat: lngLat.lat,
-            });
-
-            await loadFeatures();
-            await ensureLayers();
-            setTool(null);
-        };
+    if (!kind) {
+        return;
     }
 
-    if (kind === "manhole") {
-        renderForm(`
-      <h4>Add Manhole</h4>
-      <input id="name" placeholder="Manhole name (optional)" />
-      <button class="btn" id="save">Save</button>
-    `);
-        document.getElementById("save").onclick = async () => {
-            await api("/api/manholes", "POST", {
-                name: document.getElementById("name").value || null,
-                lng: lngLat.lng,
-                lat: lngLat.lat,
-            });
+    const baseConfig = {
+        site: {
+            title: "Create Site",
+            chip: "Site",
+            label: "Site name",
+            placeholder: "Site name",
+            hint: "Label shown on the map and cabinet.",
+            required: true,
+            saveText: "Save Site",
+        },
+        manhole: {
+            title: "Create Manhole",
+            chip: "Manhole",
+            label: "Manhole name",
+            placeholder: "Manhole name",
+            hint: "Leave empty to auto-name.",
+            required: false,
+            saveText: "Save Manhole",
+        },
+        tower: {
+            title: "Create Tower",
+            chip: "Tower",
+            label: "Tower name",
+            placeholder: "Tower name",
+            hint: "Leave empty to auto-name.",
+            required: false,
+            saveText: "Save Tower",
+        },
+        building: {
+            title: "Create Building",
+            chip: "Building",
+            label: "Building name",
+            placeholder: "Building name",
+            hint: "Leave empty to auto-name.",
+            required: false,
+            saveText: "Save Building",
+        },
+    };
 
-            await loadFeatures();
-            await ensureLayers();
-            setTool(null);
-        };
-    }
-
-    if (kind === "tower") {
-        renderForm(`
-      <h4>Add Tower</h4>
-      <input id="name" placeholder="Tower name (optional)" />
-      <button class="btn" id="save">Save</button>
-    `);
-        document.getElementById("save").onclick = async () => {
-            await api("/api/towers", "POST", {
-                name: document.getElementById("name").value || null,
-                lng: lngLat.lng,
-                lat: lngLat.lat,
-            });
-
-            await loadFeatures();
-            await ensureLayers();
-            setTool(null);
-        };
+    const config = baseConfig[kind];
+    if (!config) {
+        return;
     }
 
     if (kind === "building") {
-        renderForm(`
-      <h4>Add Building</h4>
-      <input id="name" placeholder="Building name (optional)" />
-      <input id="cust" type="number" min="1" value="1" placeholder="Customers count" />
-      <button class="btn" id="save">Save</button>
-    `);
-        document.getElementById("save").onclick = async () => {
-            await api("/api/buildings", "POST", {
-                name: document.getElementById("name").value || null,
-                customers_count: parseInt(
-                    document.getElementById("cust").value || "1",
+        openFormModal({
+            eyebrow: "Create",
+            title: config.title,
+            content: `
+            <div class="asset-form asset-form--modal">
+              <div class="form-card">
+                <div class="form-head">
+                  <div>
+                    <div class="form-title">${escapeHtml(config.title)}</div>
+                    <div class="form-subtitle">Set the building details before saving.</div>
+                  </div>
+                  <span class="form-chip">${escapeHtml(config.chip)}</span>
+                </div>
+                <div class="form-body">
+                  <div class="form-field">
+                    <label class="form-label" for="form-modal-name">${escapeHtml(
+                        config.label,
+                    )}</label>
+                    <input id="form-modal-name" placeholder="${escapeHtml(
+                        config.placeholder,
+                    )}" />
+                    <div class="form-hint">${escapeHtml(config.hint)}</div>
+                  </div>
+                  <div class="form-field">
+                    <label class="form-label" for="form-modal-customers">Customers</label>
+                    <input id="form-modal-customers" type="number" min="1" value="1" />
+                    <div class="form-hint">Number of customers served by this building.</div>
+                  </div>
+                  <div class="form-actions">
+                    <button class="btn" id="form-modal-save" type="button">${escapeHtml(
+                        config.saveText,
+                    )}</button>
+                    <button class="btn btn-ghost" id="form-modal-cancel" type="button">Cancel</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `,
+        });
+    } else {
+        openFormModal({
+            eyebrow: "Create",
+            title: config.title,
+            content: renderSimpleNameFormMarkup({
+                title: config.title,
+                subtitle: "Set the asset name before saving.",
+                chip: config.chip,
+                label: config.label,
+                placeholder: config.placeholder,
+                hint: config.hint,
+                required: config.required,
+                saveText: config.saveText,
+            }),
+        });
+    }
+
+    const nameInput = document.getElementById("form-modal-name");
+    const customersInput = document.getElementById("form-modal-customers");
+    const saveBtn = document.getElementById("form-modal-save");
+    const cancelBtn = document.getElementById("form-modal-cancel");
+    if (nameInput) {
+        nameInput.focus();
+        nameInput.select();
+    }
+    if (cancelBtn) {
+        cancelBtn.onclick = () => closeFormModal();
+    }
+    if (saveBtn) {
+        saveBtn.onclick = async () => {
+            const nameValue = nameInput?.value?.trim() || "";
+            if (kind === "site") {
+                await api("/api/sites", "POST", {
+                    name: nameValue || "New Site",
+                    type: "SITE",
+                    lng: lngLat.lng,
+                    lat: lngLat.lat,
+                });
+            } else if (kind === "manhole") {
+                await api("/api/manholes", "POST", {
+                    name: nameValue || null,
+                    lng: lngLat.lng,
+                    lat: lngLat.lat,
+                });
+            } else if (kind === "tower") {
+                await api("/api/towers", "POST", {
+                    name: nameValue || null,
+                    lng: lngLat.lng,
+                    lat: lngLat.lat,
+                });
+            } else if (kind === "building") {
+                const customers = Number.parseInt(
+                    customersInput?.value ?? "1",
                     10,
-                ),
-                lng: lngLat.lng,
-                lat: lngLat.lat,
-            });
+                );
+                await api("/api/buildings", "POST", {
+                    name: nameValue || null,
+                    customers_count: Number.isFinite(customers) ? customers : 1,
+                    lng: lngLat.lng,
+                    lat: lngLat.lat,
+                });
+            }
 
             await loadFeatures();
             await ensureLayers();
+            closeFormModal({ skipOnClose: true });
             setTool(null);
         };
     }
@@ -5582,35 +5745,76 @@ async function confirmConnection(a, b) {
     });
 }
 
-async function promptConnectionNote() {
-    const value = await promptText("Add a label for this connection (optional).", {
-        title: "Cable label",
-        confirmText: "Save",
-        cancelText: "Skip",
-        label: "Label",
-        placeholder: "Example: ODF-1 to OLT-2",
-        hint: "Leave empty to keep it unlabeled.",
-        required: false,
-    });
-    if (!value) {
-        return null;
-    }
-    const trimmed = value.trim();
-    return trimmed ? trimmed : null;
-}
+function promptConnectionDetails(aLabel, bLabel, defaults = {}) {
+    return new Promise((resolve) => {
+        const defaultColor = defaults.color || DEFAULT_CONN_COLOR;
+        openFormModal({
+            eyebrow: "Connection",
+            title: "Connect Ports",
+            content: renderConnectionFormMarkup(aLabel, bLabel, {
+                color: defaultColor,
+                note: defaults.note || "",
+                colors: FIBER_COLORS,
+            }),
+            onClose: () => resolve({ confirmed: false }),
+        });
 
-async function promptConnectionColor() {
-    const result = await openActionModal({
-        title: "Fiber color",
-        message: "Choose a fiber color for this connection.",
-        confirmText: "Use color",
-        cancelText: "Cancel",
-        tone: "info",
-        eyebrow: "Fiber color",
-        choices: FIBER_COLORS,
-        requireChoice: true,
+        const optionsWrap = document.getElementById(
+            "connection-color-options",
+        );
+        const errorEl = document.getElementById("connection-color-error");
+        const noteInput = document.getElementById("connection-label");
+        const saveBtn = document.getElementById("connection-save");
+        const cancelBtn = document.getElementById("connection-cancel");
+        let selectedColor = defaultColor;
+
+        const setSelected = (value) => {
+            selectedColor = value;
+            const buttons = optionsWrap
+                ? Array.from(optionsWrap.querySelectorAll(".action-option"))
+                : [];
+            buttons.forEach((btn) => {
+                btn.classList.toggle(
+                    "is-selected",
+                    btn.dataset.color === value,
+                );
+            });
+            if (errorEl) {
+                errorEl.textContent = "";
+                errorEl.classList.remove("is-visible");
+            }
+        };
+
+        if (optionsWrap) {
+            const buttons = optionsWrap.querySelectorAll(".action-option");
+            buttons.forEach((btn) => {
+                btn.onclick = () => setSelected(btn.dataset.color || "");
+            });
+        }
+
+        const submit = () => {
+            if (!selectedColor) {
+                if (errorEl) {
+                    errorEl.textContent = "Choose a color.";
+                    errorEl.classList.add("is-visible");
+                }
+                return;
+            }
+            const rawNote = noteInput?.value ?? "";
+            const note = rawNote.trim() ? rawNote.trim() : null;
+            closeFormModal({ skipOnClose: true });
+            resolve({ confirmed: true, color: selectedColor, note });
+        };
+
+        if (saveBtn) {
+            saveBtn.onclick = () => submit();
+        }
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
+        }
+
+        setSelected(selectedColor);
     });
-    return result.confirmed ? result.value : null;
 }
 
 function findConnectionForPort(type, id) {
@@ -5877,13 +6081,17 @@ async function handleConnectClick(type, id, label, closureId = null) {
         updateConnectStatus("Connection cancelled.");
         return;
     }
-    const color = await promptConnectionColor();
-    if (!color) {
+    const details = await promptConnectionDetails(
+        formatEndpointLabel(a.type, a.id, a.label),
+        formatEndpointLabel(b.type, b.id, b.label),
+    );
+    if (!details?.confirmed || !details.color) {
         clearPendingConnection();
         updateConnectStatus("Connection cancelled.");
         return;
     }
-    const note = await promptConnectionNote();
+    const color = details.color;
+    const note = details.note || null;
     try {
         const created = await connectEndpoints(a, b, note, color);
         clearPendingConnection();
