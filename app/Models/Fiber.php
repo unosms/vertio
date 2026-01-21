@@ -22,7 +22,7 @@ class Fiber extends Model
 
     public function closures(): BelongsToMany
     {
-        return $this->belongsToMany(ManholeClosure::class, 'closure_fibers')
+        return $this->belongsToMany(ManholeClosure::class, 'closure_fibers', 'fiber_id', 'closure_id')
             ->withTimestamps();
     }
 }

@@ -1549,6 +1549,21 @@ function canAcceptConnection(type, id, otherType) {
     return !connections.some((conn) => conn.otherType === otherType);
 }
 
+function isOdfCableViewActive() {
+    return cabinetView === "odf-cable";
+}
+
+function isOdfCableEndpointAllowed(type) {
+    return type === "FIBER" || type === "ODF_PORT";
+}
+
+function isOdfCablePairAllowed(aType, bType) {
+    return (
+        (aType === "FIBER" && bType === "ODF_PORT") ||
+        (aType === "ODF_PORT" && bType === "FIBER")
+    );
+}
+
 function schedulePortWireRender() {
     if (wireRenderHandle) {
         return;
@@ -1880,6 +1895,7 @@ function handleCabinetSortDragStart(event, item) {
             ) || [],
         ).map((el) => el.dataset.sortId),
     };
+    event.stopPropagation();
     item.classList.add("is-sort-dragging");
     setCabinetSortActive(true);
     if (event.dataTransfer) {
@@ -1898,6 +1914,7 @@ function handleCabinetSortDragOver(event, item) {
     if (cabinetSortDrag.item === item) {
         return;
     }
+    event.stopPropagation();
     event.preventDefault();
     const rect = item.getBoundingClientRect();
     const before = event.clientY < rect.top + rect.height / 2;
@@ -5516,6 +5533,14 @@ async function handleConnectClick(type, id, label, closureId = null) {
         });
         return;
     }
+    if (isOdfCableViewActive() && !isOdfCableEndpointAllowed(type)) {
+        await showAlert("Only fiber to ODF port connections are allowed here.", {
+            title: "Invalid selection",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        return;
+    }
 
     if (!canSelectEndpoint(type, id)) {
         updateConnectStatus("Port is already connected.");
@@ -5535,6 +5560,16 @@ async function handleConnectClick(type, id, label, closureId = null) {
 
     const a = pendingConnection;
     const b = { type, id, label, closureId };
+    if (isOdfCableViewActive() && !isOdfCablePairAllowed(a.type, b.type)) {
+        await showAlert("Connect fibers only to ODF ports on this page.", {
+            title: "Connection blocked",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        clearPendingConnection();
+        updateConnectStatus("Connection cancelled.");
+        return;
+    }
     if (
         a.closureId &&
         b.closureId &&
@@ -5649,6 +5684,9 @@ function handlePortDragOver(event, node) {
     if (!target || !isConnectableType(target.type)) {
         return;
     }
+    if (isOdfCableViewActive() && !isOdfCablePairAllowed(dragSource.type, target.type)) {
+        return;
+    }
     if (
         dragSource?.closureId &&
         target.closureId &&
@@ -5687,6 +5725,11 @@ async function handlePortDrop(event, node) {
     }
     const target = getPortData(node);
     if (!target || !isConnectableType(target.type)) {
+        return;
+    }
+    if (isOdfCableViewActive() && !isOdfCablePairAllowed(source.type, target.type)) {
+        updateConnectStatus("Only fiber to ODF port connections are allowed.");
+        clearDragState();
         return;
     }
     if (
