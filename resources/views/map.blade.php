@@ -1819,6 +1819,13 @@
             <circle cx="12" cy="7" r="1" fill="currentColor" stroke="none"></circle>
           </svg>
         </button>
+        <button class="sidebar__btn" data-sidebar-tool="manual" data-tooltip="User Manual" aria-label="User Manual" aria-pressed="false">
+          <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="5" width="16" height="14" rx="2"></rect>
+            <line x1="8" y1="9" x2="16" y2="9"></line>
+            <line x1="8" y1="13" x2="16" y2="13"></line>
+          </svg>
+        </button>
         <button class="sidebar__btn" data-sidebar-tool="edit" data-tooltip="Add / Edit" aria-label="Add / Edit" aria-pressed="false">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 20l4.5-1 9-9-3.5-3.5-9 9L4 20z"></path>
@@ -1909,6 +1916,51 @@
                 <li>Click ODF, OLT, or splitter ports to trace a path.</li>
                 <li>Press Esc or right-click to cancel the active tool.</li>
                 <li>Use Clear to exit the current tool.</li>
+              </ul>
+            </div>
+          </section>
+
+          <section class="panel-view" data-panel="manual">
+            <div class="section-head">
+              <h3>User Manual</h3>
+            </div>
+            <div class="card">
+              <h4 class="section-title">Getting started</h4>
+              <ul class="help-list">
+                <li>Use the sidebar to switch between Info, Add / Edit, and Connect.</li>
+                <li>Pick a tool, then click the map to place assets.</li>
+                <li>Press Esc or right-click to cancel the active tool.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h4 class="section-title">Draw cable</h4>
+              <ul class="help-list">
+                <li>Select Draw Cable, then click the start asset.</li>
+                <li>Click route points to shape the path.</li>
+                <li>Click the end asset to finish.</li>
+                <li>Right-click or Backspace/Delete to undo the last point.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h4 class="section-title">Connect ports</h4>
+              <ul class="help-list">
+                <li>Open cabinet view from a site, tower, manhole, or building.</li>
+                <li>Drag from a port to another port to connect.</li>
+                <li>Hover a port to highlight its cable and label.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h4 class="section-title">Move and search</h4>
+              <ul class="help-list">
+                <li>Select Move Asset, then drag a pin to reposition it.</li>
+                <li>Use the search box to jump to a location.</li>
+                <li>Use Layers to hide or show map items.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h4 class="section-title">Trace</h4>
+              <ul class="help-list">
+                <li>Click a port in the cabinet to trace a route.</li>
               </ul>
             </div>
           </section>

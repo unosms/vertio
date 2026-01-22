@@ -101,6 +101,7 @@ const TOOL_LABELS = {
 const SIDEBAR_TOOL_LABELS = {
     layers: "Layers",
     info: "Info",
+    manual: "User Manual",
     edit: "Add / Edit",
     connect: "Connect / Splice",
     reports: "Reports",
