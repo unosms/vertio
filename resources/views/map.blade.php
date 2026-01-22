@@ -1737,6 +1737,94 @@
       gap: 6px;
     }
 
+    .manual-hero {
+      display: grid;
+      gap: 10px;
+    }
+    .manual-hero__title { font-size: 18px; font-weight: 700; color: #0f172a; }
+    .manual-hero__sub { font-size: 12px; color: var(--muted); line-height: 1.6; }
+    .manual-grid {
+      display: grid;
+      gap: 12px;
+    }
+    .manual-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 14px;
+      display: grid;
+      gap: 10px;
+      box-shadow: 0 10px 20px rgba(15, 23, 42, 0.08);
+    }
+    .manual-card__title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .manual-card__desc {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .manual-steps {
+      display: grid;
+      gap: 10px;
+    }
+    .manual-step {
+      display: grid;
+      grid-template-columns: 24px 1fr;
+      gap: 10px;
+      align-items: start;
+      font-size: 12px;
+      color: #0f172a;
+    }
+    .manual-step__badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 10px;
+      background: #0f172a;
+      color: #f8fafc;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .manual-figure {
+      width: 100%;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #f8fafc, #eef2ff);
+      border: 1px solid #e2e8f0;
+      padding: 10px;
+      display: grid;
+      place-items: center;
+    }
+    .manual-figure svg { width: 100%; max-width: 260px; height: auto; }
+    .manual-shortcuts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .manual-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: #0f172a;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid #e2e8f0;
+    }
+    .manual-chip code {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 10px;
+    }
+
     @media (max-width: 960px) {
       #app {
         grid-template-columns: 1fr;
@@ -1924,44 +2012,178 @@
             <div class="section-head">
               <h3>User Manual</h3>
             </div>
-            <div class="card">
-              <h4 class="section-title">Getting started</h4>
-              <ul class="help-list">
-                <li>Use the sidebar to switch between Info, Add / Edit, and Connect.</li>
-                <li>Pick a tool, then click the map to place assets.</li>
-                <li>Press Esc or right-click to cancel the active tool.</li>
-              </ul>
-            </div>
-            <div class="card">
-              <h4 class="section-title">Draw cable</h4>
-              <ul class="help-list">
-                <li>Select Draw Cable, then click the start asset.</li>
-                <li>Click route points to shape the path.</li>
-                <li>Click the end asset to finish.</li>
-                <li>Right-click or Backspace/Delete to undo the last point.</li>
-              </ul>
-            </div>
-            <div class="card">
-              <h4 class="section-title">Connect ports</h4>
-              <ul class="help-list">
-                <li>Open cabinet view from a site, tower, manhole, or building.</li>
-                <li>Drag from a port to another port to connect.</li>
-                <li>Hover a port to highlight its cable and label.</li>
-              </ul>
-            </div>
-            <div class="card">
-              <h4 class="section-title">Move and search</h4>
-              <ul class="help-list">
-                <li>Select Move Asset, then drag a pin to reposition it.</li>
-                <li>Use the search box to jump to a location.</li>
-                <li>Use Layers to hide or show map items.</li>
-              </ul>
-            </div>
-            <div class="card">
-              <h4 class="section-title">Trace</h4>
-              <ul class="help-list">
-                <li>Click a port in the cabinet to trace a route.</li>
-              </ul>
+            <div class="manual-grid">
+              <div class="manual-card">
+                <div class="manual-hero">
+                  <div class="manual-hero__title">Fiber Studio Manual</div>
+                  <div class="manual-hero__sub">
+                    This guide walks you through the full workflow: place assets, draw cables,
+                    connect ports, and trace fibers. Everything is visual and interactive.
+                  </div>
+                  <div class="manual-shortcuts">
+                    <span class="manual-chip">Cancel tool <code>Esc</code></span>
+                    <span class="manual-chip">Undo cable point <code>Backspace</code></span>
+                    <span class="manual-chip">Quick cancel <code>Right Click</code></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="manual-card">
+                <div class="manual-card__title">1) Place assets on the map</div>
+                <div class="manual-card__desc">
+                  Use <strong>Add / Edit</strong> to place Sites, Towers, Manholes, and Buildings.
+                  Click once to choose the location, then fill in the form.
+                </div>
+                <div class="manual-steps">
+                  <div class="manual-step">
+                    <span class="manual-step__badge">1</span>
+                    <span>Open the sidebar and select <strong>Add / Edit</strong>.</span>
+                  </div>
+                  <div class="manual-step">
+                    <span class="manual-step__badge">2</span>
+                    <span>Pick <strong>Add Site</strong>, <strong>Add Tower</strong>, or <strong>Add Manhole</strong>.</span>
+                  </div>
+                  <div class="manual-step">
+                    <span class="manual-step__badge">3</span>
+                    <span>Click the map to drop the pin, then save the details.</span>
+                  </div>
+                </div>
+                <div class="manual-figure" aria-hidden="true">
+                  <svg viewBox="0 0 320 140" role="img">
+                    <rect x="10" y="10" width="300" height="120" rx="18" fill="#f8fafc" stroke="#e2e8f0"></rect>
+                    <circle cx="80" cy="70" r="18" fill="#f97316"></circle>
+                    <circle cx="160" cy="70" r="18" fill="#22c55e"></circle>
+                    <circle cx="240" cy="70" r="18" fill="#0f766e"></circle>
+                    <path d="M80 50 l6 14 h-12 z" fill="#fff"></path>
+                    <path d="M160 56 v26" stroke="#fff" stroke-width="4" stroke-linecap="round"></path>
+                    <path d="M240 58 a12 12 0 1 0 0.1 0" stroke="#fff" stroke-width="4" fill="none"></path>
+                    <text x="80" y="110" text-anchor="middle" font-size="10" fill="#64748b">Site</text>
+                    <text x="160" y="110" text-anchor="middle" font-size="10" fill="#64748b">Tower</text>
+                    <text x="240" y="110" text-anchor="middle" font-size="10" fill="#64748b">Manhole</text>
+                  </svg>
+                </div>
+              </div>
+
+              <div class="manual-card">
+                <div class="manual-card__title">2) Draw a cable between assets</div>
+                <div class="manual-card__desc">
+                  Use <strong>Draw Cable</strong> to create the cable route. The cable snaps to
+                  the asset pins automatically.
+                </div>
+                <div class="manual-steps">
+                  <div class="manual-step">
+                    <span class="manual-step__badge">1</span>
+                    <span>Select <strong>Connect / Splice</strong> then <strong>Draw Cable</strong>.</span>
+                  </div>
+                  <div class="manual-step">
+                    <span class="manual-step__badge">2</span>
+                    <span>Click the start asset, then click route points to shape the path.</span>
+                  </div>
+                  <div class="manual-step">
+                    <span class="manual-step__badge">3</span>
+                    <span>Click the end asset, set tube/core counts, and save.</span>
+                  </div>
+                </div>
+                <div class="manual-figure" aria-hidden="true">
+                  <svg viewBox="0 0 320 140" role="img">
+                    <rect x="12" y="12" width="296" height="116" rx="16" fill="#f8fafc" stroke="#e2e8f0"></rect>
+                    <circle cx="70" cy="85" r="16" fill="#f97316"></circle>
+                    <circle cx="250" cy="55" r="16" fill="#22c55e"></circle>
+                    <path d="M70 85 C120 20, 200 120, 250 55" stroke="#0f172a" stroke-width="4" fill="none"></path>
+                    <circle cx="150" cy="65" r="5" fill="#0f172a"></circle>
+                    <circle cx="200" cy="85" r="5" fill="#0f172a"></circle>
+                  </svg>
+                </div>
+              </div>
+
+              <div class="manual-card">
+                <div class="manual-card__title">3) Connect ports in cabinet view</div>
+                <div class="manual-card__desc">
+                  Open the cabinet view from a site or tower, then connect ODF/OLT ports
+                  by dragging between them.
+                </div>
+                <div class="manual-steps">
+                  <div class="manual-step">
+                    <span class="manual-step__badge">1</span>
+                    <span>Open a site/tower and choose <strong>Cabinet View</strong>.</span>
+                  </div>
+                  <div class="manual-step">
+                    <span class="manual-step__badge">2</span>
+                    <span>Drag from one port to another port to create a connection.</span>
+                  </div>
+                  <div class="manual-step">
+                    <span class="manual-step__badge">3</span>
+                    <span>Hover a port to highlight its cable and label.</span>
+                  </div>
+                </div>
+                <div class="manual-figure" aria-hidden="true">
+                  <svg viewBox="0 0 320 140" role="img">
+                    <rect x="10" y="12" width="140" height="116" rx="12" fill="#0f172a"></rect>
+                    <rect x="170" y="12" width="140" height="116" rx="12" fill="#0f172a"></rect>
+                    <circle cx="60" cy="50" r="10" fill="#22c55e"></circle>
+                    <circle cx="60" cy="90" r="10" fill="#22c55e"></circle>
+                    <circle cx="210" cy="50" r="10" fill="#22c55e"></circle>
+                    <circle cx="210" cy="90" r="10" fill="#22c55e"></circle>
+                    <path d="M60 50 C120 30, 150 30, 210 50" stroke="#60a5fa" stroke-width="4" fill="none"></path>
+                    <path d="M60 90 C120 110, 150 110, 210 90" stroke="#60a5fa" stroke-width="4" fill="none"></path>
+                  </svg>
+                </div>
+              </div>
+
+              <div class="manual-card">
+                <div class="manual-card__title">4) Move assets and search</div>
+                <div class="manual-card__desc">
+                  Reposition assets using <strong>Move Asset</strong>, or use the search bar to
+                  jump to a location instantly.
+                </div>
+                <div class="manual-steps">
+                  <div class="manual-step">
+                    <span class="manual-step__badge">1</span>
+                    <span>Select <strong>Move Asset</strong> and drag the pin.</span>
+                  </div>
+                  <div class="manual-step">
+                    <span class="manual-step__badge">2</span>
+                    <span>Use the search box to focus the map on a city or address.</span>
+                  </div>
+                </div>
+                <div class="manual-figure" aria-hidden="true">
+                  <svg viewBox="0 0 320 140" role="img">
+                    <rect x="10" y="12" width="300" height="116" rx="16" fill="#f8fafc" stroke="#e2e8f0"></rect>
+                    <rect x="40" y="30" width="120" height="16" rx="8" fill="#e2e8f0"></rect>
+                    <circle cx="190" cy="80" r="18" fill="#2563eb"></circle>
+                    <path d="M190 62 l6 14 h-12 z" fill="#fff"></path>
+                    <path d="M225 80 h40" stroke="#0f172a" stroke-width="3" stroke-dasharray="4 6"></path>
+                  </svg>
+                </div>
+              </div>
+
+              <div class="manual-card">
+                <div class="manual-card__title">5) Trace fibers</div>
+                <div class="manual-card__desc">
+                  Click a port in the cabinet to trace the path across cables, closures,
+                  and splitters. The highlighted path shows the route end-to-end.
+                </div>
+                <div class="manual-steps">
+                  <div class="manual-step">
+                    <span class="manual-step__badge">1</span>
+                    <span>Open the cabinet view and click any port.</span>
+                  </div>
+                  <div class="manual-step">
+                    <span class="manual-step__badge">2</span>
+                    <span>Follow the highlighted route to see the fiber path.</span>
+                  </div>
+                </div>
+                <div class="manual-figure" aria-hidden="true">
+                  <svg viewBox="0 0 320 140" role="img">
+                    <rect x="10" y="12" width="300" height="116" rx="16" fill="#f8fafc" stroke="#e2e8f0"></rect>
+                    <circle cx="70" cy="70" r="12" fill="#22c55e"></circle>
+                    <circle cx="160" cy="40" r="10" fill="#f97316"></circle>
+                    <circle cx="240" cy="90" r="12" fill="#0f766e"></circle>
+                    <path d="M70 70 C110 20, 150 20, 160 40" stroke="#f97316" stroke-width="4" fill="none"></path>
+                    <path d="M160 40 C190 80, 220 110, 240 90" stroke="#f97316" stroke-width="4" fill="none"></path>
+                  </svg>
+                </div>
+              </div>
             </div>
           </section>
 
