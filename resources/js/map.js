@@ -67,6 +67,7 @@ let cabinetWireScopeReady = false;
 let cabinetWireObserver = null;
 let cabinetPointer = null;
 let cabinetSortDrag = null;
+let lastPointerDown = null;
 let currentSite = null;
 let currentTower = null;
 let currentManhole = null;
@@ -1760,6 +1761,72 @@ function isOdfCablePairAllowed(aType, bType) {
     );
 }
 
+function getCabinetClosures() {
+    if (cabinetAssetType === "tower") {
+        return currentTower?.closures || [];
+    }
+    if (cabinetAssetType === "manhole") {
+        return currentManhole?.closures || [];
+    }
+    if (cabinetAssetType === "building") {
+        return currentBuilding?.closures || [];
+    }
+    return [];
+}
+
+function promptClosureSelection(closures) {
+    return new Promise((resolve) => {
+        if (!closures || !closures.length) {
+            resolve(null);
+            return;
+        }
+        const options = closures.map((closure) => ({
+            value: closure.id,
+            label: closure.name || `Box-${closure.id}`,
+        }));
+        openFormModal({
+            eyebrow: "Splice",
+            title: "Choose Box",
+            content: renderSelectFormMarkup({
+                title: "Choose Box",
+                subtitle: "Select the box to place this splice.",
+                chip: "Box",
+                label: "Box",
+                options,
+                hint: "The fibers will be assigned to this box.",
+                saveText: "Select Box",
+            }),
+            onClose: () => resolve(null),
+        });
+
+        const selectEl = document.getElementById("form-modal-select");
+        const saveBtn = document.getElementById("form-modal-save");
+        const cancelBtn = document.getElementById("form-modal-cancel");
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
+        }
+        if (saveBtn) {
+            saveBtn.onclick = () => {
+                const selected = Number(selectEl?.value);
+                if (!selected) {
+                    resolve(null);
+                    closeFormModal();
+                    return;
+                }
+                closeFormModal({ skipOnClose: true });
+                resolve(selected);
+            };
+        }
+    });
+}
+
+async function assignFiberToClosure(closureId, fiber) {
+    await api(`/api/closures/${closureId}/fibers`, "POST", {
+        fiber_id: fiber.id,
+    });
+    fiber.closureId = closureId;
+}
+
 function getAutoAssignFiberTarget(a, b) {
     if (!a || !b) {
         return null;
@@ -1780,8 +1847,37 @@ function canAutoAssignFiber(a, b) {
 async function ensureFiberAssignmentForConnection(a, b) {
     const target = getAutoAssignFiberTarget(a, b);
     if (!target) {
+        if (a?.type === "FIBER" && b?.type === "FIBER" && !a.closureId && !b.closureId) {
+            const closures = getCabinetClosures();
+            if (!closures.length) {
+                await showAlert("Create or open a box to splice these fibers.", {
+                    title: "No box available",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return { proceed: false, skipConfirm: false, reload: false };
+            }
+            const closureId = await promptClosureSelection(closures);
+            if (!closureId) {
+                return { proceed: false, skipConfirm: false, reload: false };
+            }
+            try {
+                await assignFiberToClosure(closureId, a);
+                await assignFiberToClosure(closureId, b);
+            } catch (err) {
+                console.error(err);
+                await showAlert("Failed to assign fibers to the box.", {
+                    title: "Assign failed",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return { proceed: false, skipConfirm: false, reload: false };
+            }
+            return { proceed: true, skipConfirm: true, reload: true };
+        }
         return { proceed: true, skipConfirm: false, reload: false };
     }
+
     const fiberLabel = formatEndpointLabel(
         "FIBER",
         target.fiber.id,
@@ -1801,10 +1897,7 @@ async function ensureFiberAssignmentForConnection(a, b) {
         return { proceed: false, skipConfirm: false, reload: false };
     }
     try {
-        await api(`/api/closures/${target.closureId}/fibers`, "POST", {
-            fiber_id: target.fiber.id,
-        });
-        target.fiber.closureId = target.closureId;
+        await assignFiberToClosure(target.closureId, target.fiber);
     } catch (err) {
         console.error(err);
         await showAlert("Failed to assign this fiber to the box.", {
@@ -2195,9 +2288,9 @@ function handleCabinetSortDragStart(event, item) {
     if (!sortType || !sortGroup) {
         return;
     }
-    const target = event.target;
-    const blocked = target?.closest
-        ? target.closest(
+    const origin = lastPointerDown || event.target;
+    const blocked = origin?.closest
+        ? origin.closest(
               ".odf-port, .port, .cabinet-form, .panel-actions, button, input, select, textarea, a, .btn",
           )
         : null;
@@ -4459,6 +4552,54 @@ function renderSimpleNameFormMarkup(options = {}) {
     `;
 }
 
+function renderSelectFormMarkup(options = {}) {
+    const title = options.title || "Select";
+    const subtitle = options.subtitle || "";
+    const chip = options.chip || "";
+    const label = options.label || "Select";
+    const hint = options.hint || "";
+    const saveText = options.saveText || "Select";
+    const cancelText = options.cancelText || "Cancel";
+    const optionsHtml = (options.options || [])
+        .map(
+            (option) =>
+                `<option value="${option.value}">${escapeHtml(option.label)}</option>`,
+        )
+        .join("");
+    const subtitleHtml = subtitle
+        ? `<div class="form-subtitle">${escapeHtml(subtitle)}</div>`
+        : "";
+    const chipHtml = chip ? `<span class="form-chip">${escapeHtml(chip)}</span>` : "";
+    const hintHtml = hint ? `<div class="form-hint">${escapeHtml(hint)}</div>` : "";
+
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">${escapeHtml(title)}</div>
+              ${subtitleHtml}
+            </div>
+            ${chipHtml}
+          </div>
+          <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="form-modal-select">${escapeHtml(label)}</label>
+              <select id="form-modal-select">
+                ${optionsHtml}
+              </select>
+              ${hintHtml}
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="form-modal-save" type="button">${escapeHtml(saveText)}</button>
+              <button class="btn btn-ghost" id="form-modal-cancel" type="button">${escapeHtml(cancelText)}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
 function renderNumberPortsFormMarkup(options = {}) {
     const title = options.title || "Configure";
     const subtitle = options.subtitle || "";
@@ -5947,6 +6088,13 @@ initCabinetModal();
 initActionModal();
 initFormModal();
 initMapSearch();
+document.addEventListener(
+    "pointerdown",
+    (event) => {
+        lastPointerDown = event.target;
+    },
+    { capture: true },
+);
 const panelEl = document.querySelector(".panel");
 if (panelEl) {
     panelEl.addEventListener("scroll", schedulePortWireRender, {
