@@ -313,7 +313,8 @@ const hoverPopup = new maplibregl.Popup({
 let hoverPopupOpen = false;
 
 // ---- API helper ----
-async function api(url, method = "GET", body = null) {
+async function api(url, method = "GET", body = null, options = {}) {
+    const silent = options.silent === true;
     const res = await fetch(url, {
         method,
         headers: {
@@ -326,12 +327,14 @@ async function api(url, method = "GET", body = null) {
     if (!res.ok) {
         const txt = await res.text();
         console.error("API error:", url, txt);
-        await showAlert(`API error:\n${url}\n${txt.slice(0, 300)}`, {
-            title: "API error",
-            tone: "danger",
-            eyebrow: "Request failed",
-            confirmText: "Close",
-        });
+        if (!silent) {
+            await showAlert(`API error:\n${url}\n${txt.slice(0, 300)}`, {
+                title: "API error",
+                tone: "danger",
+                eyebrow: "Request failed",
+                confirmText: "Close",
+            });
+        }
         throw new Error(txt);
     }
     return res.json();
@@ -1896,9 +1899,12 @@ function promptClosureSelection(closures) {
 }
 
 async function assignFiberToClosure(closureId, fiber) {
-    await api(`/api/closures/${closureId}/fibers`, "POST", {
-        fiber_id: fiber.id,
-    });
+    await api(
+        `/api/closures/${closureId}/fibers`,
+        "POST",
+        { fiber_id: fiber.id },
+        { silent: true },
+    );
     fiber.closureId = closureId;
 }
 
@@ -4971,9 +4977,15 @@ async function openDropFiberWizard(cableId) {
     }
 
     const assigned = getAssignedFiberIds(closures);
-    const fibers = (cable.fibers || []).filter(
-        (fiber) => !assigned.has(fiber.id),
-    );
+    const fibers = (cable.fibers || []).filter((fiber) => {
+        if (assigned.has(fiber.id)) {
+            return false;
+        }
+        if (fiber.closure_id || fiber.closureId) {
+            return false;
+        }
+        return true;
+    });
     if (!fibers.length) {
         await showAlert("No free fibers available in this cable.", {
             title: "Drop fiber",
@@ -5090,10 +5102,14 @@ async function openDropFiberWizard(cableId) {
                 await assignFiberToClosure(closureId, fiber);
             } catch (err) {
                 console.error(err);
-                await showAlert("Failed to drop this fiber into the box.", {
-                    title: "Drop failed",
-                    tone: "danger",
-                });
+                await showAlert(
+                    "That fiber is already assigned to another box. Please choose a free core.",
+                    {
+                        title: "Fiber already assigned",
+                        tone: "danger",
+                        confirmText: "OK",
+                    },
+                );
                 return;
             }
 

@@ -59,6 +59,12 @@ class BuildingController extends Controller
             ->unique()
             ->values()
             ->all();
+        $fiberClosureMap = $cableFiberIds
+            ? DB::table('closure_fibers')
+                ->whereIn('fiber_id', $cableFiberIds)
+                ->pluck('closure_id', 'fiber_id')
+                ->all()
+            : [];
         $fiberIds = array_values(
             array_unique(array_merge($closureFiberIds, $cableFiberIds)),
         );
@@ -114,7 +120,7 @@ class BuildingController extends Controller
             'customers_count' => $building->customers_count,
             'connections' => $connections,
             'cables' => $cables->map(function ($cable) {
-                $fibers = $cable->fibers->map(function ($fiber) use ($cable) {
+                $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
                     return [
                         'id' => $fiber->id,
                         'fiber_no' => $fiber->fiber_no,
@@ -122,6 +128,7 @@ class BuildingController extends Controller
                         'status' => $fiber->status,
                         'tube_id' => $fiber->tube_id,
                         'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
+                        'closure_id' => $fiberClosureMap[$fiber->id] ?? null,
                         'cable_id' => $cable->id,
                         'cable_name' => $cable->name,
                     ];

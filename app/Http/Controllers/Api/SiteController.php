@@ -89,6 +89,12 @@ class SiteController extends Controller
             ->unique()
             ->values()
             ->all();
+        $fiberClosureMap = $fiberIds
+            ? DB::table('closure_fibers')
+                ->whereIn('fiber_id', $fiberIds)
+                ->pluck('closure_id', 'fiber_id')
+                ->all()
+            : [];
 
         $connections = [];
         if ($odfPortIds || $oltPortIds || $fiberIds) {
@@ -198,7 +204,7 @@ class SiteController extends Controller
                 ];
             })->values(),
             'cables' => $cables->map(function ($cable) {
-                $fibers = $cable->fibers->map(function ($fiber) use ($cable) {
+                $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
                     return [
                         'id' => $fiber->id,
                         'fiber_no' => $fiber->fiber_no,
@@ -206,6 +212,7 @@ class SiteController extends Controller
                         'status' => $fiber->status,
                         'tube_id' => $fiber->tube_id,
                         'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
+                        'closure_id' => $fiberClosureMap[$fiber->id] ?? null,
                         'cable_id' => $cable->id,
                         'cable_name' => $cable->name,
                     ];
