@@ -1869,18 +1869,48 @@
       font-size: 10px;
     }
     .planner-tube {
-      border: 1px solid #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.45);
       border-radius: 12px;
       padding: 12px;
       display: grid;
       gap: 10px;
       background: #ffffff;
+      box-shadow: var(--shadow-soft);
+    }
+    .planner-tube.is-assigned {
+      border-color: rgba(15, 118, 110, 0.55);
+      box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.12);
     }
     .planner-tube__head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      flex-wrap: wrap;
+    }
+    .planner-tube__actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .planner-drag {
+      border: 1px dashed rgba(148, 163, 184, 0.7);
+      background: rgba(148, 163, 184, 0.12);
+      color: #1f2937;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: grab;
+      user-select: none;
+    }
+    .planner-drag:active { cursor: grabbing; }
+    .planner-drag:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
     }
     .planner-tube__title {
       font-size: 12px;
@@ -1890,6 +1920,11 @@
     .planner-tube__sub {
       font-size: 11px;
       color: var(--muted);
+    }
+    .planner-tube__assigned {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
     }
     .planner-tube__split {
       display: none;
@@ -1923,6 +1958,76 @@
       font-size: 11px;
       color: var(--muted);
       line-height: 1.5;
+    }
+    .map-planner {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      width: min(420px, calc(100% - 32px));
+      max-height: calc(100% - 32px);
+      overflow: auto;
+      z-index: 25;
+    }
+    .map-planner__panel {
+      background: linear-gradient(180deg, #ffffff, #f1f5f9);
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      padding: 14px;
+      display: grid;
+      gap: 12px;
+    }
+    .map-planner__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: linear-gradient(90deg, #0a0f15, #111827);
+      color: #f8fafc;
+    }
+    .map-planner__eyebrow {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #94a3b8;
+    }
+    .map-planner__title {
+      margin: 2px 0 0;
+      font-size: 16px;
+      font-weight: 600;
+      font-family: var(--font-heading);
+    }
+    .map-planner__actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .map-planner__actions .btn.btn-ghost {
+      color: #e2e8f0;
+      border-color: rgba(148, 163, 184, 0.4);
+      background: rgba(15, 23, 42, 0.35);
+    }
+    .map-planner__actions .btn.btn-ghost:hover {
+      color: #ffffff;
+      border-color: rgba(248, 250, 252, 0.6);
+      background: rgba(15, 23, 42, 0.55);
+    }
+    .map-planner__hint {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 6px 4px 0;
+    }
+    .map-planner__hint[data-tone="active"] { color: #0f766e; }
+    .map-planner__hint[data-tone="success"] { color: #047857; }
+    .map-planner__hint[data-tone="warn"] { color: #b45309; }
+    .map-planner .asset-form { margin: 0; }
+    .map-planner .form-card {
+      border: 0;
+      box-shadow: none;
+      padding: 0;
+      background: transparent;
     }
 
     @media (max-width: 960px) {
@@ -1976,11 +2081,24 @@
         border-top: 1px solid var(--border);
         box-shadow: 0 -14px 30px rgba(15, 23, 42, 0.12);
       }
+      .map-planner {
+        top: 12px;
+        right: auto;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(92vw, 520px);
+        max-height: 60vh;
+      }
     }
 
     @media (max-width: 640px) {
       .tool-grid { grid-template-columns: 1fr; }
       .odf-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .map-planner {
+        top: auto;
+        bottom: 12px;
+        max-height: 55vh;
+      }
     }
 
     @keyframes panelFade {
