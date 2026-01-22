@@ -1,53 +1,53 @@
 import maplibregl from "maplibre-gl";
-
-const formEl = document.getElementById("form");
-const detailsEl = document.getElementById("details");
-const toolStatusEl = document.getElementById("tool-status");
-const toolButtons = document.querySelectorAll(".panel-tool-btn");
-const panelTitleEl = document.getElementById("panel-title");
-const panelViews = document.querySelectorAll("[data-panel]");
-const panelCreateView = document.getElementById("panel-create");
-const sidebarButtons = document.querySelectorAll("[data-sidebar-tool]");
-const sidebarActionButtons = document.querySelectorAll("[data-action]");
-const basemapToggleBtn = document.getElementById("basemap-toggle");
-const searchInput = document.getElementById("map-search-input");
-const searchBtn = document.getElementById("map-search-btn");
-const searchResultsEl = document.getElementById("map-search-results");
-const searchWrap = document.getElementById("map-search");
-const actionModal = document.getElementById("action-modal");
-const actionModalTitle = document.getElementById("action-modal-title");
-const actionModalMessage = document.getElementById("action-modal-message");
-const actionModalEyebrow = document.getElementById("action-modal-eyebrow");
-const actionModalCancel = document.getElementById("action-modal-cancel");
-const actionModalConfirm = document.getElementById("action-modal-confirm");
-const actionModalField = document.getElementById("action-modal-field");
-const actionModalInput = document.getElementById("action-modal-input");
-const actionModalLabel = document.getElementById("action-modal-label");
-const actionModalHint = document.getElementById("action-modal-hint");
-const actionModalError = document.getElementById("action-modal-error");
-const actionModalOptions = document.getElementById("action-modal-options");
-const formModal = document.getElementById("form-modal");
-const formModalTitle = document.getElementById("form-modal-title");
-const formModalEyebrow = document.getElementById("form-modal-eyebrow");
-const formModalBody = document.getElementById("form-modal-body");
-const layerToggles = {
-    sites: document.getElementById("layer-sites"),
-    manholes: document.getElementById("layer-manholes"),
-    towers: document.getElementById("layer-towers"),
-    buildings: document.getElementById("layer-buildings"),
-    cables: document.getElementById("layer-cables"),
-};
-const cabinetAssetTypeRaw = document.body?.dataset?.cabinetAssetType || "";
-const cabinetAssetType = cabinetAssetTypeRaw.trim().toLowerCase();
-const cabinetAssetId = Number(
-    document.body?.dataset?.cabinetAssetId ||
-        document.body?.dataset?.cabinetSiteId ||
-        "",
-);
-const cabinetViewRaw = document.body?.dataset?.cabinetView || "";
-const cabinetView = cabinetViewRaw.trim().toLowerCase();
-const isCabinetStandalone =
-    document.body?.dataset?.cabinetStandalone === "true";
+import {
+    actionModal,
+    actionModalCancel,
+    actionModalConfirm,
+    actionModalError,
+    actionModalEyebrow,
+    actionModalField,
+    actionModalHint,
+    actionModalInput,
+    actionModalLabel,
+    actionModalMessage,
+    actionModalOptions,
+    actionModalTitle,
+    basemapToggleBtn,
+    cabinetAssetId,
+    cabinetAssetType,
+    cabinetView,
+    detailsEl,
+    formEl,
+    formModal,
+    formModalBody,
+    formModalEyebrow,
+    formModalTitle,
+    isCabinetStandalone,
+    layerToggles,
+    panelCreateView,
+    panelTitleEl,
+    panelViews,
+    sidebarActionButtons,
+    sidebarButtons,
+    toolButtons,
+    toolStatusEl,
+} from "./map/elements.js";
+import {
+    ASSET_LAYER_KEYS,
+    ASSET_OPTION_LABELS,
+    ASSET_OPTION_TYPES,
+    COLOR_SWATCHES,
+    DEFAULT_CONN_COLOR,
+    FIBER_COLORS,
+    LAYER_GROUPS,
+    PIN_COLORS,
+    PIN_PATH,
+    SIDEBAR_TOOL_LABELS,
+    TOOL_LABELS,
+} from "./map/constants.js";
+import { initMapSearch } from "./map/search.js";
+import { createApi } from "./map/api.js";
+import { escapeHtml } from "./map/utils.js";
 
 let tool = null; // 'site'|'manhole'|'building'|'cable'|'connect-ports'
 let cableRoute = [];
@@ -85,43 +85,11 @@ let mapFeatureData = null;
 let traceCableIds = [];
 let traceNodeGeometry = {};
 let currentTraceHighlight = null;
-let searchDebounce = null;
-let searchMarker = null;
-let searchToken = 0;
-let searchResults = [];
 let actionModalState = null;
 let formModalState = null;
 
 let isSatellite = false;
 let activeSidebarTool = "info";
-
-const TOOL_LABELS = {
-    site: "Add Site",
-    manhole: "Add Manhole",
-    tower: "Add Tower",
-    building: "Add Building",
-    move: "Move Asset",
-    cable: "Draw Cable",
-    "connect-ports": "Connect Ports",
-};
-
-const SIDEBAR_TOOL_LABELS = {
-    layers: "Layers",
-    info: "Info",
-    manual: "User Manual",
-    edit: "Add / Edit",
-    connect: "Connect / Splice",
-    reports: "Reports",
-    settings: "Settings",
-};
-
-const LAYER_GROUPS = {
-    sites: ["sites"],
-    manholes: ["manholes"],
-    towers: ["towers"],
-    buildings: ["buildings"],
-    cables: ["cables", "cables-highlight"],
-};
 
 const layerVisibility = {
     sites: true,
@@ -131,45 +99,6 @@ const layerVisibility = {
     cables: true,
 };
 
-const PIN_COLORS = {
-    site: "#f97316",
-    manhole: "#0f766e",
-    tower: "#22c55e",
-    building: "#2563eb",
-};
-
-const DEFAULT_CONN_COLOR = "#2563eb";
-const FIBER_COLORS = [
-    { label: "Blue", value: "#2563eb" },
-    { label: "Orange", value: "#f97316" },
-    { label: "Green", value: "#22c55e" },
-    { label: "Brown", value: "#92400e" },
-    { label: "Slate", value: "#64748b" },
-    { label: "White", value: "#f8fafc" },
-    { label: "Red", value: "#ef4444" },
-    { label: "Black", value: "#111827" },
-    { label: "Yellow", value: "#facc15" },
-    { label: "Violet", value: "#8b5cf6" },
-    { label: "Rose", value: "#f43f5e" },
-    { label: "Aqua", value: "#06b6d4" },
-];
-const COLOR_SWATCHES = {
-    blue: "#2563eb",
-    orange: "#f97316",
-    green: "#22c55e",
-    brown: "#92400e",
-    slate: "#64748b",
-    white: "#f8fafc",
-    red: "#ef4444",
-    black: "#111827",
-    yellow: "#facc15",
-    violet: "#8b5cf6",
-    rose: "#f43f5e",
-    aqua: "#06b6d4",
-};
-
-const PIN_PATH =
-    "M32 2C21 2 12 11 12 22C12 36.5 32 62 32 62C32 62 52 36.5 52 22C52 11 43 2 32 2Z";
 
 function drawSiteInner(ctx, color) {
     ctx.fillStyle = color;
@@ -320,43 +249,9 @@ const hoverPopup = new maplibregl.Popup({
 let hoverPopupOpen = false;
 
 // ---- API helper ----
-async function api(url, method = "GET", body = null, options = {}) {
-    const silent = options.silent === true;
-    const res = await fetch(url, {
-        method,
-        headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-        },
-        body: body ? JSON.stringify(body) : null,
-    });
-
-    if (!res.ok) {
-        const txt = await res.text();
-        console.error("API error:", url, txt);
-        if (!silent) {
-            await showAlert(`API error:\n${url}\n${txt.slice(0, 300)}`, {
-                title: "API error",
-                tone: "danger",
-                eyebrow: "Request failed",
-                confirmText: "Close",
-            });
-        }
-        throw new Error(txt);
-    }
-    return res.json();
-}
+const api = createApi(showAlert);
 
 // ---- Details panel ----
-function escapeHtml(value) {
-    return String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
-
 function formatHoverValue(value, fallback = "-") {
     if (value === null || value === undefined || value === "") {
         return fallback;
@@ -448,155 +343,6 @@ function updateCableHighlight() {
         ["get", "id"],
         ["literal", traceCableIds],
     ]);
-}
-
-function setSearchResults(items) {
-    searchResults = items || [];
-    if (!searchResultsEl) {
-        return;
-    }
-    if (!searchResults.length) {
-        searchResultsEl.innerHTML =
-            '<div class="panel-search__empty">No results found.</div>';
-        searchResultsEl.classList.add("is-open");
-        return;
-    }
-
-    searchResultsEl.innerHTML = searchResults
-        .map((item, index) => {
-            const name = item.display_name || "Result";
-            const type = item.type || item.class || "";
-            const label = type ? `${type}` : "";
-            return `
-        <button class="panel-search__item" data-search-index="${index}" type="button">
-          ${escapeHtml(name)}
-          ${label ? `<small>${escapeHtml(label)}</small>` : ""}
-        </button>
-      `;
-        })
-        .join("");
-    searchResultsEl.classList.add("is-open");
-
-    const buttons = searchResultsEl.querySelectorAll("[data-search-index]");
-    buttons.forEach((btn) => {
-        btn.onclick = () => {
-            const idx = Number(btn.getAttribute("data-search-index"));
-            const result = searchResults[idx];
-            if (result) {
-                selectSearchResult(result);
-            }
-        };
-    });
-}
-
-function clearSearchResults() {
-    searchResults = [];
-    if (!searchResultsEl) return;
-    searchResultsEl.innerHTML = "";
-    searchResultsEl.classList.remove("is-open");
-}
-
-function setSearchMarker(lng, lat) {
-    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
-    if (!searchMarker) {
-        searchMarker = new maplibregl.Marker({ color: "#f97316" });
-    }
-    searchMarker.setLngLat([lng, lat]).addTo(map);
-}
-
-function selectSearchResult(result) {
-    const lng = Number(result.lon);
-    const lat = Number(result.lat);
-    if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
-        return;
-    }
-    map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 16) });
-    setSearchMarker(lng, lat);
-    if (searchInput) {
-        searchInput.value = result.display_name || searchInput.value;
-    }
-    clearSearchResults();
-}
-
-async function searchLocations(query) {
-    if (!query) {
-        clearSearchResults();
-        return;
-    }
-    const token = ++searchToken;
-    const url =
-        "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&addressdetails=1&q=" +
-        encodeURIComponent(query);
-    try {
-        const res = await fetch(url, {
-            headers: {
-                Accept: "application/json",
-            },
-        });
-        if (!res.ok) {
-            throw new Error(`Search failed (${res.status})`);
-        }
-        const results = await res.json();
-        if (token !== searchToken) {
-            return;
-        }
-        setSearchResults(results || []);
-    } catch (err) {
-        console.error(err);
-        if (token !== searchToken) {
-            return;
-        }
-        if (searchResultsEl) {
-            searchResultsEl.innerHTML =
-                '<div class="panel-search__empty">Search is unavailable right now.</div>';
-            searchResultsEl.classList.add("is-open");
-        }
-    }
-}
-
-function initMapSearch() {
-    if (!searchInput || !searchBtn) return;
-
-    searchBtn.onclick = () => {
-        const query = searchInput.value.trim();
-        searchLocations(query);
-    };
-
-    searchInput.addEventListener("input", () => {
-        const query = searchInput.value.trim();
-        if (!query) {
-            clearSearchResults();
-            return;
-        }
-        if (searchDebounce) {
-            window.clearTimeout(searchDebounce);
-        }
-        searchDebounce = window.setTimeout(() => {
-            searchLocations(query);
-        }, 300);
-    });
-
-    searchInput.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
-            event.preventDefault();
-            if (searchResults.length) {
-                selectSearchResult(searchResults[0]);
-                return;
-            }
-            searchLocations(searchInput.value.trim());
-        }
-        if (event.key === "Escape") {
-            clearSearchResults();
-        }
-    });
-
-    if (searchWrap) {
-        document.addEventListener("click", (event) => {
-            if (!searchWrap.contains(event.target)) {
-                clearSearchResults();
-            }
-        });
-    }
 }
 
 function updateModalLock() {
@@ -1863,13 +1609,6 @@ function getAssignedFiberIds(closures) {
     });
     return ids;
 }
-
-const ASSET_OPTION_TYPES = ["tower", "manhole", "building"];
-const ASSET_OPTION_LABELS = {
-    tower: "Towers",
-    manhole: "Manholes",
-    building: "Buildings",
-};
 
 function getAssetOptionsByType(type) {
     const key = type === "tower"
@@ -5564,6 +5303,9 @@ function closeDistributionMapPlanner(options = {}) {
     if (reopen) {
         openCurrentCabinetModal();
     }
+    window.requestAnimationFrame(() => {
+        map.resize();
+    });
 }
 
 function bindDistributionMapDragHandles(container) {
@@ -5916,7 +5658,7 @@ async function openDistributionPlanner(cableId) {
     if (!data) {
         return;
     }
-    if (!isCabinetStandalone && map) {
+    if (map) {
         openDistributionPlannerOnMap(data);
         return;
     }
@@ -5994,6 +5736,9 @@ function openDistributionPlannerOnMap(data) {
     document.body.classList.add("map-distribute-active");
     updateDistributionDropHint();
     activateDistributionMapDropZone();
+    window.requestAnimationFrame(() => {
+        map.resize();
+    });
 
     const closeBtn = panel.querySelector("#planner-close");
     if (closeBtn) {
@@ -7798,7 +7543,7 @@ initSidebar();
 initCabinetModal();
 initActionModal();
 initFormModal();
-initMapSearch();
+initMapSearch({ map, maplibregl });
 initToolShortcuts();
 document.addEventListener(
     "pointerdown",
@@ -8940,13 +8685,6 @@ function cableForm() {
         };
     }
 }
-
-const ASSET_LAYER_KEYS = {
-    site: "sites",
-    manhole: "manholes",
-    tower: "towers",
-    building: "buildings",
-};
 
 function getAssetFeature(kind, id) {
     const key = ASSET_LAYER_KEYS[kind];

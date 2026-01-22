@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&family=Sora:wght@500;600;700&display=swap" rel="stylesheet" />
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
-  @vite(['resources/js/map.js'])
+  @vite(['resources/js/map/index.js'])
   <style>
     :root {
       --bg: #e7ebf0;
@@ -1121,6 +1121,21 @@
       pointer-events: none;
       border: 0;
       box-shadow: none;
+    }
+    body.cabinet-standalone.map-distribute-active #map {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 1;
+      pointer-events: auto;
+      z-index: 10;
+    }
+    body.cabinet-standalone.map-distribute-active .cabinet-modal {
+      display: none;
+    }
+    body.map-distribute-active {
+      overflow: hidden;
     }
     body.cabinet-standalone .cabinet-modal {
       position: static;
