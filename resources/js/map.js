@@ -1823,6 +1823,32 @@ function getCabinetClosures() {
     return [];
 }
 
+function getCabinetCables() {
+    if (cabinetAssetType === "tower") {
+        return currentTower?.cables || [];
+    }
+    if (cabinetAssetType === "manhole") {
+        return currentManhole?.cables || [];
+    }
+    if (cabinetAssetType === "building") {
+        return currentBuilding?.cables || [];
+    }
+    if (cabinetAssetType === "site") {
+        return currentSite?.cables || [];
+    }
+    return [];
+}
+
+function getAssignedFiberIds(closures) {
+    const ids = new Set();
+    (closures || []).forEach((closure) => {
+        (closure.fibers || []).forEach((fiber) => {
+            ids.add(fiber.id);
+        });
+    });
+    return ids;
+}
+
 function promptClosureSelection(closures) {
     return new Promise((resolve) => {
         if (!closures || !closures.length) {
@@ -3447,6 +3473,23 @@ function bindCabinetClosureActions(container, context) {
 
 }
 
+function bindCabinetCableActions(container, context) {
+    if (!container || !context?.type || !context?.id) {
+        return;
+    }
+
+    const dropButtons = container.querySelectorAll("[data-cable-drop]");
+    dropButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const cableId = Number(btn.getAttribute("data-cable-drop"));
+            if (!cableId) {
+                return;
+            }
+            await openDropFiberWizard(cableId);
+        };
+    });
+}
+
 function renderSplitterPorts(splitter, options = {}) {
     const ports = splitter.ports || [];
     const includeInput = options.includeInput === true;
@@ -3703,7 +3746,7 @@ function renderFiberGroup(group, closureId, options = {}) {
     `;
 }
 
-function renderCableCabinetCard(cable) {
+function renderCableCabinetCard(cable, options = {}) {
     const fibers = (cable.fibers || []).map((fiber) => ({
         ...fiber,
         cable_id: cable.id,
@@ -3734,6 +3777,9 @@ function renderCableCabinetCard(cable) {
     const cableName = cable.name || `Cable-${cable.id}`;
     const tubeCount =
         cable.tube_count ?? (cable.tubes ? cable.tubes.length : "-");
+    const dropButton = options.showDrop
+        ? `<button class="btn btn-inline" data-cable-drop="${cable.id}">Drop & Split</button>`
+        : "";
     return `
       <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}" data-sort-type="cable" data-sort-id="${cable.id}" data-sort-group="cables" draggable="true">
         <div class="cabinet-card__head">
@@ -3742,6 +3788,7 @@ function renderCableCabinetCard(cable) {
           </div>
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Tubes: ${tubeCount} | Fibers: ${fibers.length}</div>
+            ${dropButton}
           </div>
         </div>
         <div class="cabinet-card__body">
@@ -4001,7 +4048,11 @@ function renderTowerCabinetModal(tower) {
     const cables = tower.cables || [];
     const stats = getClosureStats(closures);
     const cableCards = cables.length
-        ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
+        ? cables
+              .map((cable) =>
+                  renderCableCabinetCard(cable, { showDrop: true }),
+              )
+              .join("")
         : '<div class="small">No cables connected to this tower.</div>';
     const cardsHtml = closures.length
         ? closures
@@ -4042,7 +4093,7 @@ function renderTowerCabinetModal(tower) {
         : "";
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split on a cable to quickly drop one core into a box. Right-click a connected port to disconnect.</div>
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -4064,6 +4115,7 @@ function renderTowerCabinetModal(tower) {
     bindCabinetSortHandlers(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "tower", id: tower.id });
+    bindCabinetCableActions(contentEl, { type: "tower", id: tower.id });
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -4082,7 +4134,11 @@ function renderManholeCabinetModal(manhole) {
     const cables = manhole.cables || [];
     const stats = getClosureStats(closures);
     const cableCards = cables.length
-        ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
+        ? cables
+              .map((cable) =>
+                  renderCableCabinetCard(cable, { showDrop: true }),
+              )
+              .join("")
         : '<div class="small">No cables connected to this manhole.</div>';
     const cardsHtml = closures.length
         ? closures
@@ -4123,7 +4179,7 @@ function renderManholeCabinetModal(manhole) {
         : "";
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split on a cable to quickly drop one core into a closure. Right-click a connected port to disconnect.</div>
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -4145,6 +4201,7 @@ function renderManholeCabinetModal(manhole) {
     bindCabinetSortHandlers(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "manhole", id: manhole.id });
+    bindCabinetCableActions(contentEl, { type: "manhole", id: manhole.id });
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -4163,7 +4220,11 @@ function renderBuildingCabinetModal(building) {
     const cables = building.cables || [];
     const stats = getClosureStats(closures);
     const cableCards = cables.length
-        ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
+        ? cables
+              .map((cable) =>
+                  renderCableCabinetCard(cable, { showDrop: true }),
+              )
+              .join("")
         : '<div class="small">No cables connected to this building.</div>';
     const cardsHtml = closures.length
         ? closures
@@ -4205,7 +4266,7 @@ function renderBuildingCabinetModal(building) {
         : "";
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split on a cable to quickly drop one core into a box. Right-click a connected port to disconnect.</div>
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -4227,6 +4288,7 @@ function renderBuildingCabinetModal(building) {
     bindCabinetSortHandlers(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "building", id: building.id });
+    bindCabinetCableActions(contentEl, { type: "building", id: building.id });
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -4780,6 +4842,351 @@ function renderClosureFiberFormMarkup(closureName, detachOptionsHtml) {
         </div>
       </div>
     `;
+}
+
+function renderDropFiberWizardMarkup(options = {}) {
+    const cableName = options.cableName || "Cable";
+    const closureOptions = options.closureOptions || "";
+    const fiberOptions = options.fiberOptions || "";
+    const ratioOptions = options.ratioOptions || "";
+    const colorOptions = options.colorOptions || "";
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Drop & Split Fiber</div>
+              <div class="form-subtitle">Drop one core into a box and optionally split it.</div>
+            </div>
+            <span class="form-chip">Splice</span>
+          </div>
+          <div class="form-body">
+            <div class="odf-meta">
+              <div>Cable: ${escapeHtml(cableName)}</div>
+              <div>Remaining fibers stay in the passing cable.</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="drop-closure">Box</label>
+              <select id="drop-closure">
+                ${closureOptions}
+              </select>
+              <div class="form-hint">Choose where the dropped fiber will live.</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="drop-fiber">Fiber (core)</label>
+              <select id="drop-fiber">
+                ${fiberOptions}
+              </select>
+              <div class="form-hint">Only free fibers are shown.</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label">Mode</label>
+              <label class="form-toggle">
+                <input id="drop-split-toggle" type="checkbox" checked />
+                Split this fiber inside the box
+              </label>
+            </div>
+            <div id="drop-split-fields" class="form-field-group">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label class="form-label" for="drop-split-ratio">Splitter ratio</label>
+                  <select id="drop-split-ratio">
+                    ${ratioOptions}
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label class="form-label" for="drop-split-label">Input label</label>
+                  <input id="drop-split-label" placeholder="IN" value="IN" />
+                </div>
+              </div>
+              <div class="form-field">
+                <label class="form-label">Connection color<span class="form-required">*</span></label>
+                <div class="action-modal__options is-visible" id="drop-color-options">
+                  ${colorOptions}
+                </div>
+                <div class="form-error" id="drop-color-error"></div>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="drop-conn-label">Connection label</label>
+                <input id="drop-conn-label" placeholder="Example: Drop to splitter" />
+                <div class="form-hint">Optional label shown on the cable.</div>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="drop-save" type="button">Apply</button>
+              <button class="btn btn-ghost" id="drop-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function buildFiberSelectOptions(fibers) {
+    const groups = groupFibersByCableTube(fibers || []);
+    if (!groups.length) {
+        return '<option value="">No available fibers</option>';
+    }
+    return groups
+        .map((group) => {
+            const label = group.tubeNo ? `Tube ${group.tubeNo}` : "Tube";
+            const options = group.fibers
+                .map((fiber) => {
+                    const labelText = formatFiberLabel(fiber);
+                    return `<option value="${fiber.id}">${escapeHtml(labelText)}</option>`;
+                })
+                .join("");
+            return `<optgroup label="${escapeHtml(label)}">${options}</optgroup>`;
+        })
+        .join("");
+}
+
+async function openDropFiberWizard(cableId) {
+    const cables = getCabinetCables();
+    const closures = getCabinetClosures();
+    if (!cableId || !cables.length) {
+        await showAlert("No cable selected.", {
+            title: "Drop fiber",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        return;
+    }
+    const cable = cables.find((item) => item.id === cableId);
+    if (!cable) {
+        await showAlert("Cable not found in this cabinet.", {
+            title: "Drop fiber",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        return;
+    }
+    if (!closures.length) {
+        await showAlert("Create a box first, then try again.", {
+            title: "No box available",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        return;
+    }
+
+    const assigned = getAssignedFiberIds(closures);
+    const fibers = (cable.fibers || []).filter(
+        (fiber) => !assigned.has(fiber.id),
+    );
+    if (!fibers.length) {
+        await showAlert("No free fibers available in this cable.", {
+            title: "Drop fiber",
+            tone: "info",
+            confirmText: "OK",
+        });
+        return;
+    }
+
+    const closureOptions = closures
+        .map((closure) => {
+            const label = closure.name || `Box-${closure.id}`;
+            return `<option value="${closure.id}">${escapeHtml(label)}</option>`;
+        })
+        .join("");
+
+    const fiberOptions = buildFiberSelectOptions(fibers);
+    const ratioOptions = ["1:8", "1:16", "1:32"]
+        .map((ratio) => `<option value="${ratio}">${ratio}</option>`)
+        .join("");
+    const colorOptions = FIBER_COLORS.map((color) => {
+        const isSelected = color.value === DEFAULT_CONN_COLOR;
+        return `
+          <button type="button" class="action-option${isSelected ? " is-selected" : ""}" data-color="${color.value}" style="--swatch:${color.value};">
+            <span class="action-option__swatch"></span>
+            <span class="action-option__label">${escapeHtml(color.label)}</span>
+          </button>
+        `;
+    }).join("");
+
+    openFormModal({
+        eyebrow: "Splice",
+        title: "Drop & Split Fiber",
+        content: renderDropFiberWizardMarkup({
+            cableName: cable.name || `Cable-${cable.id}`,
+            closureOptions,
+            fiberOptions,
+            ratioOptions,
+            colorOptions,
+        }),
+        onClose: () => {},
+    });
+
+    const closureSelect = document.getElementById("drop-closure");
+    const fiberSelect = document.getElementById("drop-fiber");
+    const splitToggle = document.getElementById("drop-split-toggle");
+    const splitFields = document.getElementById("drop-split-fields");
+    const ratioSelect = document.getElementById("drop-split-ratio");
+    const inLabelInput = document.getElementById("drop-split-label");
+    const optionsWrap = document.getElementById("drop-color-options");
+    const colorError = document.getElementById("drop-color-error");
+    const noteInput = document.getElementById("drop-conn-label");
+    const saveBtn = document.getElementById("drop-save");
+    const cancelBtn = document.getElementById("drop-cancel");
+
+    let selectedColor = DEFAULT_CONN_COLOR;
+
+    const setSelectedColor = (value) => {
+        selectedColor = value;
+        const buttons = optionsWrap
+            ? Array.from(optionsWrap.querySelectorAll(".action-option"))
+            : [];
+        buttons.forEach((btn) => {
+            btn.classList.toggle("is-selected", btn.dataset.color === value);
+        });
+        if (colorError) {
+            colorError.textContent = "";
+            colorError.classList.remove("is-visible");
+        }
+    };
+
+    if (optionsWrap) {
+        optionsWrap.querySelectorAll(".action-option").forEach((btn) => {
+            btn.onclick = () => setSelectedColor(btn.dataset.color || "");
+        });
+    }
+
+    const updateSplitFields = () => {
+        if (!splitFields || !splitToggle) return;
+        splitFields.style.display = splitToggle.checked ? "grid" : "none";
+    };
+    if (splitToggle) {
+        splitToggle.onchange = () => updateSplitFields();
+    }
+    updateSplitFields();
+    setSelectedColor(selectedColor);
+
+    if (cancelBtn) {
+        cancelBtn.onclick = () => closeFormModal();
+    }
+
+    if (saveBtn) {
+        saveBtn.onclick = async () => {
+            const closureId = Number(closureSelect?.value || "");
+            const fiberId = Number(fiberSelect?.value || "");
+            if (!closureId || !fiberId) {
+                await showAlert("Select a box and a fiber to continue.", {
+                    title: "Missing selection",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return;
+            }
+            const fiber = fibers.find((item) => item.id === fiberId);
+            if (!fiber) {
+                await showAlert("Selected fiber is no longer available.", {
+                    title: "Fiber unavailable",
+                    tone: "danger",
+                });
+                return;
+            }
+
+            try {
+                await assignFiberToClosure(closureId, fiber);
+            } catch (err) {
+                console.error(err);
+                await showAlert("Failed to drop this fiber into the box.", {
+                    title: "Drop failed",
+                    tone: "danger",
+                });
+                return;
+            }
+
+            if (splitToggle?.checked) {
+                if (!selectedColor) {
+                    if (colorError) {
+                        colorError.textContent = "Choose a color.";
+                        colorError.classList.add("is-visible");
+                    }
+                    return;
+                }
+                const ratio = ratioSelect?.value || "1:8";
+                const inLabel = inLabelInput?.value?.trim() || "IN";
+                let createdSplitterId = null;
+                try {
+                    const created = await api(
+                        `/api/closures/${closureId}/splitters`,
+                        "POST",
+                        {
+                            ratio,
+                            in_port_label: inLabel,
+                        },
+                    );
+                    createdSplitterId = created?.id ?? null;
+                } catch (err) {
+                    console.error(err);
+                    await showAlert("Failed to create the splitter.", {
+                        title: "Splitter failed",
+                        tone: "danger",
+                    });
+                    return;
+                }
+
+                await reloadCabinetAfterAssignment();
+
+                const refreshedClosures = getCabinetClosures();
+                const refreshedClosure = refreshedClosures.find(
+                    (item) => item.id === closureId,
+                );
+                const splitter = refreshedClosure?.splitters?.find(
+                    (item) => item.id === createdSplitterId,
+                );
+                const inputPort = splitter?.ports?.find(
+                    (port) => port.port_no === 0,
+                );
+                if (!inputPort) {
+                    await showAlert(
+                        "Splitter created. Connect the dropped fiber to the splitter input.",
+                        {
+                            title: "Connect fiber",
+                            tone: "info",
+                            confirmText: "OK",
+                        },
+                    );
+                    closeFormModal({ skipOnClose: true });
+                    return;
+                }
+
+                try {
+                    await connectEndpoints(
+                        { type: "FIBER", id: fiberId },
+                        { type: "SPLITTER_PORT", id: inputPort.id },
+                        noteInput?.value?.trim() || null,
+                        selectedColor,
+                    );
+                } catch (err) {
+                    console.error(err);
+                    await showAlert("Failed to connect fiber to splitter.", {
+                        title: "Connection failed",
+                        tone: "danger",
+                    });
+                    return;
+                }
+
+                await reloadCabinetAfterAssignment();
+                closeFormModal({ skipOnClose: true });
+                await showAlert("Fiber dropped and connected to splitter input.", {
+                    title: "Drop complete",
+                    tone: "info",
+                    confirmText: "OK",
+                });
+                return;
+            }
+
+            await reloadCabinetAfterAssignment();
+            closeFormModal({ skipOnClose: true });
+            await showAlert("Fiber dropped to the selected box.", {
+                title: "Drop complete",
+                tone: "info",
+                confirmText: "OK",
+            });
+        };
+    }
 }
 
 function renderSiteDetails(site) {

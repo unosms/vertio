@@ -1736,6 +1736,14 @@
       display: grid;
       gap: 6px;
     }
+    .form-field-group {
+      display: grid;
+      gap: 12px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px dashed #e2e8f0;
+      background: #f8fafc;
+    }
 
     .manual-hero {
       display: grid;
