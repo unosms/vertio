@@ -203,6 +203,34 @@ class BuildingController extends Controller
         return response()->json(['id' => $b->id], 201);
     }
 
+    public function update(Request $request, Building $building)
+    {
+        $data = $request->validate([
+            'lng'  => ['required', 'numeric'],
+            'lat'  => ['required', 'numeric'],
+        ], [
+            'lng.required' => 'lng is required',
+            'lng.numeric' => 'lng must be numeric',
+            'lat.required' => 'lat is required',
+            'lat.numeric' => 'lat must be numeric',
+        ]);
+
+        $lng = (float)$data['lng'];
+        $lat = (float)$data['lat'];
+
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $building->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        } else {
+            $building->lng = $lng;
+            $building->lat = $lat;
+        }
+
+        $building->save();
+
+        return response()->json(['ok' => true]);
+    }
+
     public function destroy(Building $building)
     {
         $portIds = DB::table('splitter_ports')

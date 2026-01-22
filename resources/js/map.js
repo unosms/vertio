@@ -68,6 +68,7 @@ let cabinetWireObserver = null;
 let cabinetPointer = null;
 let cabinetSortDrag = null;
 let lastPointerDown = null;
+let moveDrag = null;
 let currentSite = null;
 let currentTower = null;
 let currentManhole = null;
@@ -92,6 +93,7 @@ const TOOL_LABELS = {
     manhole: "Add Manhole",
     tower: "Add Tower",
     building: "Add Building",
+    move: "Move Asset",
     cable: "Draw Cable",
     "connect-ports": "Connect Ports",
 };
@@ -5906,6 +5908,7 @@ async function loadBuildingCabinet(buildingId) {
 async function loadFeatures() {
     const data = await api("/api/map/features");
     mapFeatureData = data;
+    snapCableEndpointsToAssets();
 
     for (const key of ["sites", "manholes", "towers", "buildings", "cables"]) {
         const srcId = `src-${key}`;
@@ -6039,6 +6042,11 @@ function setTool(t) {
     cableStart = null;
     cableEnd = null;
     clearDragState();
+    if (moveDrag) {
+        moveDrag = null;
+        map.dragPan.enable();
+        map.getCanvas().style.cursor = "";
+    }
     if (tool !== "connect-ports") {
         clearPendingConnection();
     }
@@ -6052,7 +6060,9 @@ function setTool(t) {
         const hint =
             tool === "cable"
                 ? "Click start, click route points, then click end."
-                : "Click on the map to place it.";
+                : tool === "move"
+                  ? "Drag a site, manhole, tower, or building to move it."
+                  : "Click on the map to place it.";
         formEl.innerHTML = `<div class="small">Selected tool: <b>${label}</b></div><div class="small">${hint}</div>`;
     }
 
@@ -6063,6 +6073,10 @@ function setTool(t) {
     updateToolUi();
 
     updatePortDragState();
+
+    if (map && map.getCanvas) {
+        map.getCanvas().style.cursor = tool === "move" ? "grab" : "";
+    }
 
     if (map.getSource("tmp-route")) {
         map.getSource("tmp-route").setData({
@@ -6076,6 +6090,7 @@ document.getElementById("tool-site").onclick = () => setTool("site");
 document.getElementById("tool-manhole").onclick = () => setTool("manhole");
 document.getElementById("tool-tower").onclick = () => setTool("tower");
 document.getElementById("tool-building").onclick = () => setTool("building");
+document.getElementById("tool-move").onclick = () => setTool("move");
 document.getElementById("tool-cable").onclick = () => setTool("cable");
 const connectPortsBtn = document.getElementById("tool-connect-ports");
 if (connectPortsBtn) {
@@ -7121,7 +7136,24 @@ function cableForm() {
                 tubes: tubePayload || undefined,
                 a: { type: cableStart.kind.toUpperCase(), id: cableStart.id },
                 b: { type: cableEnd.kind.toUpperCase(), id: cableEnd.id },
-                route: cableRoute,
+                route: (() => {
+                    const route = cableRoute.map((point) => [...point]);
+                    const startCoords = getAssetCoordinates(
+                        cableStart?.kind,
+                        cableStart?.id,
+                    );
+                    const endCoords = getAssetCoordinates(
+                        cableEnd?.kind,
+                        cableEnd?.id,
+                    );
+                    if (startCoords && route.length) {
+                        route[0] = startCoords;
+                    }
+                    if (endCoords && route.length) {
+                        route[route.length - 1] = endCoords;
+                    }
+                    return route;
+                })(),
             });
 
             map.getSource("tmp-route").setData({
@@ -7157,6 +7189,71 @@ function getAssetCoordinates(kind, id) {
     const feature = getAssetFeature(kind, id);
     const coords = feature?.geometry?.coordinates;
     return Array.isArray(coords) ? coords : null;
+}
+
+function getAssetCoordinatesByType(type, id) {
+    if (!type) {
+        return null;
+    }
+    return getAssetCoordinates(String(type).toLowerCase(), id);
+}
+
+function snapCableEndpointsToAssets() {
+    const cables = mapFeatureData?.cables?.features;
+    if (!Array.isArray(cables) || !cables.length) {
+        return;
+    }
+    cables.forEach((feature) => {
+        const geometry = feature?.geometry;
+        const props = feature?.properties || {};
+        if (!geometry || !props) {
+            return;
+        }
+        const start = getAssetCoordinatesByType(props.a_type, Number(props.a_id));
+        const end = getAssetCoordinatesByType(props.b_type, Number(props.b_id));
+        if (!start && !end) {
+            return;
+        }
+        if (geometry.type === "LineString" && Array.isArray(geometry.coordinates)) {
+            if (start) {
+                geometry.coordinates[0] = start;
+            }
+            if (end) {
+                geometry.coordinates[geometry.coordinates.length - 1] = end;
+            }
+            return;
+        }
+        if (geometry.type === "MultiLineString" && Array.isArray(geometry.coordinates)) {
+            if (start && geometry.coordinates[0]) {
+                geometry.coordinates[0][0] = start;
+            }
+            if (end && geometry.coordinates.length) {
+                const lastLine = geometry.coordinates[geometry.coordinates.length - 1];
+                if (Array.isArray(lastLine) && lastLine.length) {
+                    lastLine[lastLine.length - 1] = end;
+                }
+            }
+        }
+    });
+}
+
+function updateAssetCoordinates(kind, id, coords) {
+    const key = ASSET_LAYER_KEYS[kind];
+    const collection = key ? mapFeatureData?.[key] : null;
+    if (!collection || !Array.isArray(collection.features)) {
+        return;
+    }
+    const feature = collection.features.find(
+        (item) => Number(item?.properties?.id) === id,
+    );
+    if (!feature || !feature.geometry) {
+        return;
+    }
+    feature.geometry.coordinates = coords;
+    const source = map.getSource(`src-${key}`);
+    if (source) {
+        source.setData(collection);
+    }
 }
 
 function formatAssetLabel(kind, id) {
@@ -7197,6 +7294,79 @@ function pickAssetFromClick(e) {
         kind: f.properties.kind.toLowerCase(),
         id: Number(f.properties.id),
     };
+}
+
+function startAssetMove(e) {
+    if (tool !== "move") {
+        return;
+    }
+    const button = e?.originalEvent?.button;
+    if (Number.isFinite(button) && button !== 0) {
+        return;
+    }
+    const picked = pickAssetFromClick(e);
+    if (!picked) {
+        return;
+    }
+    const startCoords = getAssetCoordinates(picked.kind, picked.id);
+    if (!startCoords) {
+        return;
+    }
+    moveDrag = {
+        kind: picked.kind,
+        id: picked.id,
+        startCoords: [...startCoords],
+    };
+    map.dragPan.disable();
+    map.getCanvas().style.cursor = "grabbing";
+    map.on("mousemove", dragAssetMove);
+    map.once("mouseup", endAssetMove);
+    map.once("touchend", endAssetMove);
+    e.preventDefault();
+}
+
+function dragAssetMove(e) {
+    if (!moveDrag) {
+        return;
+    }
+    updateAssetCoordinates(
+        moveDrag.kind,
+        moveDrag.id,
+        [e.lngLat.lng, e.lngLat.lat],
+    );
+}
+
+async function endAssetMove() {
+    if (!moveDrag) {
+        return;
+    }
+    const { kind, id, startCoords } = moveDrag;
+    map.off("mousemove", dragAssetMove);
+    map.dragPan.enable();
+    map.getCanvas().style.cursor = tool === "move" ? "grab" : "";
+    const coords = getAssetCoordinates(kind, id);
+    if (!coords) {
+        moveDrag = null;
+        return;
+    }
+    try {
+        await api(`/api/${ASSET_LAYER_KEYS[kind]}/${id}`, "PATCH", {
+            lng: coords[0],
+            lat: coords[1],
+        });
+        await loadFeatures();
+        await ensureLayers();
+    } catch (err) {
+        console.error(err);
+        updateAssetCoordinates(kind, id, startCoords);
+        await showAlert("Failed to move this asset.", {
+            title: "Move failed",
+            tone: "danger",
+            confirmText: "OK",
+        });
+    } finally {
+        moveDrag = null;
+    }
 }
 
 function pickSiteFromClick(e) {
@@ -7268,6 +7438,10 @@ map.on("click", (e) => {
         return;
     }
 
+    if (tool === "move") {
+        return;
+    }
+
     if (
         tool === "site" ||
         tool === "manhole" ||
@@ -7284,14 +7458,24 @@ map.on("click", (e) => {
         if (picked) {
             if (!cableStart) {
                 cableStart = picked;
-                cableRoute = [[e.lngLat.lng, e.lngLat.lat]];
+                const startCoords =
+                    getAssetCoordinates(picked.kind, picked.id) || [
+                        e.lngLat.lng,
+                        e.lngLat.lat,
+                    ];
+                cableRoute = [startCoords];
                 updateTempRoute();
                 cableForm();
                 return;
             }
             if (cableStart && !cableEnd) {
                 cableEnd = picked;
-                cableRoute.push([e.lngLat.lng, e.lngLat.lat]);
+                const endCoords =
+                    getAssetCoordinates(picked.kind, picked.id) || [
+                        e.lngLat.lng,
+                        e.lngLat.lat,
+                    ];
+                cableRoute.push(endCoords);
                 updateTempRoute();
                 cableForm();
                 return;
@@ -7305,6 +7489,9 @@ map.on("click", (e) => {
         }
     }
 });
+
+map.on("mousedown", startAssetMove);
+map.on("touchstart", startAssetMove);
 
 map.on("dblclick", (e) => {
     if (tool !== "cable") return;

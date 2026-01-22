@@ -227,6 +227,34 @@ class SiteController extends Controller
         ]);
     }
 
+    public function update(Request $request, Site $site)
+    {
+        $data = $request->validate([
+            'lng'  => ['required', 'numeric'],
+            'lat'  => ['required', 'numeric'],
+        ], [
+            'lng.required' => 'lng is required',
+            'lng.numeric' => 'lng must be numeric',
+            'lat.required' => 'lat is required',
+            'lat.numeric' => 'lat must be numeric',
+        ]);
+
+        $lng = (float)$data['lng'];
+        $lat = (float)$data['lat'];
+
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $site->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        } else {
+            $site->lng = $lng;
+            $site->lat = $lat;
+        }
+
+        $site->save();
+
+        return response()->json(['ok' => true]);
+    }
+
     public function destroy(Site $site)
     {
         $portIds = DB::table('odf_ports')

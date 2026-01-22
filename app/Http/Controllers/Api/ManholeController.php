@@ -200,6 +200,34 @@ class ManholeController extends Controller
         return response()->json(['id' => $m->id], 201);
     }
 
+    public function update(Request $request, Manhole $manhole)
+    {
+        $data = $request->validate([
+            'lng'  => ['required', 'numeric'],
+            'lat'  => ['required', 'numeric'],
+        ], [
+            'lng.required' => 'lng is required',
+            'lng.numeric' => 'lng must be numeric',
+            'lat.required' => 'lat is required',
+            'lat.numeric' => 'lat must be numeric',
+        ]);
+
+        $lng = (float)$data['lng'];
+        $lat = (float)$data['lat'];
+
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $manhole->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        } else {
+            $manhole->lng = $lng;
+            $manhole->lat = $lat;
+        }
+
+        $manhole->save();
+
+        return response()->json(['ok' => true]);
+    }
+
     public function destroy(Manhole $manhole)
     {
         $portIds = DB::table('splitter_ports')

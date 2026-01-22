@@ -200,6 +200,34 @@ class TowerController extends Controller
         return response()->json(['id' => $tower->id], 201);
     }
 
+    public function update(Request $request, Tower $tower)
+    {
+        $data = $request->validate([
+            'lng'  => ['required', 'numeric'],
+            'lat'  => ['required', 'numeric'],
+        ], [
+            'lng.required' => 'lng is required',
+            'lng.numeric' => 'lng must be numeric',
+            'lat.required' => 'lat is required',
+            'lat.numeric' => 'lat must be numeric',
+        ]);
+
+        $lng = (float)$data['lng'];
+        $lat = (float)$data['lat'];
+
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $tower->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        } else {
+            $tower->lng = $lng;
+            $tower->lat = $lat;
+        }
+
+        $tower->save();
+
+        return response()->json(['ok' => true]);
+    }
+
     public function destroy(Tower $tower)
     {
         $portIds = DB::table('splitter_ports')

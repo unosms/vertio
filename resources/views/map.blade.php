@@ -1955,6 +1955,7 @@
               <button class="tool-btn panel-tool-btn" id="tool-manhole" data-tool="manhole">Add Manhole</button>
               <button class="tool-btn panel-tool-btn" id="tool-tower" data-tool="tower">Add Tower</button>
               <button class="tool-btn panel-tool-btn" id="tool-building" data-tool="building">Add Building</button>
+              <button class="tool-btn panel-tool-btn" id="tool-move" data-tool="move">Move Asset</button>
             </div>
             <div class="small">Pick a tool, then click the map.</div>
           </section>
