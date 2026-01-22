@@ -8790,7 +8790,7 @@ function pickCableFromClick(e) {
     return { id: Number(f.properties.id) };
 }
 
-map.on("click", (e) => {
+map.on("click", async (e) => {
     if (!tool) {
         if (activeSidebarTool !== "info") {
             return;
