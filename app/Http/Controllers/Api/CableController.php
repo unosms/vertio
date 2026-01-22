@@ -7,6 +7,7 @@ use App\Models\Cable;
 use App\Models\Connection;
 use App\Services\CableProvisioner;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class CableController extends Controller
 {
@@ -55,8 +56,11 @@ class CableController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'fiber_count' => ['required', 'integer', 'min:1', 'max:1728'],
-            'tube_count'  => ['required', 'integer', 'min:1', 'max:144'],
+            'fiber_count' => ['required_without:tubes', 'integer', 'min:1', 'max:1728'],
+            'tube_count'  => ['required_without:tubes', 'integer', 'min:1', 'max:144'],
+            'tubes' => ['nullable', 'array', 'min:1'],
+            'tubes.*.tube_no' => ['required_with:tubes', 'integer', 'min:1', 'max:144'],
+            'tubes.*.cores' => ['required_with:tubes', 'integer', 'min:1', 'max:1728'],
 
             'a.type' => ['required', 'in:SITE,MANHOLE,BUILDING,TOWER'],
             'a.id'   => ['required', 'integer', 'min:1'],
@@ -71,6 +75,35 @@ class CableController extends Controller
             'fiber_count.min' => 'fiber_count must be > 0',
             'tube_count.min' => 'tube_count must be > 0',
         ]);
+
+        if (!empty($data['tubes'])) {
+            $tubeNumbers = array_map(
+                fn($tube) => (int) $tube['tube_no'],
+                $data['tubes'],
+            );
+            $unique = array_unique($tubeNumbers);
+            if (count($unique) !== count($tubeNumbers)) {
+                throw ValidationException::withMessages([
+                    'tubes' => 'Tube numbers must be unique',
+                ]);
+            }
+            $fiberCount = array_sum(
+                array_map(fn($tube) => (int) $tube['cores'], $data['tubes']),
+            );
+            $tubeCount = count($tubeNumbers);
+            if ($tubeCount < 1 || $tubeCount > 144) {
+                throw ValidationException::withMessages([
+                    'tubes' => 'Tube count must be between 1 and 144',
+                ]);
+            }
+            if ($fiberCount < 1 || $fiberCount > 1728) {
+                throw ValidationException::withMessages([
+                    'tubes' => 'Total fibers must be between 1 and 1728',
+                ]);
+            }
+            $data['fiber_count'] = $fiberCount;
+            $data['tube_count'] = $tubeCount;
+        }
 
         $cable = $prov->createCable($data, $data['route']);
 

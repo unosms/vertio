@@ -56,6 +56,13 @@ class CableProvisioner
     {
         $fiberCount = (int)$payload['fiber_count'];
         $tubeCount  = (int)$payload['tube_count'];
+        $customTubes = $payload['tubes'] ?? null;
+        if ($customTubes) {
+            $fiberCount = array_sum(
+                array_map(fn($tube) => (int) $tube['cores'], $customTubes),
+            );
+            $tubeCount = count($customTubes);
+        }
 
         if ($fiberCount < 1) {
             throw ValidationException::withMessages(['fiber_count' => 'fiber_count must be >= 1']);
@@ -86,30 +93,59 @@ class CableProvisioner
 
             // Create tubes
             $tubes = [];
-            for ($t = 1; $t <= $tubeCount; $t++) {
-                $tubes[$t] = Tube::create([
-                    'cable_id' => $cable->id,
-                    'tube_no'  => $t,
-                    'color' => $this->colorFor($t, self::TUBE_COLORS),
-                ]);
+            if ($customTubes) {
+                usort($customTubes, fn($a, $b) => (int) $a['tube_no'] <=> (int) $b['tube_no']);
+                foreach ($customTubes as $tubeData) {
+                    $tubeNo = (int) $tubeData['tube_no'];
+                    $tubes[$tubeNo] = Tube::create([
+                        'cable_id' => $cable->id,
+                        'tube_no' => $tubeNo,
+                        'color' => $this->colorFor($tubeNo, self::TUBE_COLORS),
+                    ]);
+                }
+            } else {
+                for ($t = 1; $t <= $tubeCount; $t++) {
+                    $tubes[$t] = Tube::create([
+                        'cable_id' => $cable->id,
+                        'tube_no'  => $t,
+                        'color' => $this->colorFor($t, self::TUBE_COLORS),
+                    ]);
+                }
             }
 
             // Create fibers in tube blocks so each tube has a contiguous core range.
-            $coresPerTube = (int) ceil($fiberCount / $tubeCount);
             $fiberNo = 1;
-            for ($tubeNo = 1; $tubeNo <= $tubeCount; $tubeNo++) {
-                for ($core = 1; $core <= $coresPerTube; $core++) {
-                    if ($fiberNo > $fiberCount) {
-                        break;
+            if ($customTubes) {
+                foreach ($customTubes as $tubeData) {
+                    $tubeNo = (int) $tubeData['tube_no'];
+                    $coreCount = (int) $tubeData['cores'];
+                    for ($core = 1; $core <= $coreCount; $core++) {
+                        Fiber::create([
+                            'cable_id' => $cable->id,
+                            'tube_id'  => $tubes[$tubeNo]->id,
+                            'fiber_no' => $fiberNo,
+                            'color' => $this->colorFor($fiberNo, self::FIBER_COLORS),
+                            'status' => 'free',
+                        ]);
+                        $fiberNo++;
                     }
-                    Fiber::create([
-                        'cable_id' => $cable->id,
-                        'tube_id'  => $tubes[$tubeNo]->id,
-                        'fiber_no' => $fiberNo,
-                        'color' => $this->colorFor($fiberNo, self::FIBER_COLORS),
-                        'status' => 'free',
-                    ]);
-                    $fiberNo++;
+                }
+            } else {
+                $coresPerTube = (int) ceil($fiberCount / $tubeCount);
+                for ($tubeNo = 1; $tubeNo <= $tubeCount; $tubeNo++) {
+                    for ($core = 1; $core <= $coresPerTube; $core++) {
+                        if ($fiberNo > $fiberCount) {
+                            break;
+                        }
+                        Fiber::create([
+                            'cable_id' => $cable->id,
+                            'tube_id'  => $tubes[$tubeNo]->id,
+                            'fiber_no' => $fiberNo,
+                            'color' => $this->colorFor($fiberNo, self::FIBER_COLORS),
+                            'status' => 'free',
+                        ]);
+                        $fiberNo++;
+                    }
                 }
             }
 

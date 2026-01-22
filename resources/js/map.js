@@ -4384,6 +4384,26 @@ function renderCableFormMarkup(defaultName, startLabel, endLabel, pointCount) {
               </div>
             </div>
             <div class="form-field">
+              <label class="form-label">Tube setup</label>
+              <label class="form-toggle">
+                <input id="cable-custom-tubes" type="checkbox" />
+                Customize cores per tube
+              </label>
+              <div class="form-hint">Enable to set different core counts per tube.</div>
+            </div>
+            <div id="cable-tubes-custom" class="form-list">
+              <div class="form-list__head">
+                <div class="form-label">Tubes</div>
+                <button class="btn btn-inline" id="cable-tube-add" type="button">Add Tube</button>
+              </div>
+              <div class="form-list__labels">
+                <span>Tube</span>
+                <span>Cores</span>
+                <span></span>
+              </div>
+              <div id="cable-tube-list"></div>
+            </div>
+            <div class="form-field">
               <div class="form-hint" id="cable-fiber-total">Total fibers: 48</div>
             </div>
             <div class="form-actions">
@@ -5187,6 +5207,7 @@ function renderManholeDetails(manhole) {
           </div>
           <div class="action-block__actions">
             <button class="btn" id="closure-add-btn">Add Closure</button>
+            <button class="btn btn-ghost" id="manhole-cable-add-btn">Continue Cable</button>
           </div>
         </div>
         <div class="action-block action-block--danger">
@@ -5248,6 +5269,13 @@ function renderManholeDetails(manhole) {
         };
     }
 
+    const cableBtn = document.getElementById("manhole-cable-add-btn");
+    if (cableBtn) {
+        cableBtn.onclick = () => {
+            beginCableFromAsset("manhole", manhole.id);
+        };
+    }
+
     const deleteBtn = document.getElementById("manhole-delete-btn");
     if (deleteBtn) {
         deleteBtn.onclick = async () => {
@@ -5306,6 +5334,7 @@ function renderTowerDetails(tower) {
           </div>
           <div class="action-block__actions">
             <button class="btn" id="tower-closure-add-btn">Add Box</button>
+            <button class="btn btn-ghost" id="tower-cable-add-btn">Continue Cable</button>
             <button class="btn btn-ghost" id="tower-trace">Trace from Tower</button>
           </div>
         </div>
@@ -5374,6 +5403,13 @@ function renderTowerDetails(tower) {
         };
     }
 
+    const cableBtn = document.getElementById("tower-cable-add-btn");
+    if (cableBtn) {
+        cableBtn.onclick = () => {
+            beginCableFromAsset("tower", tower.id);
+        };
+    }
+
     const deleteBtn = document.getElementById("tower-delete-btn");
     if (deleteBtn) {
         deleteBtn.onclick = async () => {
@@ -5432,6 +5468,7 @@ function renderBuildingDetails(building) {
           </div>
           <div class="action-block__actions">
             <button class="btn" id="building-closure-add-btn">Add Box</button>
+            <button class="btn btn-ghost" id="building-cable-add-btn">Continue Cable</button>
             <button class="btn btn-ghost" id="building-trace">Trace from Building</button>
           </div>
         </div>
@@ -5496,6 +5533,13 @@ function renderBuildingDetails(building) {
     if (traceBtn) {
         traceBtn.onclick = () => {
             runTrace("BUILDING", building.id);
+        };
+    }
+
+    const cableBtn = document.getElementById("building-cable-add-btn");
+    if (cableBtn) {
+        cableBtn.onclick = () => {
+            beginCableFromAsset("building", building.id);
         };
     }
 
@@ -6755,8 +6799,54 @@ function cableForm() {
     const cancelBtn = document.getElementById("cable-cancel");
     const tubesInput = document.getElementById("cable-tubes");
     const coresInput = document.getElementById("cable-cores");
+    const customToggle = document.getElementById("cable-custom-tubes");
+    const tubeList = document.getElementById("cable-tube-list");
     const totalEl = document.getElementById("cable-fiber-total");
+    initCustomList({
+        toggleId: "cable-custom-tubes",
+        wrapId: "cable-tubes-custom",
+        listId: "cable-tube-list",
+        addBtnId: "cable-tube-add",
+        countInputId: "cable-tubes",
+        portsInputId: "cable-cores",
+        defaultPorts: 12,
+        numberLabel: "Tube number",
+        portsLabel: "Cores",
+        numberPlaceholder: "Tube #",
+        portsPlaceholder: "Cores",
+        minNumber: 1,
+        maxNumber: 144,
+        minPorts: 1,
+        maxPorts: 1728,
+    });
+
+    const readCustomTotals = () => {
+        if (!tubeList) {
+            return { tubeCount: 0, fiberCount: 0 };
+        }
+        const rows = Array.from(tubeList.querySelectorAll(".form-list__row"));
+        let total = 0;
+        rows.forEach((row) => {
+            const portsInput = row.querySelector(".form-list__ports");
+            const ports = Number.parseInt(portsInput?.value ?? "", 10);
+            if (Number.isFinite(ports) && ports > 0) {
+                total += ports;
+            }
+        });
+        return { tubeCount: rows.length, fiberCount: total };
+    };
+
     const updateTotal = () => {
+        if (customToggle?.checked) {
+            const { tubeCount, fiberCount } = readCustomTotals();
+            if (totalEl) {
+                totalEl.textContent = tubeCount
+                    ? `Total fibers: ${fiberCount}`
+                    : "Total fibers: -";
+            }
+            return;
+        }
+
         const tubeCount = parseInt(tubesInput?.value ?? "", 10);
         const coresPerTube = parseInt(coresInput?.value ?? "", 10);
         if (
@@ -6779,6 +6869,17 @@ function cableForm() {
     if (coresInput) {
         coresInput.oninput = () => updateTotal();
     }
+    if (customToggle) {
+        customToggle.onchange = () => updateTotal();
+    }
+    if (tubeList) {
+        tubeList.addEventListener("input", updateTotal);
+        tubeList.addEventListener("click", (event) => {
+            if (event.target?.closest(".btn-danger")) {
+                window.requestAnimationFrame(updateTotal);
+            }
+        });
+    }
     updateTotal();
 
     if (cancelBtn) {
@@ -6789,25 +6890,53 @@ function cableForm() {
 
     if (saveBtn) {
         saveBtn.onclick = async () => {
-            const tubeCount = parseInt(tubesInput?.value ?? "", 10);
-            const coresPerTube = parseInt(coresInput?.value ?? "", 10);
-            const fiberCount = tubeCount * coresPerTube;
-            if (
-                !Number.isFinite(tubeCount) ||
-                tubeCount < 1 ||
-                !Number.isFinite(coresPerTube) ||
-                coresPerTube < 1
-            ) {
-                await showAlert(
-                    "Tube count and cores per tube must be greater than 0.",
-                    {
-                        title: "Invalid cable data",
-                        tone: "danger",
-                        confirmText: "OK",
-                    },
-                );
-                return;
+            const useCustom = !!customToggle?.checked;
+            let tubeCount = 0;
+            let fiberCount = 0;
+            let tubePayload = null;
+
+            if (useCustom) {
+                const entries = await collectCustomListEntries(tubeList, {
+                    label: "Tube",
+                    numberLabel: "Tube number",
+                    portsLabel: "Cores",
+                    minNumber: 1,
+                    maxNumber: 144,
+                    minPorts: 1,
+                    maxPorts: 1728,
+                });
+                if (!entries) {
+                    return;
+                }
+                tubeCount = entries.length;
+                fiberCount = entries.reduce((sum, entry) => sum + entry.ports, 0);
+                tubePayload = entries.map((entry) => ({
+                    tube_no: entry.number,
+                    cores: entry.ports,
+                }));
+            } else {
+                const parsedTubes = parseInt(tubesInput?.value ?? "", 10);
+                const coresPerTube = parseInt(coresInput?.value ?? "", 10);
+                tubeCount = parsedTubes;
+                fiberCount = parsedTubes * coresPerTube;
+                if (
+                    !Number.isFinite(parsedTubes) ||
+                    parsedTubes < 1 ||
+                    !Number.isFinite(coresPerTube) ||
+                    coresPerTube < 1
+                ) {
+                    await showAlert(
+                        "Tube count and cores per tube must be greater than 0.",
+                        {
+                            title: "Invalid cable data",
+                            tone: "danger",
+                            confirmText: "OK",
+                        },
+                    );
+                    return;
+                }
             }
+
             if (tubeCount > 144) {
                 await showAlert("Tube count must be 144 or less.", {
                     title: "Invalid cable data",
@@ -6841,6 +6970,7 @@ function cableForm() {
                 name,
                 fiber_count: fiberCount,
                 tube_count: tubeCount,
+                tubes: tubePayload || undefined,
                 a: { type: cableStart.kind.toUpperCase(), id: cableStart.id },
                 b: { type: cableEnd.kind.toUpperCase(), id: cableEnd.id },
                 route: cableRoute,
@@ -6856,6 +6986,58 @@ function cableForm() {
             setTool(null);
         };
     }
+}
+
+const ASSET_LAYER_KEYS = {
+    site: "sites",
+    manhole: "manholes",
+    tower: "towers",
+    building: "buildings",
+};
+
+function getAssetFeature(kind, id) {
+    const key = ASSET_LAYER_KEYS[kind];
+    const collection = key ? mapFeatureData?.[key] : null;
+    const features = collection?.features || [];
+    return (
+        features.find((feature) => Number(feature?.properties?.id) === id) ||
+        null
+    );
+}
+
+function getAssetCoordinates(kind, id) {
+    const feature = getAssetFeature(kind, id);
+    const coords = feature?.geometry?.coordinates;
+    return Array.isArray(coords) ? coords : null;
+}
+
+function formatAssetLabel(kind, id) {
+    const feature = getAssetFeature(kind, id);
+    const name = feature?.properties?.name;
+    const title = kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : "Asset";
+    return name ? `${title}: ${name}` : `${title} #${id}`;
+}
+
+function beginCableFromAsset(kind, id) {
+    if (!kind || !id) {
+        return;
+    }
+    const normalized = kind.toLowerCase();
+    setTool("cable");
+    cableStart = { kind: normalized, id };
+    cableEnd = null;
+    const coords = getAssetCoordinates(normalized, id);
+    cableRoute = coords ? [coords] : [];
+    if (coords) {
+        updateTempRoute();
+    }
+    const startLabel = formatAssetLabel(normalized, id);
+    renderForm(
+        `<div class="small">Selected tool: <b>Cable</b></div><div class="small">Start locked to <b>${escapeHtml(
+            startLabel,
+        )}</b>. Click route points, then click the end asset.</div>`,
+    );
+    cableForm();
 }
 
 function pickAssetFromClick(e) {

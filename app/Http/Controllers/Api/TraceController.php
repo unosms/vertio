@@ -89,6 +89,7 @@ class TraceController extends Controller
         $pathKeys = $this->mergePaths($pathToBuilding, $pathToOlt, $startKey);
 
         $pathKeys = $this->expandCableNodes($pathKeys);
+        $pathKeys = $this->expandClosureNodes($pathKeys);
 
         $nodes = array_map(function ($key) {
             $node = $this->parseKey($key);
@@ -162,6 +163,10 @@ class TraceController extends Controller
         }
 
         if ($type === 'FIBER') {
+            $closureIds = $this->fiberClosureIds($id);
+            foreach ($closureIds as $closureId) {
+                $neighbors[] = ['type' => 'CLOSURE', 'id' => (int)$closureId];
+            }
             $fiber = Fiber::find($id);
             if ($fiber && $fiber->cable_id) {
                 $neighbors[] = ['type' => 'CABLE', 'id' => (int)$fiber->cable_id];
@@ -192,6 +197,17 @@ class TraceController extends Controller
             $portIds = SplitterPort::where('splitter_id', $id)->pluck('id');
             foreach ($portIds as $portId) {
                 $neighbors[] = ['type' => 'SPLITTER_PORT', 'id' => (int)$portId];
+            }
+        }
+
+        if ($type === 'CLOSURE') {
+            $fiberIds = $this->closureFiberIds($id);
+            foreach ($fiberIds as $fiberId) {
+                $neighbors[] = ['type' => 'FIBER', 'id' => (int)$fiberId];
+            }
+            $splitterIds = $this->closureSplitterIds($id);
+            foreach ($splitterIds as $splitterId) {
+                $neighbors[] = ['type' => 'SPLITTER', 'id' => (int)$splitterId];
             }
         }
 
@@ -280,6 +296,33 @@ class TraceController extends Controller
             $nextKey = $pathKeys[$i + 1] ?? null;
             if ($nextKey !== $cableKey) {
                 $expanded[] = $cableKey;
+            }
+        }
+
+        return $expanded;
+    }
+
+    private function expandClosureNodes(array $pathKeys): array
+    {
+        $expanded = [];
+        $count = count($pathKeys);
+        for ($i = 0; $i < $count; $i++) {
+            $key = $pathKeys[$i];
+            $expanded[] = $key;
+            $node = $this->parseKey($key);
+            if ($node['type'] !== 'FIBER') {
+                continue;
+            }
+            $closureIds = $this->fiberClosureIds($node['id']);
+            if (!$closureIds) {
+                continue;
+            }
+            foreach ($closureIds as $closureId) {
+                $closureKey = $this->nodeKey('CLOSURE', (int)$closureId);
+                $nextKey = $pathKeys[$i + 1] ?? null;
+                if ($nextKey !== $closureKey) {
+                    $expanded[] = $closureKey;
+                }
             }
         }
 
@@ -375,13 +418,15 @@ class TraceController extends Controller
                     ->leftJoin('closures', 'closures.id', '=', 'splitters.closure_id')
                     ->leftJoin('manholes', 'manholes.id', '=', 'closures.manhole_id')
                     ->leftJoin('towers', 'towers.id', '=', 'closures.tower_id')
+                    ->leftJoin('buildings', 'buildings.id', '=', 'closures.building_id')
                     ->select(
                         'splitter_ports.port_no',
                         'splitters.ratio',
                         'splitters.in_port_label',
                         'closures.name as closure_name',
                         'manholes.name as manhole_name',
-                        'towers.name as tower_name'
+                        'towers.name as tower_name',
+                        'buildings.name as building_name'
                     )
                     ->where('splitter_ports.id', $id)
                     ->first();
@@ -397,6 +442,8 @@ class TraceController extends Controller
                         $label .= ' (' . $port->manhole_name . ')';
                     } elseif (!empty($port->tower_name)) {
                         $label .= ' (' . $port->tower_name . ')';
+                    } elseif (!empty($port->building_name)) {
+                        $label .= ' (' . $port->building_name . ')';
                     }
                 }
                 break;
@@ -404,6 +451,32 @@ class TraceController extends Controller
                 $splitter = Splitter::find($id);
                 if ($splitter) {
                     $label = 'Splitter: ' . $splitter->ratio;
+                }
+                break;
+            case 'CLOSURE':
+                $closure = DB::table('closures')
+                    ->leftJoin('manholes', 'manholes.id', '=', 'closures.manhole_id')
+                    ->leftJoin('towers', 'towers.id', '=', 'closures.tower_id')
+                    ->leftJoin('buildings', 'buildings.id', '=', 'closures.building_id')
+                    ->select(
+                        'closures.name',
+                        'manholes.name as manhole_name',
+                        'towers.name as tower_name',
+                        'buildings.name as building_name'
+                    )
+                    ->where('closures.id', $id)
+                    ->first();
+                if ($closure) {
+                    $prefix = !empty($closure->manhole_name) ? 'Closure' : 'Box';
+                    $name = $closure->name ?: $prefix . '-' . $id;
+                    $label = $prefix . ': ' . $name;
+                    if (!empty($closure->manhole_name)) {
+                        $label .= ' (' . $closure->manhole_name . ')';
+                    } elseif (!empty($closure->tower_name)) {
+                        $label .= ' (' . $closure->tower_name . ')';
+                    } elseif (!empty($closure->building_name)) {
+                        $label .= ' (' . $closure->building_name . ')';
+                    }
                 }
                 break;
             case 'OLT_PORT':
@@ -653,11 +726,12 @@ class TraceController extends Controller
         $query = DB::table('closures')
             ->leftJoin('manholes', 'manholes.id', '=', 'closures.manhole_id')
             ->leftJoin('towers', 'towers.id', '=', 'closures.tower_id')
+            ->leftJoin('buildings', 'buildings.id', '=', 'closures.building_id')
             ->where('closures.id', $id);
 
         if ($driver === 'pgsql') {
             $row = $query
-                ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom))::json as geo"))
+                ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom, buildings.geom))::json as geo"))
                 ->first();
             $geometry = $this->normalizeGeo($row->geo ?? null);
             return $this->isValidGeometry($geometry) ? $geometry : null;
@@ -665,8 +739,8 @@ class TraceController extends Controller
 
         $row = $query
             ->select(
-                DB::raw('COALESCE(manholes.lng, towers.lng) as lng'),
-                DB::raw('COALESCE(manholes.lat, towers.lat) as lat'),
+                DB::raw('COALESCE(manholes.lng, towers.lng, buildings.lng) as lng'),
+                DB::raw('COALESCE(manholes.lat, towers.lat, buildings.lat) as lat'),
             )
             ->first();
         if (!$row) {
@@ -683,11 +757,12 @@ class TraceController extends Controller
             ->join('closures', 'closures.id', '=', 'splitters.closure_id')
             ->leftJoin('manholes', 'manholes.id', '=', 'closures.manhole_id')
             ->leftJoin('towers', 'towers.id', '=', 'closures.tower_id')
+            ->leftJoin('buildings', 'buildings.id', '=', 'closures.building_id')
             ->where('splitters.id', $id);
 
         if ($driver === 'pgsql') {
             $row = $query
-                ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom))::json as geo"))
+                ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom, buildings.geom))::json as geo"))
                 ->first();
             $geometry = $this->normalizeGeo($row->geo ?? null);
             return $this->isValidGeometry($geometry) ? $geometry : null;
@@ -695,8 +770,8 @@ class TraceController extends Controller
 
         $row = $query
             ->select(
-                DB::raw('COALESCE(manholes.lng, towers.lng) as lng'),
-                DB::raw('COALESCE(manholes.lat, towers.lat) as lat'),
+                DB::raw('COALESCE(manholes.lng, towers.lng, buildings.lng) as lng'),
+                DB::raw('COALESCE(manholes.lat, towers.lat, buildings.lat) as lat'),
             )
             ->first();
         if (!$row) {
@@ -726,11 +801,12 @@ class TraceController extends Controller
             ->join('closures', 'closures.id', '=', 'splitters.closure_id')
             ->leftJoin('manholes', 'manholes.id', '=', 'closures.manhole_id')
             ->leftJoin('towers', 'towers.id', '=', 'closures.tower_id')
+            ->leftJoin('buildings', 'buildings.id', '=', 'closures.building_id')
             ->where('splitter_ports.id', $id);
 
         if ($driver === 'pgsql') {
             $row = $query
-                ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom))::json as geo"))
+                ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom, buildings.geom))::json as geo"))
                 ->first();
             $geometry = $this->normalizeGeo($row->geo ?? null);
             return $this->isValidGeometry($geometry) ? $geometry : null;
@@ -738,8 +814,8 @@ class TraceController extends Controller
 
         $row = $query
             ->select(
-                DB::raw('COALESCE(manholes.lng, towers.lng) as lng'),
-                DB::raw('COALESCE(manholes.lat, towers.lat) as lat'),
+                DB::raw('COALESCE(manholes.lng, towers.lng, buildings.lng) as lng'),
+                DB::raw('COALESCE(manholes.lat, towers.lat, buildings.lat) as lat'),
             )
             ->first();
         if (!$row) {
@@ -878,6 +954,27 @@ class TraceController extends Controller
         }
 
         return isset($geometry['coordinates']);
+    }
+
+    private function fiberClosureIds(int $fiberId): array
+    {
+        return DB::table('closure_fibers')
+            ->where('fiber_id', $fiberId)
+            ->pluck('closure_id')
+            ->all();
+    }
+
+    private function closureFiberIds(int $closureId): array
+    {
+        return DB::table('closure_fibers')
+            ->where('closure_id', $closureId)
+            ->pluck('fiber_id')
+            ->all();
+    }
+
+    private function closureSplitterIds(int $closureId): array
+    {
+        return Splitter::where('closure_id', $closureId)->pluck('id')->all();
     }
 
     private function fiberCableId(int $fiberId): ?int
