@@ -119,7 +119,7 @@ class BuildingController extends Controller
             'name' => $building->name,
             'customers_count' => $building->customers_count,
             'connections' => $connections,
-            'cables' => $cables->map(function ($cable) {
+            'cables' => $cables->map(function ($cable) use ($fiberClosureMap) {
                 $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
                     return [
                         'id' => $fiber->id,

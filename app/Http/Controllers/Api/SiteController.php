@@ -203,7 +203,7 @@ class SiteController extends Controller
                     })->values(),
                 ];
             })->values(),
-            'cables' => $cables->map(function ($cable) {
+            'cables' => $cables->map(function ($cable) use ($fiberClosureMap) {
                 $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
                     return [
                         'id' => $fiber->id,

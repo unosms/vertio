@@ -118,7 +118,7 @@ class TowerController extends Controller
             'id' => $tower->id,
             'name' => $tower->name,
             'connections' => $connections,
-            'cables' => $cables->map(function ($cable) {
+            'cables' => $cables->map(function ($cable) use ($fiberClosureMap) {
                 $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
                     return [
                         'id' => $fiber->id,
