@@ -7312,6 +7312,16 @@ map.on("dblclick", (e) => {
     if (cableStart && !cableEnd) cableForm();
 });
 
+map.on("contextmenu", (e) => {
+    if (tool !== "cable") return;
+    if (!cableStart || cableEnd) return;
+    if (cableRoute.length <= 1) return;
+    e.preventDefault();
+    cableRoute.pop();
+    updateTempRoute();
+    cableForm();
+});
+
 // ---- Initial load ----
 map.on("load", async () => {
     await loadFeatures();
