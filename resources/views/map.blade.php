@@ -1883,7 +1883,7 @@
             <div class="panel-meta__label">Active Tool</div>
             <div id="panel-title" class="panel-meta__value">Info</div>
             <div id="tool-status" class="chip">Mode: None</div>
-            <button class="btn btn-ghost panel-clear" id="tool-cancel">Clear</button>
+            <button class="btn btn-ghost panel-clear" id="tool-cancel" title="Clear tool (Esc)">Clear</button>
           </div>
         </header>
         <div class="panel-search" id="map-search">
@@ -1907,6 +1907,7 @@
               <ul class="help-list">
                 <li>Draw cable: click start, click route points, then click end.</li>
                 <li>Click ODF, OLT, or splitter ports to trace a path.</li>
+                <li>Press Esc or right-click to cancel the active tool.</li>
                 <li>Use Clear to exit the current tool.</li>
               </ul>
             </div>
@@ -1957,7 +1958,7 @@
               <button class="tool-btn panel-tool-btn" id="tool-building" data-tool="building">Add Building</button>
               <button class="tool-btn panel-tool-btn" id="tool-move" data-tool="move">Move Asset</button>
             </div>
-            <div class="small">Pick a tool, then click the map.</div>
+            <div class="small">Pick a tool, then click the map. Click the active tool again or press Esc to exit.</div>
           </section>
 
           <section class="panel-view" data-panel="connect">

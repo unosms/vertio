@@ -1177,6 +1177,52 @@ function updateToolUi() {
     });
 }
 
+function isTypingTarget(target) {
+    if (!target) return false;
+    const tag = target.tagName;
+    if (!tag) return false;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        return true;
+    }
+    return target.isContentEditable;
+}
+
+function initToolShortcuts() {
+    document.addEventListener("keydown", (event) => {
+        if (isTypingTarget(event.target)) {
+            return;
+        }
+        if (actionModal?.classList.contains("is-open")) {
+            return;
+        }
+        if (formModal?.classList.contains("is-open")) {
+            return;
+        }
+
+        if (event.key === "Escape") {
+            if (tool) {
+                event.preventDefault();
+                setTool(null);
+            }
+            return;
+        }
+
+        if (event.key === "Backspace" || event.key === "Delete") {
+            if (
+                tool === "cable" &&
+                cableStart &&
+                !cableEnd &&
+                cableRoute.length > 1
+            ) {
+                event.preventDefault();
+                cableRoute.pop();
+                updateTempRoute();
+                cableForm();
+            }
+        }
+    });
+}
+
 function isCabinetModalOpen() {
     const modal = document.getElementById("cabinet-modal");
     return !!modal && modal.classList.contains("is-open");
@@ -6086,15 +6132,23 @@ function setTool(t) {
     }
 }
 
-document.getElementById("tool-site").onclick = () => setTool("site");
-document.getElementById("tool-manhole").onclick = () => setTool("manhole");
-document.getElementById("tool-tower").onclick = () => setTool("tower");
-document.getElementById("tool-building").onclick = () => setTool("building");
-document.getElementById("tool-move").onclick = () => setTool("move");
-document.getElementById("tool-cable").onclick = () => setTool("cable");
+function toggleTool(nextTool) {
+    if (tool === nextTool) {
+        setTool(null);
+        return;
+    }
+    setTool(nextTool);
+}
+
+document.getElementById("tool-site").onclick = () => toggleTool("site");
+document.getElementById("tool-manhole").onclick = () => toggleTool("manhole");
+document.getElementById("tool-tower").onclick = () => toggleTool("tower");
+document.getElementById("tool-building").onclick = () => toggleTool("building");
+document.getElementById("tool-move").onclick = () => toggleTool("move");
+document.getElementById("tool-cable").onclick = () => toggleTool("cable");
 const connectPortsBtn = document.getElementById("tool-connect-ports");
 if (connectPortsBtn) {
-    connectPortsBtn.onclick = () => setTool("connect-ports");
+    connectPortsBtn.onclick = () => toggleTool("connect-ports");
 }
 document.getElementById("tool-cancel").onclick = () => setTool(null);
 
@@ -6103,6 +6157,7 @@ initCabinetModal();
 initActionModal();
 initFormModal();
 initMapSearch();
+initToolShortcuts();
 document.addEventListener(
     "pointerdown",
     (event) => {
@@ -7500,13 +7555,21 @@ map.on("dblclick", (e) => {
 });
 
 map.on("contextmenu", (e) => {
-    if (tool !== "cable") return;
-    if (!cableStart || cableEnd) return;
-    if (cableRoute.length <= 1) return;
+    if (!tool) return;
+    if (
+        tool === "cable" &&
+        cableStart &&
+        !cableEnd &&
+        cableRoute.length > 1
+    ) {
+        e.preventDefault();
+        cableRoute.pop();
+        updateTempRoute();
+        cableForm();
+        return;
+    }
     e.preventDefault();
-    cableRoute.pop();
-    updateTempRoute();
-    cableForm();
+    setTool(null);
 });
 
 // ---- Initial load ----
