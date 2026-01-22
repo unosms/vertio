@@ -74,7 +74,7 @@ class CableProvisioner
             throw ValidationException::withMessages(['route' => 'route must have at least 2 points']);
         }
 
-        return DB::transaction(function () use ($payload, $route, $fiberCount, $tubeCount) {
+        return DB::transaction(function () use ($payload, $route, $fiberCount, $tubeCount, $customTubes) {
             $driver = DB::getDriverName();
             $cable = new Cable();
             $cable->name = $payload['name'];
