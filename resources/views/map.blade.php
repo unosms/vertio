@@ -1832,6 +1832,62 @@
       border-radius: 6px;
       font-size: 10px;
     }
+    .planner-tube {
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 12px;
+      display: grid;
+      gap: 10px;
+      background: #ffffff;
+    }
+    .planner-tube__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .planner-tube__title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .planner-tube__sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .planner-tube__split {
+      display: none;
+      gap: 10px;
+    }
+    .planner-tube__split.is-open {
+      display: grid;
+    }
+    .planner-output {
+      display: grid;
+      grid-template-columns: auto 1fr 120px 120px;
+      gap: 8px;
+      align-items: center;
+      font-size: 11px;
+      color: #0f172a;
+    }
+    .planner-output__label {
+      font-weight: 600;
+      color: #0f172a;
+    }
+    .planner-output input,
+    .planner-output select {
+      font-size: 11px;
+      padding: 6px 8px;
+    }
+    .planner-grid {
+      display: grid;
+      gap: 12px;
+    }
+    .planner-note {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
 
     @media (max-width: 960px) {
       #app {

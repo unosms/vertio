@@ -69,6 +69,9 @@ let cabinetPointer = null;
 let cabinetSortDrag = null;
 let lastPointerDown = null;
 let moveDrag = null;
+let pendingCableJob = null;
+let cableJobQueue = [];
+let distributionState = null;
 let currentSite = null;
 let currentTower = null;
 let currentManhole = null;
@@ -1852,6 +1855,74 @@ function getAssignedFiberIds(closures) {
     return ids;
 }
 
+const ASSET_OPTION_TYPES = ["tower", "manhole", "building"];
+const ASSET_OPTION_LABELS = {
+    tower: "Towers",
+    manhole: "Manholes",
+    building: "Buildings",
+};
+
+function getAssetOptionsByType(type) {
+    const key = type === "tower"
+        ? "towers"
+        : type === "manhole"
+          ? "manholes"
+          : type === "building"
+            ? "buildings"
+            : "sites";
+    const features = mapFeatureData?.[key]?.features || [];
+    return features
+        .map((feature) => {
+            const props = feature?.properties || {};
+            return {
+                id: Number(props.id),
+                name: props.name || null,
+                type: key === "sites" ? "SITE" : type.toUpperCase(),
+            };
+        })
+        .filter((item) => Number.isFinite(item.id));
+}
+
+function renderAssetSelectOptions(types, exclude) {
+    const groups = (types || []).map((type) => {
+        const items = getAssetOptionsByType(type).filter((item) => {
+            if (!exclude) {
+                return true;
+            }
+            return !(
+                String(exclude.type).toUpperCase() === item.type &&
+                Number(exclude.id) === item.id
+            );
+        });
+        if (!items.length) {
+            return "";
+        }
+        const options = items
+            .map((item) => {
+                const label = item.name
+                    ? `${item.name} (#${item.id})`
+                    : `${item.type} #${item.id}`;
+                return `<option value="${item.type}:${item.id}">${escapeHtml(label)}</option>`;
+            })
+            .join("");
+        const label = ASSET_OPTION_LABELS[type] || type;
+        return `<optgroup label="${escapeHtml(label)}">${options}</optgroup>`;
+    });
+    return `<option value="">Select destination</option>${groups.join("")}`;
+}
+
+function parseAssetValue(value) {
+    if (!value) {
+        return null;
+    }
+    const [typeRaw, idRaw] = String(value).split(":");
+    const id = Number(idRaw);
+    if (!typeRaw || !Number.isFinite(id)) {
+        return null;
+    }
+    return { type: typeRaw.toUpperCase(), id };
+}
+
 function promptClosureSelection(closures) {
     return new Promise((resolve) => {
         if (!closures || !closures.length) {
@@ -3494,6 +3565,17 @@ function bindCabinetCableActions(container, context) {
             await openDropFiberWizard(cableId);
         };
     });
+
+    const planButtons = container.querySelectorAll("[data-cable-plan]");
+    planButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const cableId = Number(btn.getAttribute("data-cable-plan"));
+            if (!cableId) {
+                return;
+            }
+            await openDistributionPlanner(cableId);
+        };
+    });
 }
 
 function renderSplitterPorts(splitter, options = {}) {
@@ -3786,6 +3868,9 @@ function renderCableCabinetCard(cable, options = {}) {
     const dropButton = options.showDrop
         ? `<button class="btn btn-inline" data-cable-drop="${cable.id}">Drop & Split</button>`
         : "";
+    const planButton = options.showPlanner
+        ? `<button class="btn btn-inline" data-cable-plan="${cable.id}">Distribute</button>`
+        : "";
     return `
       <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}" data-sort-type="cable" data-sort-id="${cable.id}" data-sort-group="cables" draggable="true">
         <div class="cabinet-card__head">
@@ -3795,6 +3880,7 @@ function renderCableCabinetCard(cable, options = {}) {
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Tubes: ${tubeCount} | Fibers: ${fibers.length}</div>
             ${dropButton}
+            ${planButton}
           </div>
         </div>
         <div class="cabinet-card__body">
@@ -4056,7 +4142,10 @@ function renderTowerCabinetModal(tower) {
     const cableCards = cables.length
         ? cables
               .map((cable) =>
-                  renderCableCabinetCard(cable, { showDrop: true }),
+                  renderCableCabinetCard(cable, {
+                      showDrop: true,
+                      showPlanner: true,
+                  }),
               )
               .join("")
         : '<div class="small">No cables connected to this tower.</div>';
@@ -4099,7 +4188,7 @@ function renderTowerCabinetModal(tower) {
         : "";
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split on a cable to quickly drop one core into a box. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -4142,7 +4231,10 @@ function renderManholeCabinetModal(manhole) {
     const cableCards = cables.length
         ? cables
               .map((cable) =>
-                  renderCableCabinetCard(cable, { showDrop: true }),
+                  renderCableCabinetCard(cable, {
+                      showDrop: true,
+                      showPlanner: true,
+                  }),
               )
               .join("")
         : '<div class="small">No cables connected to this manhole.</div>';
@@ -4185,7 +4277,7 @@ function renderManholeCabinetModal(manhole) {
         : "";
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split on a cable to quickly drop one core into a closure. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -4228,7 +4320,10 @@ function renderBuildingCabinetModal(building) {
     const cableCards = cables.length
         ? cables
               .map((cable) =>
-                  renderCableCabinetCard(cable, { showDrop: true }),
+                  renderCableCabinetCard(cable, {
+                      showDrop: true,
+                      showPlanner: true,
+                  }),
               )
               .join("")
         : '<div class="small">No cables connected to this building.</div>';
@@ -4272,7 +4367,7 @@ function renderBuildingCabinetModal(building) {
         : "";
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split on a cable to quickly drop one core into a box. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -4928,6 +5023,97 @@ function renderDropFiberWizardMarkup(options = {}) {
     `;
 }
 
+function renderPlannerTubeRow(group, assetOptions) {
+    const tubeNo = group.tubeNo ?? "-";
+    const fiberOptions = group.fibers
+        .map(
+            (fiber) =>
+                `<option value="${fiber.id}">Core ${escapeHtml(
+                    String(fiber.fiber_no),
+                )}</option>`,
+        )
+        .join("");
+    return `
+      <div class="planner-tube" data-tube-no="${escapeHtml(String(tubeNo))}">
+        <div class="planner-tube__head">
+          <div>
+            <div class="planner-tube__title">Tube ${escapeHtml(String(tubeNo))}</div>
+            <div class="planner-tube__sub">${group.fibers.length} cores</div>
+          </div>
+          <label class="form-toggle">
+            <input type="checkbox" data-tube-split />
+            Drop & split one core
+          </label>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Continue to</label>
+          <select data-tube-dest>
+            ${assetOptions}
+          </select>
+          <div class="form-hint">Remaining cores will continue to this destination.</div>
+        </div>
+        <div class="planner-tube__split" data-tube-split-fields>
+          <div class="form-grid">
+            <div class="form-field">
+              <label class="form-label">Core to drop</label>
+              <select data-tube-core>
+                ${fiberOptions}
+              </select>
+            </div>
+            <div class="form-field">
+              <label class="form-label">Splitter ratio</label>
+              <select data-tube-ratio>
+                <option value="1:8">1:8</option>
+                <option value="1:16">1:16</option>
+                <option value="1:32">1:32</option>
+              </select>
+            </div>
+          </div>
+          <div class="planner-note">Choose where each splitter output should go.</div>
+          <div class="planner-grid" data-output-list></div>
+        </div>
+      </div>
+    `;
+}
+
+function renderDistributionPlannerMarkup(options = {}) {
+    const closureOptions = options.closureOptions || "";
+    const tubeRowsHtml = options.tubeRowsHtml || "";
+    const cableName = options.cableName || "Cable";
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Distribute Fibers</div>
+              <div class="form-subtitle">Route tubes, drop a core, and splice split outputs.</div>
+            </div>
+            <span class="form-chip">Planner</span>
+          </div>
+          <div class="form-body">
+            <div class="odf-meta">
+              <div>Source cable: ${escapeHtml(cableName)}</div>
+              <div>Plan the outgoing routes from this location.</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label">Box (splice point)</label>
+              <select id="planner-closure">
+                ${closureOptions}
+              </select>
+            </div>
+            <div class="planner-grid" id="planner-tubes">
+              ${tubeRowsHtml}
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="planner-apply" type="button">Start Routing</button>
+              <button class="btn btn-ghost" id="planner-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
 function buildFiberSelectOptions(fibers) {
     const groups = groupFibersByCableTube(fibers || []);
     if (!groups.length) {
@@ -5203,6 +5389,646 @@ async function openDropFiberWizard(cableId) {
             });
         };
     }
+}
+
+function renderPlannerOutputRow(outputNo, assetOptions) {
+    return `
+      <div class="planner-output" data-output-no="${outputNo}">
+        <div class="planner-output__label">Out ${outputNo}</div>
+        <select data-output-dest>
+          ${assetOptions}
+        </select>
+        <input data-output-tube type="number" min="1" placeholder="Tube #" />
+        <input data-output-power type="text" placeholder="Power (dBm)" />
+      </div>
+    `;
+}
+
+function renderPlannerOutputs(container, count, assetOptions) {
+    if (!container) {
+        return;
+    }
+    const total = Number(count);
+    if (!Number.isFinite(total) || total < 1) {
+        container.innerHTML = "";
+        return;
+    }
+    const rows = [];
+    for (let i = 1; i <= total; i += 1) {
+        rows.push(renderPlannerOutputRow(i, assetOptions));
+    }
+    container.innerHTML = rows.join("");
+}
+
+async function openDistributionPlanner(cableId) {
+    const cable = getCabinetCables().find((item) => item.id === cableId);
+    const closures = getCabinetClosures();
+    if (!cable) {
+        await showAlert("Cable not found in this cabinet.", {
+            title: "Distribution planner",
+            tone: "danger",
+        });
+        return;
+    }
+    if (!closures.length) {
+        await showAlert("Create a box first, then plan the distribution.", {
+            title: "No box available",
+            tone: "danger",
+        });
+        return;
+    }
+
+    const assetOptions = renderAssetSelectOptions(
+        ASSET_OPTION_TYPES,
+        { type: cabinetAssetType.toUpperCase(), id: cabinetAssetId },
+    );
+    const closureOptions = closures
+        .map((closure) => {
+            const label = closure.name || `Box-${closure.id}`;
+            return `<option value="${closure.id}">${escapeHtml(label)}</option>`;
+        })
+        .join("");
+    const fibers = (cable.fibers || []).filter((fiber) => {
+        if (fiber.closure_id || fiber.closureId) {
+            return false;
+        }
+        if (isPortConnected("FIBER", fiber.id)) {
+            return false;
+        }
+        return true;
+    });
+    const tubeGroups = groupFibersByCableTube(fibers);
+    if (!tubeGroups.length) {
+        await showAlert("No available fibers to distribute on this cable.", {
+            title: "Distribution planner",
+            tone: "info",
+            confirmText: "OK",
+        });
+        return;
+    }
+    const tubeRowsHtml = tubeGroups
+        .map((group) => renderPlannerTubeRow(group, assetOptions))
+        .join("");
+
+    openFormModal({
+        eyebrow: "Planner",
+        title: "Distribute Fibers",
+        content: renderDistributionPlannerMarkup({
+            cableName: cable.name || `Cable-${cable.id}`,
+            closureOptions,
+            tubeRowsHtml,
+        }),
+    });
+
+    const cancelBtn = document.getElementById("planner-cancel");
+    if (cancelBtn) {
+        cancelBtn.onclick = () => closeFormModal();
+    }
+
+    const tubeEls = Array.from(
+        document.querySelectorAll("#planner-tubes .planner-tube"),
+    );
+    tubeEls.forEach((tubeEl) => {
+        const splitToggle = tubeEl.querySelector("[data-tube-split]");
+        const splitFields = tubeEl.querySelector("[data-tube-split-fields]");
+        const ratioSelect = tubeEl.querySelector("[data-tube-ratio]");
+        const outputList = tubeEl.querySelector("[data-output-list]");
+        const destSelect = tubeEl.querySelector("[data-tube-dest]");
+
+        const updateSplitVisibility = () => {
+            if (!splitFields || !splitToggle) return;
+            splitFields.classList.toggle("is-open", splitToggle.checked);
+        };
+        const syncOutputDestinations = () => {
+            if (!outputList || !destSelect) return;
+            const value = destSelect.value;
+            if (!value) return;
+            outputList.querySelectorAll("[data-output-dest]").forEach((el) => {
+                if (!el.value) {
+                    el.value = value;
+                }
+            });
+        };
+        if (splitToggle) {
+            splitToggle.onchange = () => updateSplitVisibility();
+        }
+        if (ratioSelect && outputList) {
+            ratioSelect.onchange = () => {
+                const value = ratioSelect.value || "1:8";
+                const count = Number(value.split(":")[1] || 0);
+                renderPlannerOutputs(outputList, count, assetOptions);
+                syncOutputDestinations();
+            };
+        }
+        if (destSelect) {
+            destSelect.onchange = () => {
+                syncOutputDestinations();
+            };
+        }
+        updateSplitVisibility();
+        if (ratioSelect && outputList) {
+            const value = ratioSelect.value || "1:8";
+            const count = Number(value.split(":")[1] || 0);
+            renderPlannerOutputs(outputList, count, assetOptions);
+            syncOutputDestinations();
+        }
+    });
+
+    const applyBtn = document.getElementById("planner-apply");
+    if (!applyBtn) {
+        return;
+    }
+    applyBtn.onclick = async () => {
+        const closureId = Number(
+            document.getElementById("planner-closure")?.value || "",
+        );
+        if (!closureId) {
+            await showAlert("Select a box to continue.", {
+                title: "Missing box",
+                tone: "danger",
+            });
+            return;
+        }
+
+        const fiberMap = new Map(
+            fibers.map((fiber) => [fiber.id, fiber]),
+        );
+        const tubePlans = [];
+
+        for (const tubeEl of tubeEls) {
+            const tubeNo = Number(tubeEl.getAttribute("data-tube-no"));
+            if (!Number.isFinite(tubeNo)) {
+                await showAlert("Tube numbers are missing for this cable.", {
+                    title: "Planner error",
+                    tone: "danger",
+                });
+                return;
+            }
+            const destValue = tubeEl.querySelector("[data-tube-dest]")?.value;
+            const dest = parseAssetValue(destValue);
+            if (!dest) {
+                await showAlert("Select destinations for all tubes.", {
+                    title: "Missing destination",
+                    tone: "danger",
+                });
+                return;
+            }
+
+            const tubeFibers = fibers.filter(
+                (fiber) => Number(fiber.tube_no) === tubeNo,
+            );
+            const splitToggle = tubeEl.querySelector("[data-tube-split]");
+            const drop = { enabled: splitToggle?.checked || false };
+            let dropPlan = null;
+            if (drop.enabled) {
+                const coreValue = Number(
+                    tubeEl.querySelector("[data-tube-core]")?.value || "",
+                );
+                const dropFiber = fiberMap.get(coreValue);
+                if (!dropFiber) {
+                    await showAlert("Choose a core to drop and split.", {
+                        title: "Missing core",
+                        tone: "danger",
+                    });
+                    return;
+                }
+                const ratio = tubeEl.querySelector("[data-tube-ratio]")?.value || "1:8";
+                const outputRows = Array.from(
+                    tubeEl.querySelectorAll("[data-output-list] .planner-output"),
+                );
+                const outputs = [];
+                for (const row of outputRows) {
+                    const outDestValue = row.querySelector("[data-output-dest]")?.value;
+                    const outDest = parseAssetValue(outDestValue);
+                    if (!outDest) {
+                        await showAlert("Select destinations for all splitter outputs.", {
+                            title: "Missing output destination",
+                            tone: "danger",
+                        });
+                        return;
+                    }
+                    const tubeValue = Number(
+                        row.querySelector("[data-output-tube]")?.value || "",
+                    );
+                    const tubeNumber = Number.isFinite(tubeValue) && tubeValue > 0
+                        ? tubeValue
+                        : 1;
+                    const powerValue = row
+                        .querySelector("[data-output-power]")
+                        ?.value?.trim();
+                    outputs.push({
+                        dest: outDest,
+                        tubeNo: tubeNumber,
+                        power: powerValue || null,
+                    });
+                }
+                dropPlan = {
+                    fiberId: dropFiber.id,
+                    ratio,
+                    outputs,
+                };
+            }
+
+            tubePlans.push({
+                tubeNo,
+                dest,
+                fibers: tubeFibers,
+                drop: dropPlan,
+            });
+        }
+
+        closeFormModal({ skipOnClose: true });
+        await startDistributionPlan({
+            cable,
+            closureId,
+            tubePlans,
+        });
+    };
+}
+
+function buildDestKey(dest) {
+    return `${dest.type}:${dest.id}`;
+}
+
+function getCurrentAssetEndpoint() {
+    if (cabinetAssetType === "tower") {
+        return { type: "TOWER", id: currentTower?.id || cabinetAssetId };
+    }
+    if (cabinetAssetType === "manhole") {
+        return { type: "MANHOLE", id: currentManhole?.id || cabinetAssetId };
+    }
+    if (cabinetAssetType === "building") {
+        return { type: "BUILDING", id: currentBuilding?.id || cabinetAssetId };
+    }
+    return { type: "SITE", id: currentSite?.id || cabinetAssetId };
+}
+
+function queueCableJobs(jobs) {
+    cableJobQueue = Array.isArray(jobs) ? jobs.slice() : [];
+    startNextCableJob();
+}
+
+function startNextCableJob() {
+    if (!cableJobQueue.length) {
+        pendingCableJob = null;
+        if (distributionState) {
+            void applyDistributionConnections(distributionState);
+        }
+        return;
+    }
+    pendingCableJob = cableJobQueue.shift();
+    const startKind = pendingCableJob.start.type.toLowerCase();
+    const coords = getAssetCoordinates(startKind, pendingCableJob.start.id);
+    setTool("cable");
+    cableStart = { kind: startKind, id: pendingCableJob.start.id };
+    cableEnd = null;
+    cableRoute = coords ? [coords] : [];
+    updateTempRoute();
+    renderForm(
+        `<div class="small">Distribution routing: draw cable to <b>${escapeHtml(
+            pendingCableJob.endLabel,
+        )}</b>. Click route points, then click the destination asset.</div>`,
+    );
+    cableForm();
+}
+
+async function startDistributionPlan(plan) {
+    const start = getCurrentAssetEndpoint();
+    const destMap = new Map();
+    const splitterPlans = [];
+
+    const addDestRequest = (dest, tubeNo, request) => {
+        const key = buildDestKey(dest);
+        if (!destMap.has(key)) {
+            destMap.set(key, {
+                dest,
+                tubeCounts: new Map(),
+                requests: [],
+            });
+        }
+        const entry = destMap.get(key);
+        const currentCount = entry.tubeCounts.get(tubeNo) || 0;
+        entry.tubeCounts.set(tubeNo, currentCount + 1);
+        entry.requests.push({ ...request, tubeNo });
+    };
+
+    for (const [index, tubePlan] of plan.tubePlans.entries()) {
+        if (
+            tubePlan.dest.type === start.type &&
+            Number(tubePlan.dest.id) === Number(start.id)
+        ) {
+            await showAlert(
+                "Destination cannot be the same as the current asset.",
+                {
+                    title: "Planner",
+                    tone: "danger",
+                },
+            );
+            return;
+        }
+        const dropFiberId = tubePlan.drop?.fiberId || null;
+        const remainingFibers = tubePlan.fibers.filter(
+            (fiber) => fiber.id !== dropFiberId,
+        );
+        remainingFibers.forEach((fiber) => {
+            addDestRequest(tubePlan.dest, tubePlan.tubeNo, {
+                kind: "splice",
+                sourceFiberId: fiber.id,
+            });
+        });
+
+        if (tubePlan.drop) {
+            const splitKey = `split-${index}-${tubePlan.drop.fiberId}`;
+            const outputs = tubePlan.drop.outputs || [];
+            const splitPlan = {
+                key: splitKey,
+                fiberId: tubePlan.drop.fiberId,
+                ratio: tubePlan.drop.ratio,
+                outputs: outputs.map((output, outIndex) => ({
+                    ...output,
+                    outputNo: outIndex + 1,
+                    destFiberId: null,
+                })),
+            };
+            splitterPlans.push(splitPlan);
+            splitPlan.outputs.forEach((output, outIndex) => {
+                addDestRequest(output.dest, output.tubeNo, {
+                    kind: "split",
+                    splitKey,
+                    outputIndex: outIndex,
+                });
+            });
+        }
+    }
+
+    if (!destMap.size) {
+        await showAlert("No destinations selected for distribution.", {
+            title: "Planner",
+            tone: "danger",
+        });
+        return;
+    }
+
+    distributionState = {
+        closureId: plan.closureId,
+        sourceCableId: plan.cable.id,
+        destMap,
+        splitterPlans,
+        destCableMap: new Map(),
+    };
+
+    const usedNames = new Set(getExistingCableNames());
+    const makeJobName = () => {
+        const name = nextIncrementalName("Cable", Array.from(usedNames), {
+            maxDigits: 5,
+        });
+        usedNames.add(name);
+        return name;
+    };
+
+    const jobs = Array.from(destMap.values()).map((entry) => {
+        const customTubes = Array.from(entry.tubeCounts.entries()).map(
+            ([tubeNo, cores]) => ({
+                tube_no: tubeNo,
+                cores,
+            }),
+        );
+        const destLabel = formatAssetLabel(
+            entry.dest.type.toLowerCase(),
+            entry.dest.id,
+        );
+        return {
+            name: makeJobName(),
+            start,
+            end: entry.dest,
+            endLabel: destLabel,
+            customTubes,
+            onCreated: (cableId) => {
+                distributionState.destCableMap.set(
+                    buildDestKey(entry.dest),
+                    cableId,
+                );
+            },
+        };
+    });
+
+    await showAlert(
+        "Start drawing each cable route. After saving one cable, the next route will begin automatically.",
+        {
+            title: "Distribution routing",
+            tone: "info",
+            confirmText: "Start",
+        },
+    );
+    queueCableJobs(jobs);
+}
+
+async function applyDistributionConnections(state) {
+    if (!state) {
+        return;
+    }
+    pendingCableJob = null;
+    const { closureId, destMap, splitterPlans, destCableMap } = state;
+
+    const assignedSourceFibers = new Set();
+    const destFiberCache = new Map();
+
+    const loadDestFibers = async (cableId) => {
+        if (destFiberCache.has(cableId)) {
+            return destFiberCache.get(cableId);
+        }
+        const data = await api(`/api/cables/${cableId}`);
+        const fibers = data.fibers || [];
+        const byTube = new Map();
+        fibers.forEach((fiber) => {
+            const tubeNo = Number(fiber.tube_no ?? 1);
+            if (!byTube.has(tubeNo)) {
+                byTube.set(tubeNo, []);
+            }
+            byTube.get(tubeNo).push(fiber);
+        });
+        destFiberCache.set(cableId, byTube);
+        return byTube;
+    };
+
+    const takeDestFiber = async (destKey, tubeNo) => {
+        const cableId = destCableMap.get(destKey);
+        if (!cableId) {
+            return null;
+        }
+        const byTube = await loadDestFibers(cableId);
+        const list = byTube.get(tubeNo) || [];
+        if (!list.length) {
+            return null;
+        }
+        return list.shift();
+    };
+
+    for (const entry of destMap.values()) {
+        const destKey = buildDestKey(entry.dest);
+        for (const request of entry.requests) {
+            const destFiber = await takeDestFiber(destKey, request.tubeNo);
+            if (!destFiber) {
+                await showAlert(
+                    "Not enough fibers in the destination cable. Adjust the planner and try again.",
+                    { title: "Fiber allocation failed", tone: "danger" },
+                );
+                return;
+            }
+            try {
+                await assignFiberToClosure(closureId, destFiber);
+            } catch (err) {
+                console.error(err);
+                await showAlert(
+                    "Failed to assign a destination fiber to the box.",
+                    { title: "Assignment failed", tone: "danger" },
+                );
+                return;
+            }
+            if (request.kind === "splice") {
+                if (!assignedSourceFibers.has(request.sourceFiberId)) {
+                    try {
+                        await assignFiberToClosure(closureId, {
+                            id: request.sourceFiberId,
+                        });
+                        assignedSourceFibers.add(request.sourceFiberId);
+                    } catch (err) {
+                        console.error(err);
+                        await showAlert(
+                            "Failed to assign a source fiber to the box.",
+                            { title: "Assignment failed", tone: "danger" },
+                        );
+                        return;
+                    }
+                }
+                try {
+                    await connectEndpoints(
+                        { type: "FIBER", id: request.sourceFiberId },
+                        { type: "FIBER", id: destFiber.id },
+                        null,
+                        DEFAULT_CONN_COLOR,
+                    );
+                } catch (err) {
+                    console.error(err);
+                    await showAlert("Failed to splice fibers.", {
+                        title: "Splice failed",
+                        tone: "danger",
+                    });
+                    return;
+                }
+            }
+            if (request.kind === "split") {
+                const splitPlan = splitterPlans.find(
+                    (plan) => plan.key === request.splitKey,
+                );
+                if (splitPlan) {
+                    splitPlan.outputs[request.outputIndex].destFiberId =
+                        destFiber.id;
+                }
+            }
+        }
+    }
+
+    for (const splitPlan of splitterPlans) {
+        if (!assignedSourceFibers.has(splitPlan.fiberId)) {
+            try {
+                await assignFiberToClosure(closureId, { id: splitPlan.fiberId });
+                assignedSourceFibers.add(splitPlan.fiberId);
+            } catch (err) {
+                console.error(err);
+                await showAlert("Failed to assign splitter fiber to the box.", {
+                    title: "Assignment failed",
+                    tone: "danger",
+                });
+                continue;
+            }
+        }
+
+        let createdSplitterId = null;
+        try {
+            const created = await api(
+                `/api/closures/${closureId}/splitters`,
+                "POST",
+                {
+                    ratio: splitPlan.ratio,
+                    in_port_label: "IN",
+                },
+            );
+            createdSplitterId = created?.id ?? null;
+        } catch (err) {
+            console.error(err);
+            await showAlert("Failed to create splitter.", {
+                title: "Splitter error",
+                tone: "danger",
+            });
+            continue;
+        }
+
+        await reloadCabinetAfterAssignment();
+        const closure = getCabinetClosures().find(
+            (item) => item.id === closureId,
+        );
+        const splitter = closure?.splitters?.find(
+            (item) => item.id === createdSplitterId,
+        );
+        const inputPort = splitter?.ports?.find((port) => port.port_no === 0);
+        if (!inputPort) {
+            continue;
+        }
+        try {
+            await connectEndpoints(
+                { type: "FIBER", id: splitPlan.fiberId },
+                { type: "SPLITTER_PORT", id: inputPort.id },
+                null,
+                DEFAULT_CONN_COLOR,
+            );
+        } catch (err) {
+            console.error(err);
+            await showAlert("Failed to connect fiber to splitter input.", {
+                title: "Connection failed",
+                tone: "danger",
+            });
+            continue;
+        }
+
+        for (const output of splitPlan.outputs) {
+            const outputPort = splitter?.ports?.find(
+                (port) => port.port_no === output.outputNo,
+            );
+            if (!outputPort || !output.destFiberId) {
+                continue;
+            }
+            let note = null;
+            if (output.power) {
+                const trimmed = output.power.trim();
+                const suffix = /dbm/i.test(trimmed) ? trimmed : `${trimmed} dBm`;
+                note = `Power: ${suffix}`;
+            }
+            try {
+                await connectEndpoints(
+                    { type: "SPLITTER_PORT", id: outputPort.id },
+                    { type: "FIBER", id: output.destFiberId },
+                    note,
+                    DEFAULT_CONN_COLOR,
+                );
+            } catch (err) {
+                console.error(err);
+                await showAlert("Failed to connect splitter output.", {
+                    title: "Connection failed",
+                    tone: "danger",
+                });
+            }
+        }
+    }
+
+    await reloadCabinetAfterAssignment();
+    distributionState = null;
+    setTool(null);
+    await showAlert("Distribution completed.", {
+        title: "Planner",
+        tone: "info",
+        confirmText: "OK",
+    });
 }
 
 function renderSiteDetails(site) {
@@ -6507,6 +7333,11 @@ async function ensureLayers() {
 
 // ---- Tool handling ----
 function setTool(t) {
+    if (!t && (pendingCableJob || cableJobQueue.length || distributionState)) {
+        pendingCableJob = null;
+        cableJobQueue = [];
+        distributionState = null;
+    }
     tool = t;
     cableRoute = [];
     cableStart = null;
@@ -7414,11 +8245,12 @@ function cableForm() {
         return;
     }
 
-    const cableNameDefault = nextIncrementalName(
-        "Cable",
-        getExistingCableNames(),
-        { maxDigits: 5 },
-    );
+    const isJob = !!pendingCableJob;
+    const cableNameDefault = isJob
+        ? pendingCableJob.name
+        : nextIncrementalName("Cable", getExistingCableNames(), {
+              maxDigits: 5,
+          });
 
     openFormModal({
         type: "cable",
@@ -7461,6 +8293,45 @@ function cableForm() {
         minPorts: 1,
         maxPorts: 1728,
     });
+
+    if (isJob && pendingCableJob?.customTubes) {
+        if (customToggle) {
+            customToggle.checked = true;
+            customToggle.disabled = true;
+            customToggle.dispatchEvent(new Event("change"));
+        }
+        if (tubesInput) {
+            tubesInput.disabled = true;
+        }
+        if (coresInput) {
+            coresInput.disabled = true;
+        }
+        if (tubeList) {
+            tubeList.innerHTML = "";
+            pendingCableJob.customTubes.forEach((tube) => {
+                createCustomListRow(tubeList, {
+                    number: tube.tube_no,
+                    ports: tube.cores,
+                    minNumber: 1,
+                    maxNumber: 144,
+                    minPorts: 1,
+                    maxPorts: 1728,
+                    numberLabel: "Tube number",
+                    portsLabel: "Cores",
+                    numberPlaceholder: "Tube #",
+                    portsPlaceholder: "Cores",
+                });
+            });
+            const rowInputs = tubeList.querySelectorAll("input");
+            rowInputs.forEach((input) => {
+                input.disabled = true;
+            });
+            const removeBtns = tubeList.querySelectorAll(".btn-danger");
+            removeBtns.forEach((btn) => {
+                btn.disabled = true;
+            });
+        }
+    }
 
     const readCustomTotals = () => {
         if (!tubeList) {
@@ -7525,19 +8396,48 @@ function cableForm() {
     updateTotal();
 
     if (cancelBtn) {
-        cancelBtn.onclick = () => {
+        cancelBtn.onclick = async () => {
+            if (isJob) {
+                const confirmed = await confirmAction(
+                    "Cancel distribution routing?",
+                    {
+                        title: "Cancel routing",
+                        confirmText: "Cancel routing",
+                        cancelText: "Keep routing",
+                        tone: "danger",
+                    },
+                );
+                if (!confirmed) {
+                    return;
+                }
+                pendingCableJob = null;
+                cableJobQueue = [];
+                distributionState = null;
+                setTool(null);
+            }
             closeFormModal();
         };
     }
 
     if (saveBtn) {
         saveBtn.onclick = async () => {
-            const useCustom = !!customToggle?.checked;
+            const useCustom = isJob ? true : !!customToggle?.checked;
             let tubeCount = 0;
             let fiberCount = 0;
             let tubePayload = null;
 
             if (useCustom) {
+                if (isJob && pendingCableJob?.customTubes) {
+                    tubePayload = pendingCableJob.customTubes.map((tube) => ({
+                        tube_no: tube.tube_no,
+                        cores: tube.cores,
+                    }));
+                    tubeCount = tubePayload.length;
+                    fiberCount = tubePayload.reduce(
+                        (sum, tube) => sum + tube.cores,
+                        0,
+                    );
+                } else {
                 const entries = await collectCustomListEntries(tubeList, {
                     label: "Tube",
                     numberLabel: "Tube number",
@@ -7556,6 +8456,7 @@ function cableForm() {
                     tube_no: entry.number,
                     cores: entry.ports,
                 }));
+                }
             } else {
                 const parsedTubes = parseInt(tubesInput?.value ?? "", 10);
                 const coresPerTube = parseInt(coresInput?.value ?? "", 10);
@@ -7608,7 +8509,7 @@ function cableForm() {
             const nameValue = nameInput?.value?.trim();
             const name = nameValue || cableNameDefault;
 
-            await api("/api/cables", "POST", {
+            const created = await api("/api/cables", "POST", {
                 name,
                 fiber_count: fiberCount,
                 tube_count: tubeCount,
@@ -7642,7 +8543,13 @@ function cableForm() {
             await loadFeatures();
             await ensureLayers();
             closeFormModal({ skipOnClose: true });
-            setTool(null);
+            if (isJob && pendingCableJob && created?.id) {
+                pendingCableJob.onCreated(created.id);
+                pendingCableJob = null;
+                startNextCableJob();
+            } else {
+                setTool(null);
+            }
         };
     }
 }
@@ -7936,6 +8843,18 @@ map.on("click", (e) => {
 
         if (picked) {
             if (!cableStart) {
+                if (
+                    pendingCableJob &&
+                    (pendingCableJob.start.type !== picked.kind.toUpperCase() ||
+                        pendingCableJob.start.id !== picked.id)
+                ) {
+                    await showAlert("Start from the assigned asset to continue.", {
+                        title: "Distribution routing",
+                        tone: "info",
+                        confirmText: "OK",
+                    });
+                    return;
+                }
                 cableStart = picked;
                 const startCoords =
                     getAssetCoordinates(picked.kind, picked.id) || [
@@ -7948,6 +8867,21 @@ map.on("click", (e) => {
                 return;
             }
             if (cableStart && !cableEnd) {
+                if (
+                    pendingCableJob &&
+                    (pendingCableJob.end.type !== picked.kind.toUpperCase() ||
+                        pendingCableJob.end.id !== picked.id)
+                ) {
+                    await showAlert(
+                        `Select ${pendingCableJob.endLabel} to finish this route.`,
+                        {
+                            title: "Distribution routing",
+                            tone: "info",
+                            confirmText: "OK",
+                        },
+                    );
+                    return;
+                }
                 cableEnd = picked;
                 const endCoords =
                     getAssetCoordinates(picked.kind, picked.id) || [
