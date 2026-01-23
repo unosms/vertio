@@ -907,20 +907,50 @@
       width: min(240px, calc(100% - 48px));
     }
     .map-legend {
-      padding: 10px 12px;
+      padding: 0;
       border-radius: 14px;
       border: 1px solid var(--border);
       background: var(--card-bg);
       box-shadow: var(--shadow-soft);
+      overflow: hidden;
+    }
+    .map-legend__summary {
       display: flex;
-      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
       gap: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+      list-style: none;
+      user-select: none;
+    }
+    .map-legend__summary::-webkit-details-marker {
+      display: none;
     }
     .map-legend__title {
       font-size: 10px;
       text-transform: uppercase;
       letter-spacing: 0.5px;
       color: var(--muted);
+    }
+    .map-legend__chevron {
+      width: 16px;
+      height: 16px;
+      stroke: var(--muted);
+      fill: none;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 160ms ease;
+    }
+    .map-legend[open] .map-legend__chevron {
+      transform: rotate(180deg);
+    }
+    .map-legend__body {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 0 12px 12px;
     }
     .map-legend__item {
       display: flex;
@@ -3020,45 +3050,52 @@
         </button>
       </div>
       <div class="map-legend-dock" aria-label="Pin legend">
-        <div class="map-legend">
-          <div class="map-legend__title">Pins</div>
-          <div class="map-legend__item">
-            <span class="map-legend__icon" style="color: var(--pin-site);">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                <circle cx="12" cy="9.5" r="4.2"></circle>
-              </svg>
-            </span>
-            <span class="map-legend__label">Site</span>
+        <details class="map-legend" open>
+          <summary class="map-legend__summary">
+            <span class="map-legend__title">Pins</span>
+            <svg class="map-legend__chevron" viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#icon-chevron-up"></use>
+            </svg>
+          </summary>
+          <div class="map-legend__body">
+            <div class="map-legend__item">
+              <span class="map-legend__icon" style="color: var(--pin-site);">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                  <circle cx="12" cy="9.5" r="4.2"></circle>
+                </svg>
+              </span>
+              <span class="map-legend__label">Site</span>
+            </div>
+            <div class="map-legend__item">
+              <span class="map-legend__icon" style="color: var(--pin-tower);">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                  <circle cx="12" cy="9.5" r="4.2"></circle>
+                </svg>
+              </span>
+              <span class="map-legend__label">Tower</span>
+            </div>
+            <div class="map-legend__item">
+              <span class="map-legend__icon" style="color: var(--pin-manhole);">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                  <circle cx="12" cy="9.5" r="4.2"></circle>
+                </svg>
+              </span>
+              <span class="map-legend__label">Manhole</span>
+            </div>
+            <div class="map-legend__item">
+              <span class="map-legend__icon" style="color: var(--pin-building);">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                  <circle cx="12" cy="9.5" r="4.2"></circle>
+                </svg>
+              </span>
+              <span class="map-legend__label">Building</span>
+            </div>
           </div>
-          <div class="map-legend__item">
-            <span class="map-legend__icon" style="color: var(--pin-tower);">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                <circle cx="12" cy="9.5" r="4.2"></circle>
-              </svg>
-            </span>
-            <span class="map-legend__label">Tower</span>
-          </div>
-          <div class="map-legend__item">
-            <span class="map-legend__icon" style="color: var(--pin-manhole);">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                <circle cx="12" cy="9.5" r="4.2"></circle>
-              </svg>
-            </span>
-            <span class="map-legend__label">Manhole</span>
-          </div>
-          <div class="map-legend__item">
-            <span class="map-legend__icon" style="color: var(--pin-building);">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                <circle cx="12" cy="9.5" r="4.2"></circle>
-              </svg>
-            </span>
-            <span class="map-legend__label">Building</span>
-          </div>
-        </div>
+        </details>
       </div>
     </div>
 
