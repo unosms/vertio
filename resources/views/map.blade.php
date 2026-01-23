@@ -87,6 +87,10 @@
       --switch-track: rgba(148, 163, 184, 0.4);
       --switch-track-active: rgba(15, 118, 110, 0.7);
       --switch-thumb: #ffffff;
+      --pin-site: #f97316;
+      --pin-manhole: #0f766e;
+      --pin-tower: #22c55e;
+      --pin-building: #2563eb;
       --font-body: "IBM Plex Sans", sans-serif;
       --font-heading: "Sora", sans-serif;
       --font-mono: "IBM Plex Mono", monospace;
@@ -146,6 +150,10 @@
       --switch-track: rgba(148, 163, 184, 0.3);
       --switch-track-active: rgba(15, 118, 110, 0.7);
       --switch-thumb: #f8fafc;
+      --pin-site: #f97316;
+      --pin-manhole: #0f766e;
+      --pin-tower: #22c55e;
+      --pin-building: #2563eb;
     }
 
     * { box-sizing: border-box; }
@@ -868,6 +876,84 @@
       border: 1px solid var(--border);
       box-shadow: var(--shadow-soft);
       background: var(--card-bg);
+    }
+    .map-legend {
+      position: absolute;
+      left: 16px;
+      top: 76px;
+      z-index: 5;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--card-bg);
+      box-shadow: var(--shadow-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 160px;
+    }
+    .map-legend__title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+    }
+    .map-legend__item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--text);
+      font-weight: 600;
+    }
+    .map-legend__label {
+      color: var(--text);
+    }
+    .map-legend__icon {
+      width: 20px;
+      height: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+    }
+    .map-legend__icon svg {
+      width: 20px;
+      height: 20px;
+      display: block;
+    }
+    .map-legend__icon path {
+      fill: currentColor;
+      stroke: rgba(255, 255, 255, 0.85);
+      stroke-width: 1.2;
+    }
+    .map-legend__icon circle {
+      fill: #ffffff;
+      stroke: rgba(15, 23, 42, 0.12);
+      stroke-width: 0.8;
+    }
+    body.cabinet-standalone .map-legend {
+      display: none;
+    }
+    .map-search-bar {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(780px, calc(100% - 32px));
+      z-index: 12;
+    }
+    .map-search-bar .panel-search-stack {
+      position: static;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    @media (max-width: 820px) {
+      .map-search-bar .panel-search-stack {
+        grid-template-columns: 1fr;
+      }
+    }
+    body.cabinet-standalone .map-search-bar {
+      display: none;
     }
     .maplibregl-ctrl-group button {
       width: 34px;
@@ -2690,6 +2776,11 @@
     <symbol id="icon-map" viewBox="0 0 24 24">
       <path d="M9 6.75002V15M15 9.00002V17.25M15.5031 20.7485L20.3781 18.311C20.7592 18.1204 21 17.7309 21 17.3047V4.82031C21 3.98401 20.1199 3.44007 19.3719 3.81408L15.5031 5.74847C15.1864 5.90683 14.8136 5.90683 14.4969 5.74847L9.50312 3.25158C9.1864 3.09322 8.8136 3.09322 8.49688 3.25158L3.62188 5.68908C3.24075 5.87965 3 6.26919 3 6.69531V19.1797C3 20.016 3.8801 20.56 4.62811 20.186L8.49688 18.2516C8.8136 18.0932 9.1864 18.0932 9.50312 18.2516L14.4969 20.7485C14.8136 20.9068 15.1864 20.9068 15.5031 20.7485Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="icon-route" viewBox="0 0 24 24">
+      <path d="M5 6C8 6 9 10 12 10C15 10 16 14 19 18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="5" cy="6" r="2" stroke="currentColor" stroke-width="1.5" fill="none"/>
+      <circle cx="19" cy="18" r="2" stroke="currentColor" stroke-width="1.5" fill="none"/>
+    </symbol>
     <symbol id="icon-x-mark" viewBox="0 0 24 24">
       <path d="M6 18L18 6M6 6L18 18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
@@ -2782,6 +2873,26 @@
       </div>
     </aside>
     <div id="map">
+      <div class="map-search-bar" aria-label="Search">
+        <div class="panel-search-stack">
+          <div class="panel-search" id="asset-search">
+            <div class="panel-search__label">Assets</div>
+            <div class="panel-search__field">
+              <input id="asset-search-input" placeholder="Search assets..." autocomplete="off" />
+              <button class="btn btn-inline" id="asset-search-btn" type="button">Search</button>
+            </div>
+            <div id="asset-search-results" class="panel-search__results"></div>
+          </div>
+          <div class="panel-search" id="location-search">
+            <div class="panel-search__label">Locations</div>
+            <div class="panel-search__field">
+              <input id="location-search-input" placeholder="Search locations..." autocomplete="off" />
+              <button class="btn btn-inline" id="location-search-btn" type="button">Search</button>
+            </div>
+            <div id="location-search-results" class="panel-search__results"></div>
+          </div>
+        </div>
+      </div>
       <div class="simple-tools" id="simple-tools" aria-label="Quick tools">
         <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
           <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
@@ -2834,7 +2945,7 @@
           </button>
           <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="cable" data-tooltip="Draw cable" aria-label="Draw cable">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-map"></use>
+              <use href="#icon-route"></use>
             </svg>
           </button>
           <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports" data-tooltip="Connect ports" aria-label="Connect ports">
@@ -2858,6 +2969,45 @@
               <use href="#icon-cog-6-tooth"></use>
             </svg>
           </button>
+        </div>
+      </div>
+      <div class="map-legend" aria-label="Pin legend">
+        <div class="map-legend__title">Pins</div>
+        <div class="map-legend__item">
+          <span class="map-legend__icon" style="color: var(--pin-site);">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+              <circle cx="12" cy="9.5" r="4.2"></circle>
+            </svg>
+          </span>
+          <span class="map-legend__label">Site</span>
+        </div>
+        <div class="map-legend__item">
+          <span class="map-legend__icon" style="color: var(--pin-tower);">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+              <circle cx="12" cy="9.5" r="4.2"></circle>
+            </svg>
+          </span>
+          <span class="map-legend__label">Tower</span>
+        </div>
+        <div class="map-legend__item">
+          <span class="map-legend__icon" style="color: var(--pin-manhole);">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+              <circle cx="12" cy="9.5" r="4.2"></circle>
+            </svg>
+          </span>
+          <span class="map-legend__label">Manhole</span>
+        </div>
+        <div class="map-legend__item">
+          <span class="map-legend__icon" style="color: var(--pin-building);">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+              <circle cx="12" cy="9.5" r="4.2"></circle>
+            </svg>
+          </span>
+          <span class="map-legend__label">Building</span>
         </div>
       </div>
       <div class="layout-toggle" id="layout-toggle" aria-label="Layout controls">
@@ -2889,32 +3039,7 @@
             <div class="brand-title">Fiber Studio</div>
             <div class="brand-sub">Plan, connect, and trace the network</div>
           </div>
-          <div class="panel-meta">
-            <div class="panel-meta__label">Active Tool</div>
-            <div id="panel-title" class="panel-meta__value">Info</div>
-            <div id="tool-status" class="chip">Mode: None</div>
-            <button class="btn btn-ghost panel-clear" id="tool-cancel" title="Clear tool (Esc)">Clear</button>
-          </div>
         </header>
-        <div class="panel-search-stack">
-          <div class="panel-search" id="asset-search">
-            <div class="panel-search__label">Assets</div>
-            <div class="panel-search__field">
-              <input id="asset-search-input" placeholder="Search assets..." autocomplete="off" />
-              <button class="btn btn-inline" id="asset-search-btn" type="button">Search</button>
-            </div>
-            <div id="asset-search-results" class="panel-search__results"></div>
-          </div>
-          <div class="panel-search" id="location-search">
-            <div class="panel-search__label">Locations</div>
-            <div class="panel-search__field">
-              <input id="location-search-input" placeholder="Search locations..." autocomplete="off" />
-              <button class="btn btn-inline" id="location-search-btn" type="button">Search</button>
-            </div>
-            <div id="location-search-results" class="panel-search__results"></div>
-          </div>
-        </div>
-
         <div class="panel-content">
           <section class="panel-view is-active" data-panel="info">
             <div class="section-head">
@@ -3192,7 +3317,7 @@
             </div>
             <button class="tool-btn panel-tool-btn" id="tool-cable" data-tool="cable">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-map"></use>
+                <use href="#icon-route"></use>
               </svg>
               Draw Cable
             </button>

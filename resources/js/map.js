@@ -7906,7 +7906,10 @@ const connectPortsBtn = document.getElementById("tool-connect-ports");
 if (connectPortsBtn) {
     connectPortsBtn.onclick = () => toggleTool("connect-ports");
 }
-document.getElementById("tool-cancel").onclick = () => setTool(null);
+const toolCancelBtn = document.getElementById("tool-cancel");
+if (toolCancelBtn) {
+    toolCancelBtn.onclick = () => setTool(null);
+}
 
 initSimpleModeToggle();
 initThemeToggle();
