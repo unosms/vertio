@@ -144,7 +144,7 @@
       height: 22px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.8;
+      stroke-width: 1.5;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
@@ -230,7 +230,7 @@
       height: 16px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.8;
+      stroke-width: 1.5;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
@@ -378,7 +378,7 @@
       width: 20px;
       height: 20px;
       stroke: currentColor;
-      stroke-width: 1.9;
+      stroke-width: 1.5;
       fill: none;
       stroke-linecap: round;
       stroke-linejoin: round;
@@ -517,7 +517,7 @@
       height: 16px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.8;
+      stroke-width: 1.5;
       stroke-linecap: round;
       stroke-linejoin: round;
       flex: 0 0 auto;
@@ -2399,54 +2399,100 @@
   </style>
 </head>
   <body class="{{ !empty($cabinetStandalone) ? 'cabinet-standalone' : '' }}" data-cabinet-standalone="{{ !empty($cabinetStandalone) ? 'true' : 'false' }}" data-cabinet-site-id="{{ $cabinetSiteId ?? '' }}" data-cabinet-asset-type="{{ $cabinetAssetType ?? '' }}" data-cabinet-asset-id="{{ $cabinetAssetId ?? '' }}" data-cabinet-view="{{ $cabinetView ?? '' }}">
+  <svg aria-hidden="true" class="icon-sprite" style="position:absolute;width:0;height:0;overflow:hidden;">
+    <symbol id="icon-squares-2x2" viewBox="0 0 24 24">
+      <path d="M3.75 6C3.75 4.75736 4.75736 3.75 6 3.75H8.25C9.49264 3.75 10.5 4.75736 10.5 6V8.25C10.5 9.49264 9.49264 10.5 8.25 10.5H6C4.75736 10.5 3.75 9.49264 3.75 8.25V6Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M3.75 15.75C3.75 14.5074 4.75736 13.5 6 13.5H8.25C9.49264 13.5 10.5 14.5074 10.5 15.75V18C10.5 19.2426 9.49264 20.25 8.25 20.25H6C4.75736 20.25 3.75 19.2426 3.75 18V15.75Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M13.5 6C13.5 4.75736 14.5074 3.75 15.75 3.75H18C19.2426 3.75 20.25 4.75736 20.25 6V8.25C20.25 9.49264 19.2426 10.5 18 10.5H15.75C14.5074 10.5 13.5 9.49264 13.5 8.25V6Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M13.5 15.75C13.5 14.5074 14.5074 13.5 15.75 13.5H18C19.2426 13.5 20.25 14.5074 20.25 15.75V18C20.25 19.2426 19.2426 20.25 18 20.25H15.75C14.5074 20.25 13.5 19.2426 13.5 18V15.75Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-information-circle" viewBox="0 0 24 24">
+      <path d="M11.25 11.25L11.2915 11.2293C11.8646 10.9427 12.5099 11.4603 12.3545 12.082L11.6455 14.918C11.4901 15.5397 12.1354 16.0573 12.7085 15.7707L12.75 15.75M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12ZM12 8.25H12.0075V8.2575H12V8.25Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-book-open" viewBox="0 0 24 24">
+      <path d="M12 6.04168C10.4077 4.61656 8.30506 3.75 6 3.75C4.94809 3.75 3.93834 3.93046 3 4.26212V18.5121C3.93834 18.1805 4.94809 18 6 18C8.30506 18 10.4077 18.8666 12 20.2917M12 6.04168C13.5923 4.61656 15.6949 3.75 18 3.75C19.0519 3.75 20.0617 3.93046 21 4.26212V18.5121C20.0617 18.1805 19.0519 18 18 18C15.6949 18 13.5923 18.8666 12 20.2917M12 6.04168V20.2917" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-pencil-square" viewBox="0 0 24 24">
+      <path d="M16.8617 4.48667L18.5492 2.79917C19.2814 2.06694 20.4686 2.06694 21.2008 2.79917C21.9331 3.53141 21.9331 4.71859 21.2008 5.45083L10.5822 16.0695C10.0535 16.5981 9.40144 16.9868 8.68489 17.2002L6 18L6.79978 15.3151C7.01323 14.5986 7.40185 13.9465 7.93052 13.4178L16.8617 4.48667ZM16.8617 4.48667L19.5 7.12499M18 14V18.75C18 19.9926 16.9926 21 15.75 21H5.25C4.00736 21 3 19.9926 3 18.75V8.24999C3 7.00735 4.00736 5.99999 5.25 5.99999H10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-link" viewBox="0 0 24 24">
+      <path d="M13.1903 8.68842C13.6393 8.90291 14.0601 9.19611 14.432 9.56802C16.1893 11.3254 16.1893 14.1746 14.432 15.932L9.93198 20.432C8.17462 22.1893 5.32538 22.1893 3.56802 20.432C1.81066 18.6746 1.81066 15.8254 3.56802 14.068L5.32499 12.311M18.675 11.689L20.432 9.93198C22.1893 8.17462 22.1893 5.32538 20.432 3.56802C18.6746 1.81066 15.8254 1.81066 14.068 3.56802L9.56802 8.06802C7.81066 9.82538 7.81066 12.6746 9.56802 14.432C9.93992 14.8039 10.3607 15.0971 10.8097 15.3116" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-chart-bar-square" viewBox="0 0 24 24">
+      <path d="M7.5 14.25V16.5M10.5 12V16.5M13.5 9.75V16.5M16.5 7.5V16.5M6 20.25H18C19.2426 20.25 20.25 19.2426 20.25 18V6C20.25 4.75736 19.2426 3.75 18 3.75H6C4.75736 3.75 3.75 4.75736 3.75 6V18C3.75 19.2426 4.75736 20.25 6 20.25Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-cog-6-tooth" viewBox="0 0 24 24">
+      <path d="M9.59356 3.94014C9.68397 3.39768 10.1533 3.00009 10.7033 3.00009H13.2972C13.8472 3.00009 14.3165 3.39768 14.4069 3.94014L14.6204 5.22119C14.6828 5.59523 14.9327 5.9068 15.2645 6.09045C15.3387 6.13151 15.412 6.17393 15.4844 6.21766C15.8095 6.41393 16.2048 6.47495 16.5604 6.34175L17.7772 5.88587C18.2922 5.69293 18.8712 5.9006 19.1462 6.37687L20.4432 8.6233C20.7181 9.09957 20.6085 9.70482 20.1839 10.0544L19.1795 10.8812C18.887 11.122 18.742 11.4938 18.7491 11.8726C18.7498 11.915 18.7502 11.9575 18.7502 12.0001C18.7502 12.0427 18.7498 12.0852 18.7491 12.1275C18.742 12.5064 18.887 12.8782 19.1795 13.119L20.1839 13.9458C20.6085 14.2953 20.7181 14.9006 20.4432 15.3769L19.1462 17.6233C18.8712 18.0996 18.2922 18.3072 17.7772 18.1143L16.5604 17.6584C16.2048 17.5252 15.8095 17.5862 15.4844 17.7825C15.412 17.8263 15.3387 17.8687 15.2645 17.9097C14.9327 18.0934 14.6828 18.4049 14.6204 18.779L14.4069 20.06C14.3165 20.6025 13.8472 21.0001 13.2972 21.0001H10.7033C10.1533 21.0001 9.68397 20.6025 9.59356 20.06L9.38005 18.779C9.31771 18.4049 9.06774 18.0934 8.73597 17.9097C8.66179 17.8687 8.58847 17.8263 8.51604 17.7825C8.19101 17.5863 7.79568 17.5252 7.44011 17.6584L6.22325 18.1143C5.70826 18.3072 5.12926 18.0996 4.85429 17.6233L3.55731 15.3769C3.28234 14.9006 3.39199 14.2954 3.81657 13.9458L4.82092 13.119C5.11343 12.8782 5.25843 12.5064 5.25141 12.1276C5.25063 12.0852 5.25023 12.0427 5.25023 12.0001C5.25023 11.9575 5.25063 11.915 5.25141 11.8726C5.25843 11.4938 5.11343 11.122 4.82092 10.8812L3.81657 10.0544C3.39199 9.70484 3.28234 9.09958 3.55731 8.62332L4.85429 6.37688C5.12926 5.90061 5.70825 5.69295 6.22325 5.88588L7.4401 6.34176C7.79566 6.47496 8.19099 6.41394 8.51603 6.21767C8.58846 6.17393 8.66179 6.13151 8.73597 6.09045C9.06774 5.9068 9.31771 5.59523 9.38005 5.22119L9.59356 3.94014Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M15 12C15 13.6569 13.6569 15 12 15C10.3431 15 9 13.6569 9 12C9 10.3432 10.3431 9.00001 12 9.00001C13.6569 9.00001 15 10.3432 15 12Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-magnifying-glass-plus" viewBox="0 0 24 24">
+      <path d="M21 21L15.8033 15.8033M15.8033 15.8033C17.1605 14.4461 18 12.5711 18 10.5C18 6.35786 14.6421 3 10.5 3C6.35786 3 3 6.35786 3 10.5C3 14.6421 6.35786 18 10.5 18C12.5711 18 14.4461 17.1605 15.8033 15.8033ZM10.5 7.5V13.5M13.5 10.5H7.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-magnifying-glass-minus" viewBox="0 0 24 24">
+      <path d="M21 21L15.8033 15.8033M15.8033 15.8033C17.1605 14.4461 18 12.5711 18 10.5C18 6.35786 14.6421 3 10.5 3C6.35786 3 3 6.35786 3 10.5C3 14.6421 6.35786 18 10.5 18C12.5711 18 14.4461 17.1605 15.8033 15.8033ZM13.5 10.5H7.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24">
+      <path d="M12 4.5V19.5M19.5 12L4.5 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-arrows-pointing-out" viewBox="0 0 24 24">
+      <path d="M3.75 3.75V8.25M3.75 3.75H8.25M3.75 3.75L9 9M3.75 20.25V15.75M3.75 20.25H8.25M3.75 20.25L9 15M20.25 3.75L15.75 3.75M20.25 3.75V8.25M20.25 3.75L15 9M20.25 20.25H15.75M20.25 20.25V15.75M20.25 20.25L15 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-map" viewBox="0 0 24 24">
+      <path d="M9 6.75002V15M15 9.00002V17.25M15.5031 20.7485L20.3781 18.311C20.7592 18.1204 21 17.7309 21 17.3047V4.82031C21 3.98401 20.1199 3.44007 19.3719 3.81408L15.5031 5.74847C15.1864 5.90683 14.8136 5.90683 14.4969 5.74847L9.50312 3.25158C9.1864 3.09322 8.8136 3.09322 8.49688 3.25158L3.62188 5.68908C3.24075 5.87965 3 6.26919 3 6.69531V19.1797C3 20.016 3.8801 20.56 4.62811 20.186L8.49688 18.2516C8.8136 18.0932 9.1864 18.0932 9.50312 18.2516L14.4969 20.7485C14.8136 20.9068 15.1864 20.9068 15.5031 20.7485Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-x-mark" viewBox="0 0 24 24">
+      <path d="M6 18L18 6M6 6L18 18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-map-pin" viewBox="0 0 24 24">
+      <path d="M15 10.5C15 12.1569 13.6569 13.5 12 13.5C10.3431 13.5 9 12.1569 9 10.5C9 8.84315 10.3431 7.5 12 7.5C13.6569 7.5 15 8.84315 15 10.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M19.5 10.5C19.5 17.6421 12 21.75 12 21.75C12 21.75 4.5 17.6421 4.5 10.5C4.5 6.35786 7.85786 3 12 3C16.1421 3 19.5 6.35786 19.5 10.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-circle-stack" viewBox="0 0 24 24">
+      <path d="M20.25 6.375C20.25 8.65317 16.5563 10.5 12 10.5C7.44365 10.5 3.75 8.65317 3.75 6.375M20.25 6.375C20.25 4.09683 16.5563 2.25 12 2.25C7.44365 2.25 3.75 4.09683 3.75 6.375M20.25 6.375V17.625C20.25 19.9032 16.5563 21.75 12 21.75C7.44365 21.75 3.75 19.9032 3.75 17.625V6.375M20.25 6.375V10.125M3.75 6.375V10.125M20.25 10.125V13.875C20.25 16.1532 16.5563 18 12 18C7.44365 18 3.75 16.1532 3.75 13.875V10.125M20.25 10.125C20.25 12.4032 16.5563 14.25 12 14.25C7.44365 14.25 3.75 12.4032 3.75 10.125" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-signal" viewBox="0 0 24 24">
+      <path d="M9.34835 14.6517C7.88388 13.1872 7.88388 10.8128 9.34835 9.34835M14.6517 9.34835C16.1161 10.8128 16.1161 13.1872 14.6517 14.6517M7.22703 16.773C4.59099 14.1369 4.59099 9.86307 7.22703 7.22703M16.773 7.22703C19.409 9.86307 19.409 14.1369 16.773 16.773M5.10571 18.8943C1.2981 15.0867 1.2981 8.91333 5.10571 5.10571M18.8943 5.10571C22.7019 8.91333 22.7019 15.0867 18.8943 18.8943M12 12H12.0075V12.0075H12V12ZM12.375 12C12.375 12.2071 12.2071 12.375 12 12.375C11.7929 12.375 11.625 12.2071 11.625 12C11.625 11.7929 11.7929 11.625 12 11.625C12.2071 11.625 12.375 11.7929 12.375 12Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-building-office-2" viewBox="0 0 24 24">
+      <path d="M2.25 21H21.75M3.75 3V21M14.25 3V21M20.25 7.5V21M6.75 6.75H7.5M6.75 9.75H7.5M6.75 12.75H7.5M10.5 6.75H11.25M10.5 9.75H11.25M10.5 12.75H11.25M6.75 21V17.625C6.75 17.0037 7.25368 16.5 7.875 16.5H10.125C10.7463 16.5 11.25 17.0037 11.25 17.625V21M3 3H15M14.25 7.5H21M17.25 11.25H17.2575V11.2575H17.25V11.25ZM17.25 14.25H17.2575V14.2575H17.25V14.25ZM17.25 17.25H17.2575V17.2575H17.25V17.25Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </svg>
   <div id="app" class="layout">
     <aside class="sidebar" aria-label="Primary tools">
       <div class="sidebar__section">
         <button class="sidebar__btn" data-sidebar-tool="layers" data-tooltip="Layers" aria-label="Layers" aria-pressed="false">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="4" rx="2"></rect>
-            <rect x="3" y="10" width="18" height="4" rx="2"></rect>
-            <rect x="3" y="16" width="18" height="4" rx="2"></rect>
+            <use href="#icon-squares-2x2"></use>
           </svg>
         </button>
         <button class="sidebar__btn sidebar__btn--active" data-sidebar-tool="info" data-tooltip="Info" aria-label="Info" aria-pressed="true">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"></circle>
-            <line x1="12" y1="10" x2="12" y2="16"></line>
-            <circle cx="12" cy="7" r="1" fill="currentColor" stroke="none"></circle>
+            <use href="#icon-information-circle"></use>
           </svg>
         </button>
         <button class="sidebar__btn" data-sidebar-tool="manual" data-tooltip="User Manual" aria-label="User Manual" aria-pressed="false">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="4" y="5" width="16" height="14" rx="2"></rect>
-            <line x1="8" y1="9" x2="16" y2="9"></line>
-            <line x1="8" y1="13" x2="16" y2="13"></line>
+            <use href="#icon-book-open"></use>
           </svg>
         </button>
         <button class="sidebar__btn" data-sidebar-tool="edit" data-tooltip="Add / Edit" aria-label="Add / Edit" aria-pressed="false">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 20l4.5-1 9-9-3.5-3.5-9 9L4 20z"></path>
-            <line x1="13.5" y1="6.5" x2="17" y2="10"></line>
+            <use href="#icon-pencil-square"></use>
           </svg>
         </button>
         <button class="sidebar__btn" data-sidebar-tool="connect" data-tooltip="Connect / Splice" aria-label="Connect / Splice" aria-pressed="false">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M10 13a4 4 0 0 1 0-6l2-2a4 4 0 0 1 6 6l-1 1"></path>
-            <path d="M14 11a4 4 0 0 1 0 6l-2 2a4 4 0 0 1-6-6l1-1"></path>
+            <use href="#icon-link"></use>
           </svg>
         </button>
         <button class="sidebar__btn" data-sidebar-tool="reports" data-tooltip="Reports" aria-label="Reports" aria-pressed="false">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <line x1="4" y1="20" x2="20" y2="20"></line>
-            <rect x="6" y="11" width="3" height="9" rx="1"></rect>
-            <rect x="11" y="7" width="3" height="13" rx="1"></rect>
-            <rect x="16" y="4" width="3" height="16" rx="1"></rect>
+            <use href="#icon-chart-bar-square"></use>
           </svg>
         </button>
         <button class="sidebar__btn" data-sidebar-tool="settings" data-tooltip="Settings" aria-label="Settings" aria-pressed="false">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1 1 0 0 0 .2-1.1l-1-1.7a7.6 7.6 0 0 0 0-2.4l1-1.7a1 1 0 0 0-.2-1.1l-1.4-1.4a1 1 0 0 0-1.1-.2l-1.7 1a7.6 7.6 0 0 0-2.4 0l-1.7-1a1 1 0 0 0-1.1.2L8.5 5.7a1 1 0 0 0-.2 1.1l1 1.7a7.6 7.6 0 0 0 0 2.4l-1 1.7a1 1 0 0 0 .2 1.1l1.4 1.4a1 1 0 0 0 1.1.2l1.7-1a7.6 7.6 0 0 0 2.4 0l1.7 1a1 1 0 0 0 1.1-.2z"></path>
+            <use href="#icon-cog-6-tooth"></use>
           </svg>
         </button>
       </div>
@@ -2454,15 +2500,12 @@
       <div class="sidebar__section sidebar__section--bottom">
         <button class="sidebar__btn" data-action="zoom-in" data-tooltip="Zoom in" aria-label="Zoom in">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="8"></circle>
-            <line x1="12" y1="8" x2="12" y2="16"></line>
-            <line x1="8" y1="12" x2="16" y2="12"></line>
+            <use href="#icon-magnifying-glass-plus"></use>
           </svg>
         </button>
         <button class="sidebar__btn" data-action="zoom-out" data-tooltip="Zoom out" aria-label="Zoom out">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="8"></circle>
-            <line x1="8" y1="12" x2="16" y2="12"></line>
+            <use href="#icon-magnifying-glass-minus"></use>
           </svg>
         </button>
       </div>
@@ -2472,43 +2515,32 @@
         <div class="simple-tools__group">
           <button class="simple-fab simple-fab--primary" id="simple-add-toggle" type="button" data-tooltip="Add asset" aria-label="Add asset" aria-expanded="false" aria-controls="simple-add-menu">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
+              <use href="#icon-plus"></use>
             </svg>
           </button>
           <div class="simple-menu" id="simple-add-menu" role="menu" aria-hidden="true">
             <div class="simple-menu__title">Add asset</div>
             <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="site">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 14l6-8 6 8"></path>
-                <line x1="8" y1="14" x2="8" y2="20"></line>
-                <line x1="16" y1="14" x2="16" y2="20"></line>
+                <use href="#icon-map-pin"></use>
               </svg>
               Add Site
             </button>
             <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="manhole">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="6"></circle>
-                <line x1="8" y1="12" x2="16" y2="12"></line>
-                <line x1="12" y1="8" x2="12" y2="16"></line>
+                <use href="#icon-circle-stack"></use>
               </svg>
               Add Manhole
             </button>
             <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="tower">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <line x1="12" y1="3" x2="12" y2="21"></line>
-                <line x1="7" y1="8" x2="17" y2="8"></line>
-                <line x1="9" y1="13" x2="15" y2="13"></line>
+                <use href="#icon-signal"></use>
               </svg>
               Add Tower
             </button>
             <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="building">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="6" y="4" width="12" height="16" rx="2"></rect>
-                <line x1="10" y1="8" x2="10" y2="10"></line>
-                <line x1="14" y1="8" x2="14" y2="10"></line>
-                <line x1="10" y1="12" x2="10" y2="14"></line>
-                <line x1="14" y1="12" x2="14" y2="14"></line>
+                <use href="#icon-building-office-2"></use>
               </svg>
               Add Building
             </button>
@@ -2517,41 +2549,33 @@
         <div class="simple-tools__divider"></div>
         <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="move" data-tooltip="Move asset" aria-label="Move asset">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <polyline points="6 9 12 3 18 9"></polyline>
-            <polyline points="6 15 12 21 18 15"></polyline>
-            <line x1="12" y1="4" x2="12" y2="20"></line>
+            <use href="#icon-arrows-pointing-out"></use>
           </svg>
         </button>
         <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="cable" data-tooltip="Draw cable" aria-label="Draw cable">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 7c3 4 7 4 10 0s7-4 6 2"></path>
-            <path d="M20 17c-3-4-7-4-10 0s-7 4-6-2"></path>
+            <use href="#icon-map"></use>
           </svg>
         </button>
         <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports" data-tooltip="Connect ports" aria-label="Connect ports">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M10 13a4 4 0 0 1 0-6l2-2a4 4 0 0 1 6 6l-1 1"></path>
-            <path d="M14 11a4 4 0 0 1 0 6l-2 2a4 4 0 0 1-6-6l1-1"></path>
+            <use href="#icon-link"></use>
           </svg>
         </button>
         <button class="simple-fab simple-fab--ghost" id="simple-cancel-btn" type="button" data-tooltip="Cancel tool" aria-label="Cancel tool">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-            <line x1="6" y1="18" x2="18" y2="6"></line>
+            <use href="#icon-x-mark"></use>
           </svg>
         </button>
         <div class="simple-tools__divider"></div>
         <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" data-tooltip="Info panel" aria-label="Show info panel">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"></circle>
-            <line x1="12" y1="10" x2="12" y2="16"></line>
-            <circle cx="12" cy="7" r="1"></circle>
+            <use href="#icon-information-circle"></use>
           </svg>
         </button>
         <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" data-tooltip="Settings" aria-label="Open settings">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1 1 0 0 0 .2-1.1l-1-1.7a7.6 7.6 0 0 0 0-2.4l1-1.7a1 1 0 0 0-.2-1.1l-1.4-1.4a1 1 0 0 0-1.1-.2l-1.7 1a7.6 7.6 0 0 0-2.4 0l-1.7-1a1 1 0 0 0-1.1.2L8.5 5.7a1 1 0 0 0-.2 1.1l1 1.7a7.6 7.6 0 0 0 0 2.4l-1 1.7a1 1 0 0 0 .2 1.1l1.4 1.4a1 1 0 0 0 1.1.2l1.7-1a7.6 7.6 0 0 0 2.4 0l1.7 1a1 1 0 0 0 1.1-.2z"></path>
+            <use href="#icon-cog-6-tooth"></use>
           </svg>
         </button>
       </div>
@@ -2818,43 +2842,31 @@
             <div class="tool-grid">
               <button class="tool-btn panel-tool-btn" id="tool-site" data-tool="site">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M6 14l6-8 6 8"></path>
-                  <line x1="8" y1="14" x2="8" y2="20"></line>
-                  <line x1="16" y1="14" x2="16" y2="20"></line>
+                  <use href="#icon-map-pin"></use>
                 </svg>
                 Add Site
               </button>
               <button class="tool-btn panel-tool-btn" id="tool-manhole" data-tool="manhole">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="6"></circle>
-                  <line x1="8" y1="12" x2="16" y2="12"></line>
-                  <line x1="12" y1="8" x2="12" y2="16"></line>
+                  <use href="#icon-circle-stack"></use>
                 </svg>
                 Add Manhole
               </button>
               <button class="tool-btn panel-tool-btn" id="tool-tower" data-tool="tower">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <line x1="12" y1="3" x2="12" y2="21"></line>
-                  <line x1="7" y1="8" x2="17" y2="8"></line>
-                  <line x1="9" y1="13" x2="15" y2="13"></line>
+                  <use href="#icon-signal"></use>
                 </svg>
                 Add Tower
               </button>
               <button class="tool-btn panel-tool-btn" id="tool-building" data-tool="building">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="6" y="4" width="12" height="16" rx="2"></rect>
-                  <line x1="10" y1="8" x2="10" y2="10"></line>
-                  <line x1="14" y1="8" x2="14" y2="10"></line>
-                  <line x1="10" y1="12" x2="10" y2="14"></line>
-                  <line x1="14" y1="12" x2="14" y2="14"></line>
+                  <use href="#icon-building-office-2"></use>
                 </svg>
                 Add Building
               </button>
               <button class="tool-btn panel-tool-btn" id="tool-move" data-tool="move">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <polyline points="6 9 12 3 18 9"></polyline>
-                  <polyline points="6 15 12 21 18 15"></polyline>
-                  <line x1="12" y1="4" x2="12" y2="20"></line>
+                  <use href="#icon-arrows-pointing-out"></use>
                 </svg>
                 Move Asset
               </button>
@@ -2868,15 +2880,13 @@
             </div>
             <button class="tool-btn panel-tool-btn" id="tool-cable" data-tool="cable">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 7c3 4 7 4 10 0s7-4 6 2"></path>
-                <path d="M20 17c-3-4-7-4-10 0s-7 4-6-2"></path>
+                <use href="#icon-map"></use>
               </svg>
               Draw Cable
             </button>
             <button class="tool-btn panel-tool-btn" id="tool-connect-ports" data-tool="connect-ports">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M10 13a4 4 0 0 1 0-6l2-2a4 4 0 0 1 6 6l-1 1"></path>
-                <path d="M14 11a4 4 0 0 1 0 6l-2 2a4 4 0 0 1-6-6l1-1"></path>
+                <use href="#icon-link"></use>
               </svg>
               Connect Ports
             </button>
