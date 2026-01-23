@@ -988,21 +988,35 @@
       align-items: center;
       justify-content: center;
       flex: 0 0 auto;
+      --pin-glyph: rgba(15, 23, 42, 0.72);
+      --pin-window: rgba(255, 255, 255, 0.9);
     }
     .map-legend__icon svg {
       width: 20px;
       height: 20px;
       display: block;
     }
-    .map-legend__icon path {
+    .map-legend__icon .pin-base {
       fill: currentColor;
       stroke: rgba(255, 255, 255, 0.85);
       stroke-width: 1.2;
     }
-    .map-legend__icon circle {
-      fill: #ffffff;
-      stroke: rgba(15, 23, 42, 0.12);
-      stroke-width: 0.8;
+    .map-legend__icon .pin-glyph {
+      fill: var(--pin-glyph);
+    }
+    .map-legend__icon .pin-glyph--stroke {
+      fill: none;
+      stroke: var(--pin-glyph);
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .map-legend__icon .pin-window {
+      fill: var(--pin-window);
+    }
+    .theme-dark .map-legend__icon {
+      --pin-glyph: rgba(15, 23, 42, 0.85);
+      --pin-window: rgba(255, 255, 255, 0.85);
     }
     body.cabinet-standalone .map-overlay-stack,
     body.cabinet-standalone .map-legend-dock {
@@ -3065,9 +3079,10 @@
             <div class="map-legend__body">
               <div class="map-legend__item">
                 <span class="map-legend__icon" style="color: var(--pin-site);">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                    <circle cx="12" cy="9.5" r="4.2"></circle>
+                  <svg viewBox="0 0 64 64" aria-hidden="true">
+                    <path class="pin-base" d="M32 4C21.4 4 13 12.4 13 23C13 39.1 32 58 32 58C32 58 51 39.1 51 23C51 12.4 42.6 4 32 4Z"></path>
+                    <path class="pin-glyph" d="M32 13L24 29H40Z"></path>
+                    <rect class="pin-glyph" x="27" y="29" width="10" height="4" rx="1"></rect>
                   </svg>
                 </span>
                 <span class="map-legend__label">Site</span>
@@ -3075,9 +3090,10 @@
               </div>
               <div class="map-legend__item">
                 <span class="map-legend__icon" style="color: var(--pin-tower);">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                    <circle cx="12" cy="9.5" r="4.2"></circle>
+                  <svg viewBox="0 0 64 64" aria-hidden="true">
+                    <path class="pin-base" d="M32 4C21.4 4 13 12.4 13 23C13 39.1 32 58 32 58C32 58 51 39.1 51 23C51 12.4 42.6 4 32 4Z"></path>
+                    <path class="pin-glyph--stroke" d="M32 11V32.5M25 22.5H39"></path>
+                    <path class="pin-glyph--stroke" d="M28 11a4 4 0 0 1 8 0"></path>
                   </svg>
                 </span>
                 <span class="map-legend__label">Tower</span>
@@ -3085,9 +3101,10 @@
               </div>
               <div class="map-legend__item">
                 <span class="map-legend__icon" style="color: var(--pin-manhole);">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                    <circle cx="12" cy="9.5" r="4.2"></circle>
+                  <svg viewBox="0 0 64 64" aria-hidden="true">
+                    <path class="pin-base" d="M32 4C21.4 4 13 12.4 13 23C13 39.1 32 58 32 58C32 58 51 39.1 51 23C51 12.4 42.6 4 32 4Z"></path>
+                    <circle class="pin-glyph--stroke" cx="32" cy="22" r="7"></circle>
+                    <path class="pin-glyph--stroke" d="M25 22H39M32 15V29"></path>
                   </svg>
                 </span>
                 <span class="map-legend__label">Manhole</span>
@@ -3095,9 +3112,14 @@
               </div>
               <div class="map-legend__item">
                 <span class="map-legend__icon" style="color: var(--pin-building);">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                    <circle cx="12" cy="9.5" r="4.2"></circle>
+                  <svg viewBox="0 0 64 64" aria-hidden="true">
+                    <path class="pin-base" d="M32 4C21.4 4 13 12.4 13 23C13 39.1 32 58 32 58C32 58 51 39.1 51 23C51 12.4 42.6 4 32 4Z"></path>
+                    <rect class="pin-glyph" x="23" y="13" width="18" height="20" rx="2"></rect>
+                    <rect class="pin-window" x="26" y="16" width="3" height="3" rx="0.6"></rect>
+                    <rect class="pin-window" x="35" y="16" width="3" height="3" rx="0.6"></rect>
+                    <rect class="pin-window" x="26" y="21" width="3" height="3" rx="0.6"></rect>
+                    <rect class="pin-window" x="35" y="21" width="3" height="3" rx="0.6"></rect>
+                    <rect class="pin-window" x="30" y="26" width="4" height="7" rx="0.6"></rect>
                   </svg>
                 </span>
                 <span class="map-legend__label">Building</span>

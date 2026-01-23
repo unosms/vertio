@@ -102,6 +102,10 @@ const mergeThresholds = [
     { zoomMin: 14, zoomMax: 24, clusterRadiusPx: 0 },
 ];
 const zoomDisableClustering = 14;
+const PIN_SIZE_DEFAULT = 1;
+const PIN_SIZE_MIN = 0.7;
+const PIN_SIZE_MAX = 1.4;
+const PIN_SIZE_STEP = 0.05;
 const CLUSTER_TYPES = [
     { key: "sites", kind: "site", pin: "pin-site", color: PIN_COLORS.site },
     {
@@ -127,6 +131,7 @@ const legendCountEls = {
 };
 
 let currentClusterRadius = null;
+let currentPinSize = PIN_SIZE_DEFAULT;
 
 function validateMergeThresholds(thresholds) {
     if (!Array.isArray(thresholds) || thresholds.length === 0) {
@@ -226,6 +231,39 @@ function resolveClusterRadiusForZoom(zoom) {
 
 function isClusteringEnabled(radius = currentClusterRadius) {
     return Number.isFinite(radius) && radius > 0;
+}
+
+function clampPinSize(value) {
+    if (!Number.isFinite(value)) {
+        return PIN_SIZE_DEFAULT;
+    }
+    return Math.min(PIN_SIZE_MAX, Math.max(PIN_SIZE_MIN, value));
+}
+
+function getPinIconSizeExpression(scale) {
+    return [
+        "*",
+        scale,
+        ["interpolate", ["linear"], ["zoom"], 8, 0.7, 16, 1],
+    ];
+}
+
+function applyPinSize(scale) {
+    currentPinSize = clampPinSize(scale);
+    if (!map || !map.getLayer) {
+        return;
+    }
+    const iconSize = getPinIconSizeExpression(currentPinSize);
+    CLUSTER_TYPES.forEach(({ key }) => {
+        const layerId = key;
+        if (map.getLayer(layerId)) {
+            map.setLayoutProperty(layerId, "icon-size", iconSize);
+        }
+        const countLayerId = `${key}-cluster-count`;
+        if (map.getLayer(countLayerId)) {
+            map.setLayoutProperty(countLayerId, "icon-size", 0.55 * currentPinSize);
+        }
+    });
 }
 
 const layerVisibility = {
@@ -1593,6 +1631,7 @@ const SIMPLE_MODE_STORAGE_KEY = "fiber-simple-mode";
 const SIDEBAR_COLLAPSE_STORAGE_KEY = "fiber-sidebar-collapsed";
 const PANEL_COLLAPSE_STORAGE_KEY = "fiber-panel-collapsed";
 const SIMPLE_TOOLS_COLLAPSE_STORAGE_KEY = "fiber-simple-tools-collapsed";
+const PIN_SIZE_STORAGE_KEY = "fiber-pin-size";
 
 function applySimpleMode(enabled) {
     const active = !!enabled;
@@ -8205,15 +8244,7 @@ async function ensureLayers() {
                 source: src,
                 layout: {
                     "icon-image": iconId,
-                    "icon-size": [
-                        "interpolate",
-                        ["linear"],
-                        ["zoom"],
-                        8,
-                        0.7,
-                        16,
-                        1,
-                    ],
+                    "icon-size": getPinIconSizeExpression(currentPinSize),
                     "icon-anchor": "bottom",
                     "icon-allow-overlap": true,
                     "icon-ignore-placement": true,
@@ -8273,6 +8304,7 @@ async function ensureLayers() {
     updateCableHighlight();
     applyPinLayerVisibility();
     updateClusterVisibility();
+    applyPinSize(currentPinSize);
     bindClusterEvents();
 }
 
