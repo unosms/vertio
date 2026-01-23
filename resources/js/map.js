@@ -94,8 +94,7 @@ let isSatellite = false;
 let activeSidebarTool = "info";
 let clusterEventsBound = false;
 
-const CLUSTER_MAX_ZOOM = 15;
-const PIN_MIN_ZOOM = CLUSTER_MAX_ZOOM + 0.5;
+const MAX_MAP_ZOOM = 24;
 const mergeThresholds = [
     { zoomMin: 0, zoomMax: 6, clusterRadiusPx: 90 },
     { zoomMin: 6, zoomMax: 10, clusterRadiusPx: 60 },
@@ -173,8 +172,10 @@ function validateMergeThresholds(thresholds) {
         }
     }
     const last = normalized[normalized.length - 1];
-    if (last.zoomMax < 24) {
-        throw new Error("mergeThresholds must cover zoom range up to 24.");
+    if (last.zoomMax < MAX_MAP_ZOOM) {
+        throw new Error(
+            `mergeThresholds must cover zoom range up to ${MAX_MAP_ZOOM}.`,
+        );
     }
     return normalized;
 }
@@ -182,7 +183,7 @@ function validateMergeThresholds(thresholds) {
 const validatedMergeThresholds = validateMergeThresholds(mergeThresholds);
 
 function getClusterRadiusForZoom(zoom, thresholds = validatedMergeThresholds) {
-    const safeZoom = Math.max(0, Math.min(24, Number(zoom)));
+    const safeZoom = Math.max(0, Math.min(MAX_MAP_ZOOM, Number(zoom)));
     const entry = thresholds.find(
         (range) => safeZoom >= range.zoomMin && safeZoom < range.zoomMax,
     );
@@ -190,6 +191,41 @@ function getClusterRadiusForZoom(zoom, thresholds = validatedMergeThresholds) {
         return 0;
     }
     return entry.clusterRadiusPx;
+}
+
+function resolveClusterMaxZoom(
+    thresholds = validatedMergeThresholds,
+    hardStop = zoomDisableClustering,
+) {
+    const maxZoom = thresholds.reduce((value, entry) => {
+        if (entry.clusterRadiusPx > 0) {
+            return Math.max(value, entry.zoomMax);
+        }
+        return value;
+    }, 0);
+    const stop =
+        Number.isFinite(hardStop) && hardStop >= 0 ? hardStop : MAX_MAP_ZOOM;
+    if (!maxZoom) {
+        return Math.min(MAX_MAP_ZOOM, stop);
+    }
+    return Math.min(MAX_MAP_ZOOM, Math.min(maxZoom, stop));
+}
+
+const CLUSTER_MAX_ZOOM = resolveClusterMaxZoom(
+    validatedMergeThresholds,
+    zoomDisableClustering,
+);
+
+function resolveClusterRadiusForZoom(zoom) {
+    let radius = getClusterRadiusForZoom(zoom, validatedMergeThresholds);
+    if (Number.isFinite(zoomDisableClustering) && zoom >= zoomDisableClustering) {
+        radius = 0;
+    }
+    return radius;
+}
+
+function isClusteringEnabled(radius = currentClusterRadius) {
+    return Number.isFinite(radius) && radius > 0;
 }
 
 const layerVisibility = {
@@ -1111,9 +1147,158 @@ function buildClusterFeatureCollection(data, key, kind) {
     return { type: "FeatureCollection", features };
 }
 
-function updateClusterVisibility() {
+function addClusterLayers(key, pinId, color) {
+    const sourceId = `src-${key}-cluster`;
+    const circleLayerId = `${key}-clusters`;
+    const countLayerId = `${key}-cluster-count`;
+    if (map.getSource(sourceId) && !map.getLayer(circleLayerId)) {
+        map.addLayer({
+            id: circleLayerId,
+            type: "circle",
+            source: sourceId,
+            filter: ["has", "point_count"],
+            paint: {
+                "circle-color": [
+                    "step",
+                    ["get", "point_count"],
+                    withAlpha(color, 0.35),
+                    10,
+                    withAlpha(color, 0.45),
+                    50,
+                    withAlpha(color, 0.6),
+                ],
+                "circle-radius": [
+                    "step",
+                    ["get", "point_count"],
+                    18,
+                    10,
+                    22,
+                    30,
+                    26,
+                    60,
+                    32,
+                    120,
+                    38,
+                ],
+                "circle-stroke-color": "rgba(255,255,255,0.8)",
+                "circle-stroke-width": 2,
+                "circle-opacity": 0.9,
+                "circle-radius-transition": { duration: 180, delay: 0 },
+                "circle-opacity-transition": { duration: 180, delay: 0 },
+            },
+        });
+    }
+    if (map.getSource(sourceId) && !map.getLayer(countLayerId)) {
+        map.addLayer({
+            id: countLayerId,
+            type: "symbol",
+            source: sourceId,
+            filter: ["has", "point_count"],
+            layout: {
+                "icon-image": pinId,
+                "icon-size": 0.55,
+                "icon-allow-overlap": true,
+                "text-field": "{point_count_abbreviated}",
+                "text-size": 12,
+                "text-offset": [0, 0.6],
+                "text-font": [
+                    "IBM Plex Sans SemiBold",
+                    "Open Sans Semibold",
+                    "Arial Unicode MS Bold",
+                ],
+                "text-allow-overlap": true,
+            },
+            paint: {
+                "text-color": "#0f172a",
+                "text-halo-color": "#ffffff",
+                "text-halo-width": 1.2,
+                "text-opacity-transition": { duration: 180, delay: 0 },
+                "icon-opacity-transition": { duration: 180, delay: 0 },
+            },
+        });
+    }
+}
+
+function ensureClusterLayers() {
+    if (!isClusteringEnabled()) {
+        return;
+    }
+    CLUSTER_TYPES.forEach(({ key, pin, color }) => {
+        addClusterLayers(key, pin, color);
+    });
+}
+
+function removeClusterLayers(key) {
+    const circleLayerId = `${key}-clusters`;
+    const countLayerId = `${key}-cluster-count`;
+    if (map.getLayer(countLayerId)) {
+        map.removeLayer(countLayerId);
+    }
+    if (map.getLayer(circleLayerId)) {
+        map.removeLayer(circleLayerId);
+    }
+}
+
+function removeClusterSources() {
     CLUSTER_TYPES.forEach(({ key }) => {
-        const visibility = layerVisibility[key] ? "visible" : "none";
+        removeClusterLayers(key);
+        const sourceId = `src-${key}-cluster`;
+        if (map.getSource(sourceId)) {
+            map.removeSource(sourceId);
+        }
+    });
+}
+
+function ensureClusterSources(radius, data = mapFeatureData) {
+    if (!isClusteringEnabled(radius) || !data) {
+        return;
+    }
+    CLUSTER_TYPES.forEach(({ key, kind }) => {
+        const sourceId = `src-${key}-cluster`;
+        const clusterData = buildClusterFeatureCollection(data, key, kind);
+        if (map.getSource(sourceId)) {
+            map.getSource(sourceId).setData(clusterData);
+        } else {
+            map.addSource(sourceId, {
+                type: "geojson",
+                data: clusterData,
+                cluster: true,
+                clusterRadius: radius,
+                clusterMaxZoom: CLUSTER_MAX_ZOOM,
+            });
+        }
+    });
+}
+
+function syncClusterSources(radius, data = mapFeatureData) {
+    if (!isClusteringEnabled(radius)) {
+        removeClusterSources();
+        return;
+    }
+    ensureClusterSources(radius, data);
+}
+
+function applyPinLayerVisibility() {
+    const showPins = !isClusteringEnabled();
+    CLUSTER_TYPES.forEach(({ key }) => {
+        const layerId = key;
+        if (!map.getLayer(layerId)) {
+            return;
+        }
+        const shouldShow = layerVisibility[key] && showPins;
+        map.setLayoutProperty(
+            layerId,
+            "visibility",
+            shouldShow ? "visible" : "none",
+        );
+    });
+}
+
+function updateClusterVisibility() {
+    const showClusters = isClusteringEnabled();
+    CLUSTER_TYPES.forEach(({ key }) => {
+        const visibility =
+            layerVisibility[key] && showClusters ? "visible" : "none";
         const circleLayerId = `${key}-clusters`;
         const countLayerId = `${key}-cluster-count`;
         if (map.getLayer(circleLayerId)) {
@@ -1123,6 +1308,24 @@ function updateClusterVisibility() {
             map.setLayoutProperty(countLayerId, "visibility", visibility);
         }
     });
+}
+
+function syncClusterRadiusForZoom(zoom, { force = false } = {}) {
+    const nextRadius = resolveClusterRadiusForZoom(zoom);
+    if (!force && nextRadius === currentClusterRadius) {
+        updateClusterVisibility();
+        applyPinLayerVisibility();
+        return;
+    }
+    currentClusterRadius = nextRadius;
+    removeClusterSources();
+    if (isClusteringEnabled(nextRadius)) {
+        ensureClusterSources(nextRadius, mapFeatureData);
+        ensureClusterLayers();
+        bindClusterEvents();
+    }
+    updateClusterVisibility();
+    applyPinLayerVisibility();
 }
 
 function bindClusterEvents() {
@@ -1342,6 +1545,11 @@ function setActiveSidebarTool(toolKey) {
 
 function setLayerVisibility(groupKey, isVisible) {
     layerVisibility[groupKey] = isVisible;
+    if (["sites", "manholes", "towers", "buildings"].includes(groupKey)) {
+        applyPinLayerVisibility();
+        updateClusterVisibility();
+        return;
+    }
     const layers = LAYER_GROUPS[groupKey] || [];
     layers.forEach((layerId) => {
         if (map.getLayer(layerId)) {
@@ -1352,9 +1560,6 @@ function setLayerVisibility(groupKey, isVisible) {
             );
         }
     });
-    if (["sites", "manholes", "towers", "buildings"].includes(groupKey)) {
-        updateClusterVisibility();
-    }
 }
 
 function applyLayerVisibility() {
@@ -7923,6 +8128,9 @@ async function loadFeatures() {
     const data = await api("/api/map/features");
     mapFeatureData = data;
     snapCableEndpointsToAssets();
+    if (currentClusterRadius === null) {
+        currentClusterRadius = resolveClusterRadiusForZoom(map.getZoom());
+    }
 
     for (const key of ["sites", "manholes", "towers", "buildings", "cables"]) {
         const srcId = `src-${key}`;
@@ -7933,21 +8141,7 @@ async function loadFeatures() {
         }
     }
 
-    CLUSTER_TYPES.forEach(({ key, kind }) => {
-        const sourceId = `src-${key}-cluster`;
-        const clusterData = buildClusterFeatureCollection(data, key, kind);
-        if (map.getSource(sourceId)) {
-            map.getSource(sourceId).setData(clusterData);
-        } else {
-            map.addSource(sourceId, {
-                type: "geojson",
-                data: clusterData,
-                cluster: true,
-                clusterRadius: CLUSTER_RADIUS,
-                clusterMaxZoom: CLUSTER_MAX_ZOOM,
-            });
-        }
-    });
+    syncClusterSources(currentClusterRadius, data);
 
     updateCableHighlight();
     updateLegendCounts();
@@ -8003,94 +8197,21 @@ async function ensureLayers() {
         });
     }
 
-    const addClusterLayers = (key, pinId, color) => {
-        const sourceId = `src-${key}-cluster`;
-        const circleLayerId = `${key}-clusters`;
-        const countLayerId = `${key}-cluster-count`;
-        if (map.getSource(sourceId) && !map.getLayer(circleLayerId)) {
-            map.addLayer({
-                id: circleLayerId,
-                type: "circle",
-                source: sourceId,
-                filter: ["has", "point_count"],
-                paint: {
-                    "circle-color": [
-                        "step",
-                        ["get", "point_count"],
-                        withAlpha(color, 0.35),
-                        10,
-                        withAlpha(color, 0.45),
-                        50,
-                        withAlpha(color, 0.6),
-                    ],
-                    "circle-radius": [
-                        "step",
-                        ["get", "point_count"],
-                        18,
-                        10,
-                        22,
-                        30,
-                        26,
-                        60,
-                        32,
-                        120,
-                        38,
-                    ],
-                    "circle-stroke-color": "rgba(255,255,255,0.8)",
-                    "circle-stroke-width": 2,
-                    "circle-opacity": 0.9,
-                    "circle-radius-transition": { duration: 180, delay: 0 },
-                    "circle-opacity-transition": { duration: 180, delay: 0 },
-                },
-            });
-        }
-        if (map.getSource(sourceId) && !map.getLayer(countLayerId)) {
-            map.addLayer({
-                id: countLayerId,
-                type: "symbol",
-                source: sourceId,
-                filter: ["has", "point_count"],
-                layout: {
-                    "icon-image": pinId,
-                    "icon-size": 0.55,
-                    "icon-allow-overlap": true,
-                    "text-field": "{point_count_abbreviated}",
-                    "text-size": 12,
-                    "text-offset": [0, 0.6],
-                    "text-font": [
-                        "IBM Plex Sans SemiBold",
-                        "Open Sans Semibold",
-                        "Arial Unicode MS Bold",
-                    ],
-                    "text-allow-overlap": true,
-                },
-                paint: {
-                    "text-color": "#0f172a",
-                    "text-halo-color": "#ffffff",
-                    "text-halo-width": 1.2,
-                    "text-opacity-transition": { duration: 180, delay: 0 },
-                    "icon-opacity-transition": { duration: 180, delay: 0 },
-                },
-            });
-        }
-    };
-
     const addSymbol = (id, src, iconId) => {
         if (map.getSource(src) && !map.getLayer(id)) {
             map.addLayer({
                 id,
                 type: "symbol",
                 source: src,
-                minzoom: PIN_MIN_ZOOM,
                 layout: {
                     "icon-image": iconId,
                     "icon-size": [
                         "interpolate",
                         ["linear"],
                         ["zoom"],
-                        PIN_MIN_ZOOM,
+                        8,
                         0.7,
-                        PIN_MIN_ZOOM + 0.8,
+                        16,
                         1,
                     ],
                     "icon-anchor": "bottom",
@@ -8098,23 +8219,13 @@ async function ensureLayers() {
                     "icon-ignore-placement": true,
                 },
                 paint: {
-                    "icon-opacity": [
-                        "interpolate",
-                        ["linear"],
-                        ["zoom"],
-                        PIN_MIN_ZOOM,
-                        0,
-                        PIN_MIN_ZOOM + 0.6,
-                        1,
-                    ],
+                    "icon-opacity": 1,
                 },
             });
         }
     };
 
-    CLUSTER_TYPES.forEach(({ key, pin, color }) => {
-        addClusterLayers(key, pin, color);
-    });
+    ensureClusterLayers();
 
     addSymbol("sites", "src-sites", "pin-site");
     addSymbol("manholes", "src-manholes", "pin-manhole");
@@ -8160,6 +8271,8 @@ async function ensureLayers() {
     }
 
     updateCableHighlight();
+    applyPinLayerVisibility();
+    updateClusterVisibility();
     bindClusterEvents();
 }
 
@@ -9981,6 +10094,10 @@ map.on("contextmenu", (e) => {
     }
     e.preventDefault();
     setTool(null);
+});
+
+map.on("zoomend", () => {
+    syncClusterRadiusForZoom(map.getZoom());
 });
 
 // ---- Initial load ----
