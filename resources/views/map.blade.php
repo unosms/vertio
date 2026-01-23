@@ -2446,14 +2446,7 @@
         <button class="sidebar__btn" data-sidebar-tool="settings" data-tooltip="Settings" aria-label="Settings" aria-pressed="false">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
-            <line x1="12" y1="2" x2="12" y2="5"></line>
-            <line x1="12" y1="19" x2="12" y2="22"></line>
-            <line x1="4.9" y1="4.9" x2="7" y2="7"></line>
-            <line x1="17" y1="17" x2="19.1" y2="19.1"></line>
-            <line x1="2" y1="12" x2="5" y2="12"></line>
-            <line x1="19" y1="12" x2="22" y2="12"></line>
-            <line x1="4.9" y1="19.1" x2="7" y2="17"></line>
-            <line x1="17" y1="7" x2="19.1" y2="4.9"></line>
+            <path d="M19.4 15a1 1 0 0 0 .2-1.1l-1-1.7a7.6 7.6 0 0 0 0-2.4l1-1.7a1 1 0 0 0-.2-1.1l-1.4-1.4a1 1 0 0 0-1.1-.2l-1.7 1a7.6 7.6 0 0 0-2.4 0l-1.7-1a1 1 0 0 0-1.1.2L8.5 5.7a1 1 0 0 0-.2 1.1l1 1.7a7.6 7.6 0 0 0 0 2.4l-1 1.7a1 1 0 0 0 .2 1.1l1.4 1.4a1 1 0 0 0 1.1.2l1.7-1a7.6 7.6 0 0 0 2.4 0l1.7 1a1 1 0 0 0 1.1-.2z"></path>
           </svg>
         </button>
       </div>
@@ -2558,14 +2551,7 @@
         <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" data-tooltip="Settings" aria-label="Open settings">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
-            <line x1="12" y1="2" x2="12" y2="5"></line>
-            <line x1="12" y1="19" x2="12" y2="22"></line>
-            <line x1="4.9" y1="4.9" x2="7" y2="7"></line>
-            <line x1="17" y1="17" x2="19.1" y2="19.1"></line>
-            <line x1="2" y1="12" x2="5" y2="12"></line>
-            <line x1="19" y1="12" x2="22" y2="12"></line>
-            <line x1="4.9" y1="19.1" x2="7" y2="17"></line>
-            <line x1="17" y1="7" x2="19.1" y2="4.9"></line>
+            <path d="M19.4 15a1 1 0 0 0 .2-1.1l-1-1.7a7.6 7.6 0 0 0 0-2.4l1-1.7a1 1 0 0 0-.2-1.1l-1.4-1.4a1 1 0 0 0-1.1-.2l-1.7 1a7.6 7.6 0 0 0-2.4 0l-1.7-1a1 1 0 0 0-1.1.2L8.5 5.7a1 1 0 0 0-.2 1.1l1 1.7a7.6 7.6 0 0 0 0 2.4l-1 1.7a1 1 0 0 0 .2 1.1l1.4 1.4a1 1 0 0 0 1.1.2l1.7-1a7.6 7.6 0 0 0 2.4 0l1.7 1a1 1 0 0 0 1.1-.2z"></path>
           </svg>
         </button>
       </div>
