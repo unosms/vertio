@@ -373,14 +373,20 @@
       min-width: 200px;
       z-index: 7;
     }
-    .layout-toggle {
+    .map-bottom-bar {
       position: absolute;
       right: 24px;
       bottom: 24px;
       display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      z-index: 6;
+    }
+    .layout-toggle {
+      position: static;
+      display: flex;
       flex-direction: row;
       gap: 10px;
-      z-index: 6;
     }
     body.simple-mode .layout-toggle {
       display: flex;
@@ -405,7 +411,8 @@
       box-shadow: var(--shadow-soft);
       transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
     }
-    body.cabinet-standalone .layout-toggle {
+    body.cabinet-standalone .layout-toggle,
+    body.cabinet-standalone .map-bottom-bar {
       display: none;
     }
     @media (max-width: 720px) {
@@ -897,10 +904,7 @@
       width: min(560px, calc(100% - 32px));
     }
     .map-legend-dock {
-      position: absolute;
-      right: 24px;
-      bottom: 24px;
-      z-index: 6;
+      position: static;
       display: flex;
       align-items: center;
       gap: 10px;
@@ -1002,10 +1006,10 @@
       display: none;
     }
     @media (max-width: 820px) {
-      .map-legend-dock {
+      .map-bottom-bar {
         right: 16px;
         bottom: 88px;
-        flex-direction: column;
+        flex-direction: column-reverse;
         align-items: flex-end;
       }
     }
@@ -3043,77 +3047,79 @@
           </svg>
         </button>
       </div>
-      <div class="layout-toggle" id="layout-toggle" aria-label="Layout controls">
-        <button class="layout-toggle__btn" type="button" data-layout-toggle="sidebar" aria-label="Toggle sidebar" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
-            <use href="#icon-chevron-double-left"></use>
-          </svg>
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
-            <use href="#icon-chevron-double-right"></use>
-          </svg>
-          <span>Sidebar</span>
-        </button>
-        <button class="layout-toggle__btn" type="button" data-layout-toggle="panel" aria-label="Toggle panel" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
-            <use href="#icon-chevron-right"></use>
-          </svg>
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
-            <use href="#icon-chevron-left"></use>
-          </svg>
-          <span>Panel</span>
-        </button>
-      </div>
-      <div class="map-legend-dock" aria-label="Pin legend">
-        <details class="map-legend" open>
-          <summary class="map-legend__summary">
-            <span class="map-legend__title">Pins</span>
-            <svg class="map-legend__chevron" viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-chevron-up"></use>
+      <div class="map-bottom-bar" aria-label="Map controls">
+        <div class="map-legend-dock" aria-label="Pin legend">
+          <details class="map-legend" open>
+            <summary class="map-legend__summary">
+              <span class="map-legend__title">Pins</span>
+              <svg class="map-legend__chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-chevron-up"></use>
+              </svg>
+            </summary>
+            <div class="map-legend__body">
+              <div class="map-legend__item">
+                <span class="map-legend__icon" style="color: var(--pin-site);">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                    <circle cx="12" cy="9.5" r="4.2"></circle>
+                  </svg>
+                </span>
+                <span class="map-legend__label">Site</span>
+                <span class="map-legend__count" data-legend-count="site">0</span>
+              </div>
+              <div class="map-legend__item">
+                <span class="map-legend__icon" style="color: var(--pin-tower);">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                    <circle cx="12" cy="9.5" r="4.2"></circle>
+                  </svg>
+                </span>
+                <span class="map-legend__label">Tower</span>
+                <span class="map-legend__count" data-legend-count="tower">0</span>
+              </div>
+              <div class="map-legend__item">
+                <span class="map-legend__icon" style="color: var(--pin-manhole);">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                    <circle cx="12" cy="9.5" r="4.2"></circle>
+                  </svg>
+                </span>
+                <span class="map-legend__label">Manhole</span>
+                <span class="map-legend__count" data-legend-count="manhole">0</span>
+              </div>
+              <div class="map-legend__item">
+                <span class="map-legend__icon" style="color: var(--pin-building);">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                    <circle cx="12" cy="9.5" r="4.2"></circle>
+                  </svg>
+                </span>
+                <span class="map-legend__label">Building</span>
+                <span class="map-legend__count" data-legend-count="building">0</span>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="layout-toggle" id="layout-toggle" aria-label="Layout controls">
+          <button class="layout-toggle__btn" type="button" data-layout-toggle="sidebar" aria-label="Toggle sidebar" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
+              <use href="#icon-chevron-double-left"></use>
             </svg>
-          </summary>
-          <div class="map-legend__body">
-            <div class="map-legend__item">
-              <span class="map-legend__icon" style="color: var(--pin-site);">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                  <circle cx="12" cy="9.5" r="4.2"></circle>
-                </svg>
-              </span>
-              <span class="map-legend__label">Site</span>
-              <span class="map-legend__count" data-legend-count="site">0</span>
-            </div>
-            <div class="map-legend__item">
-              <span class="map-legend__icon" style="color: var(--pin-tower);">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                  <circle cx="12" cy="9.5" r="4.2"></circle>
-                </svg>
-              </span>
-              <span class="map-legend__label">Tower</span>
-              <span class="map-legend__count" data-legend-count="tower">0</span>
-            </div>
-            <div class="map-legend__item">
-              <span class="map-legend__icon" style="color: var(--pin-manhole);">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                  <circle cx="12" cy="9.5" r="4.2"></circle>
-                </svg>
-              </span>
-              <span class="map-legend__label">Manhole</span>
-              <span class="map-legend__count" data-legend-count="manhole">0</span>
-            </div>
-            <div class="map-legend__item">
-              <span class="map-legend__icon" style="color: var(--pin-building);">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-                  <circle cx="12" cy="9.5" r="4.2"></circle>
-                </svg>
-              </span>
-              <span class="map-legend__label">Building</span>
-              <span class="map-legend__count" data-legend-count="building">0</span>
-            </div>
-          </div>
-        </details>
+            <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
+              <use href="#icon-chevron-double-right"></use>
+            </svg>
+            <span>Sidebar</span>
+          </button>
+          <button class="layout-toggle__btn" type="button" data-layout-toggle="panel" aria-label="Toggle panel" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
+              <use href="#icon-chevron-right"></use>
+            </svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
+              <use href="#icon-chevron-left"></use>
+            </svg>
+            <span>Panel</span>
+          </button>
+        </div>
       </div>
     </div>
 

@@ -97,6 +97,22 @@ let clusterEventsBound = false;
 const CLUSTER_MAX_ZOOM = 15;
 const PIN_MIN_ZOOM = CLUSTER_MAX_ZOOM + 0.5;
 const CLUSTER_RADIUS = 60;
+const CLUSTER_TYPES = [
+    { key: "sites", kind: "site", pin: "pin-site", color: PIN_COLORS.site },
+    {
+        key: "manholes",
+        kind: "manhole",
+        pin: "pin-manhole",
+        color: PIN_COLORS.manhole,
+    },
+    { key: "towers", kind: "tower", pin: "pin-tower", color: PIN_COLORS.tower },
+    {
+        key: "buildings",
+        kind: "building",
+        pin: "pin-building",
+        color: PIN_COLORS.building,
+    },
+];
 
 const legendCountEls = {
     site: null,
@@ -170,6 +186,15 @@ function drawTowerInner(ctx, color) {
 
 function clamp(value, min = 0, max = 255) {
     return Math.min(max, Math.max(min, value));
+}
+
+function withAlpha(hex, alpha) {
+    const rgb = hexToRgb(hex);
+    if (!rgb) {
+        return hex;
+    }
+    const safeAlpha = Math.max(0, Math.min(1, alpha));
+    return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${safeAlpha})`;
 }
 
 function hexToRgb(hex) {
@@ -997,83 +1022,83 @@ function clearTrace() {
     }
 }
 
-function buildClusterFeatures(data) {
-    const features = [];
-    const addFeatures = (collection, kind) => {
-        if (!collection || !Array.isArray(collection.features)) {
-            return;
-        }
-        collection.features.forEach((feature) => {
-            if (!feature || !feature.geometry) {
-                return;
-            }
-            const properties = {
+function buildClusterFeatureCollection(data, key, kind) {
+    const collection = data?.[key];
+    if (!collection || !Array.isArray(collection.features)) {
+        return emptyFeatureCollection();
+    }
+    const features = collection.features
+        .filter((feature) => feature && feature.geometry)
+        .map((feature) => ({
+            type: "Feature",
+            geometry: feature.geometry,
+            properties: {
                 ...(feature.properties || {}),
                 kind: feature.properties?.kind || kind,
-            };
-            features.push({
-                type: "Feature",
-                geometry: feature.geometry,
-                properties,
-            });
-        });
-    };
-    addFeatures(data?.sites, "site");
-    addFeatures(data?.manholes, "manhole");
-    addFeatures(data?.towers, "tower");
-    addFeatures(data?.buildings, "building");
+            },
+        }));
     return { type: "FeatureCollection", features };
 }
 
 function updateClusterVisibility() {
-    const anyAssets =
-        layerVisibility.sites ||
-        layerVisibility.manholes ||
-        layerVisibility.towers ||
-        layerVisibility.buildings;
-    const visibility = anyAssets ? "visible" : "none";
-    ["asset-clusters", "asset-cluster-count"].forEach((layerId) => {
-        if (map.getLayer(layerId)) {
-            map.setLayoutProperty(layerId, "visibility", visibility);
+    CLUSTER_TYPES.forEach(({ key }) => {
+        const visibility = layerVisibility[key] ? "visible" : "none";
+        const circleLayerId = `${key}-clusters`;
+        const countLayerId = `${key}-cluster-count`;
+        if (map.getLayer(circleLayerId)) {
+            map.setLayoutProperty(circleLayerId, "visibility", visibility);
+        }
+        if (map.getLayer(countLayerId)) {
+            map.setLayoutProperty(countLayerId, "visibility", visibility);
         }
     });
 }
 
 function bindClusterEvents() {
-    if (clusterEventsBound || !map.getLayer("asset-clusters")) {
+    if (clusterEventsBound) {
+        return;
+    }
+    const ready = CLUSTER_TYPES.every(({ key }) =>
+        map.getLayer(`${key}-clusters`),
+    );
+    if (!ready) {
         return;
     }
     clusterEventsBound = true;
-    map.on("click", "asset-clusters", (e) => {
-        if (!e.features || !e.features.length) {
-            return;
-        }
-        if (tool) {
-            return;
-        }
-        const feature = e.features[0];
-        const coordinates = feature.geometry?.coordinates;
-        const clusterId = feature.properties?.cluster_id;
-        const source = map.getSource("src-assets");
-        if (!source || clusterId === undefined || !coordinates) {
-            return;
-        }
-        source.getClusterExpansionZoom(clusterId, (err, zoom) => {
-            if (err) {
+    CLUSTER_TYPES.forEach(({ key }) => {
+        const layerId = `${key}-clusters`;
+        const sourceId = `src-${key}-cluster`;
+        map.on("click", layerId, (e) => {
+            if (!e.features || !e.features.length) {
                 return;
             }
-            map.easeTo({
-                center: coordinates,
-                zoom: zoom,
-                duration: 420,
+            if (tool) {
+                return;
+            }
+            const feature = e.features[0];
+            const coordinates = feature.geometry?.coordinates;
+            const clusterId = feature.properties?.cluster_id;
+            const source = map.getSource(sourceId);
+            if (!source || clusterId === undefined || !coordinates) {
+                return;
+            }
+            source.getClusterExpansionZoom(clusterId, (err, zoom) => {
+                if (err) {
+                    return;
+                }
+                map.easeTo({
+                    center: coordinates,
+                    zoom: zoom,
+                    duration: 420,
+                });
             });
         });
-    });
-    map.on("mouseenter", "asset-clusters", () => {
-        map.getCanvas().style.cursor = "pointer";
-    });
-    map.on("mouseleave", "asset-clusters", () => {
-        map.getCanvas().style.cursor = "";
+        map.on("mouseenter", layerId, () => {
+            map.getCanvas().style.cursor = "pointer";
+        });
+        map.on("mouseleave", layerId, () => {
+            map.getCanvas().style.cursor = "";
+        });
     });
 }
 
@@ -7837,18 +7862,21 @@ async function loadFeatures() {
         }
     }
 
-    const clusterData = buildClusterFeatures(data);
-    if (map.getSource("src-assets")) {
-        map.getSource("src-assets").setData(clusterData);
-    } else {
-        map.addSource("src-assets", {
-            type: "geojson",
-            data: clusterData,
-            cluster: true,
-            clusterRadius: CLUSTER_RADIUS,
-            clusterMaxZoom: CLUSTER_MAX_ZOOM,
-        });
-    }
+    CLUSTER_TYPES.forEach(({ key, kind }) => {
+        const sourceId = `src-${key}-cluster`;
+        const clusterData = buildClusterFeatureCollection(data, key, kind);
+        if (map.getSource(sourceId)) {
+            map.getSource(sourceId).setData(clusterData);
+        } else {
+            map.addSource(sourceId, {
+                type: "geojson",
+                data: clusterData,
+                cluster: true,
+                clusterRadius: CLUSTER_RADIUS,
+                clusterMaxZoom: CLUSTER_MAX_ZOOM,
+            });
+        }
+    });
 
     updateCableHighlight();
     updateLegendCounts();
@@ -7904,6 +7932,78 @@ async function ensureLayers() {
         });
     }
 
+    const addClusterLayers = (key, pinId, color) => {
+        const sourceId = `src-${key}-cluster`;
+        const circleLayerId = `${key}-clusters`;
+        const countLayerId = `${key}-cluster-count`;
+        if (map.getSource(sourceId) && !map.getLayer(circleLayerId)) {
+            map.addLayer({
+                id: circleLayerId,
+                type: "circle",
+                source: sourceId,
+                filter: ["has", "point_count"],
+                paint: {
+                    "circle-color": [
+                        "step",
+                        ["get", "point_count"],
+                        withAlpha(color, 0.35),
+                        10,
+                        withAlpha(color, 0.45),
+                        50,
+                        withAlpha(color, 0.6),
+                    ],
+                    "circle-radius": [
+                        "step",
+                        ["get", "point_count"],
+                        18,
+                        10,
+                        22,
+                        30,
+                        26,
+                        60,
+                        32,
+                        120,
+                        38,
+                    ],
+                    "circle-stroke-color": "rgba(255,255,255,0.8)",
+                    "circle-stroke-width": 2,
+                    "circle-opacity": 0.9,
+                    "circle-radius-transition": { duration: 180, delay: 0 },
+                    "circle-opacity-transition": { duration: 180, delay: 0 },
+                },
+            });
+        }
+        if (map.getSource(sourceId) && !map.getLayer(countLayerId)) {
+            map.addLayer({
+                id: countLayerId,
+                type: "symbol",
+                source: sourceId,
+                filter: ["has", "point_count"],
+                layout: {
+                    "icon-image": pinId,
+                    "icon-size": 0.55,
+                    "icon-allow-overlap": true,
+                    "text-field": "{point_count_abbreviated}",
+                    "text-size": 12,
+                    "text-offset": [0, 0.6],
+                    "text-font": [
+                        "IBM Plex Sans SemiBold",
+                        "Open Sans Semibold",
+                        "Arial Unicode MS Bold",
+                    ],
+                    "text-allow-overlap": true,
+                },
+                paint: {
+                    "text-color": "#0f172a",
+                    "text-halo-color": "#ffffff",
+                    "text-halo-width": 1.2,
+                    "text-opacity-transition": { duration: 180, delay: 0 },
+                    "icon-opacity-transition": { duration: 180, delay: 0 },
+                },
+            });
+        }
+    };
+
     const addSymbol = (id, src, iconId) => {
         if (map.getSource(src) && !map.getLayer(id)) {
             map.addLayer({
@@ -7941,73 +8041,14 @@ async function ensureLayers() {
         }
     };
 
+    CLUSTER_TYPES.forEach(({ key, pin, color }) => {
+        addClusterLayers(key, pin, color);
+    });
+
     addSymbol("sites", "src-sites", "pin-site");
     addSymbol("manholes", "src-manholes", "pin-manhole");
     addSymbol("towers", "src-towers", "pin-tower");
     addSymbol("buildings", "src-buildings", "pin-building");
-
-    if (map.getSource("src-assets") && !map.getLayer("asset-clusters")) {
-        map.addLayer({
-            id: "asset-clusters",
-            type: "circle",
-            source: "src-assets",
-            filter: ["has", "point_count"],
-            paint: {
-                "circle-color": [
-                    "step",
-                    ["get", "point_count"],
-                    "rgba(15, 118, 110, 0.35)",
-                    10,
-                    "rgba(245, 158, 11, 0.4)",
-                    50,
-                    "rgba(239, 68, 68, 0.45)",
-                ],
-                "circle-radius": [
-                    "step",
-                    ["get", "point_count"],
-                    18,
-                    10,
-                    22,
-                    30,
-                    26,
-                    60,
-                    32,
-                    120,
-                    38,
-                ],
-                "circle-stroke-color": "rgba(255,255,255,0.8)",
-                "circle-stroke-width": 2,
-                "circle-opacity": 0.9,
-                "circle-radius-transition": { duration: 180, delay: 0 },
-                "circle-opacity-transition": { duration: 180, delay: 0 },
-            },
-        });
-    }
-
-    if (map.getSource("src-assets") && !map.getLayer("asset-cluster-count")) {
-        map.addLayer({
-            id: "asset-cluster-count",
-            type: "symbol",
-            source: "src-assets",
-            filter: ["has", "point_count"],
-            layout: {
-                "text-field": "{point_count_abbreviated}",
-                "text-size": 12,
-                "text-font": [
-                    "IBM Plex Sans SemiBold",
-                    "Open Sans Semibold",
-                    "Arial Unicode MS Bold",
-                ],
-                "text-allow-overlap": true,
-            },
-            paint: {
-                "text-color": "#0f172a",
-                "text-halo-color": "#ffffff",
-                "text-halo-width": 1.2,
-                "text-opacity-transition": { duration: 180, delay: 0 },
-            },
-        });
-    }
 
     if (!map.getSource("trace-line")) {
         map.addSource("trace-line", {
