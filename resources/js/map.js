@@ -1246,6 +1246,7 @@ function setBasemap(nextSatellite) {
     isSatellite = !!nextSatellite;
     updateBasemapToggleLabel();
     map.setStyle(isSatellite ? satelliteStyle() : streetsStyle());
+    clusterEventsBound = false;
     map.once("style.load", async () => {
         await loadFeatures();
         await ensureLayers();
