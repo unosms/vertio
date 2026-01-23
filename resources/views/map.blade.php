@@ -531,6 +531,31 @@
     .simple-switch input:checked + .simple-switch__track .simple-switch__thumb {
       transform: translateX(20px);
     }
+    .simple-range {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .simple-range__control {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 0 0 auto;
+    }
+    .simple-range input[type="range"] {
+      width: 140px;
+      accent-color: var(--accent);
+    }
+    .simple-range__value {
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--chip-bg);
+      color: var(--chip-text);
+      font-size: 10px;
+      font-weight: 600;
+    }
     .sidebar {
       grid-area: rail;
       width: 92px;
@@ -3496,6 +3521,16 @@
                     <span class="simple-switch__thumb"></span>
                   </span>
                 </label>
+              </div>
+              <div class="simple-range" style="margin-top: 14px;">
+                <div class="simple-toggle__meta">
+                  <div class="simple-toggle__label">Pin size</div>
+                  <div class="small">Adjust the size of pins on the map.</div>
+                </div>
+                <div class="simple-range__control">
+                  <input type="range" id="pin-size-range" />
+                  <div class="simple-range__value" id="pin-size-value">100%</div>
+                </div>
               </div>
             </div>
           </section>

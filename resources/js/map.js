@@ -1234,7 +1234,7 @@ function addClusterLayers(key, pinId, color) {
             filter: ["has", "point_count"],
             layout: {
                 "icon-image": pinId,
-                "icon-size": 0.55,
+                "icon-size": 0.55 * currentPinSize,
                 "icon-allow-overlap": true,
                 "text-field": "{point_count_abbreviated}",
                 "text-size": 12,
@@ -1740,6 +1740,41 @@ function initThemeToggle() {
         applyTheme(nextTheme);
         window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
     };
+}
+
+function formatPinSizeLabel(value) {
+    const percent = Math.round(clampPinSize(value) * 100);
+    return `${percent}%`;
+}
+
+function initPinSizeControl() {
+    const slider = document.getElementById("pin-size-range");
+    const valueEl = document.getElementById("pin-size-value");
+    const storedValue = Number(window.localStorage.getItem(PIN_SIZE_STORAGE_KEY));
+    const initial = Number.isFinite(storedValue)
+        ? clampPinSize(storedValue)
+        : PIN_SIZE_DEFAULT;
+    currentPinSize = initial;
+    if (slider) {
+        slider.min = String(PIN_SIZE_MIN);
+        slider.max = String(PIN_SIZE_MAX);
+        slider.step = String(PIN_SIZE_STEP);
+        slider.value = String(initial);
+        slider.oninput = () => {
+            const next = clampPinSize(Number(slider.value));
+            slider.value = String(next);
+            currentPinSize = next;
+            applyPinSize(next);
+            if (valueEl) {
+                valueEl.textContent = formatPinSizeLabel(next);
+            }
+            window.localStorage.setItem(PIN_SIZE_STORAGE_KEY, String(next));
+        };
+    }
+    if (valueEl) {
+        valueEl.textContent = formatPinSizeLabel(initial);
+    }
+    applyPinSize(initial);
 }
 
 function initSimpleTools() {
@@ -8389,6 +8424,7 @@ if (toolCancelBtn) {
 
 initSimpleModeToggle();
 initThemeToggle();
+initPinSizeControl();
 initSimpleTools();
 initLayoutToggles();
 initSidebar();
