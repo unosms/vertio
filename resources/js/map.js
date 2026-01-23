@@ -1325,9 +1325,8 @@ function applyPinLayerVisibility() {
     });
     const zoom = map?.getZoom ? map.getZoom() : null;
     const zoomAllowsPins =
-        Number.isFinite(zoomDisableClustering) &&
         Number.isFinite(zoom) &&
-        zoom >= zoomDisableClustering;
+        resolveClusterRadiusForZoom(zoom) === 0;
     const showPins = zoomAllowsPins || !isClusteringEnabled() || !clustersReady;
     CLUSTER_TYPES.forEach(({ key }) => {
         const layerId = key;
