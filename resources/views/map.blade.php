@@ -1432,15 +1432,27 @@
     .panel-ports {
       margin-top: 18px;
     }
-    .panel-search {
+    .panel-search-stack {
       position: sticky;
       top: 12px;
       z-index: 20;
+      display: grid;
+      gap: 12px;
+    }
+    .panel-search {
+      position: relative;
       padding: 12px;
       border-radius: var(--radius);
       border: 1px solid var(--border);
       background: var(--card-bg);
       box-shadow: var(--shadow-soft);
+    }
+    .panel-search__label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+      margin-bottom: 6px;
     }
     .panel-search__field {
       display: flex;
@@ -1533,9 +1545,9 @@
       display: flex;
       justify-content: space-between;
       gap: 12px;
-      color: #475569;
+      color: var(--text);
     }
-    .hover-card__row span:first-child { color: #64748b; }
+    .hover-card__row span:first-child { color: var(--muted); }
     .hover-card--site { border-color: #f97316; }
     .hover-card--manhole { border-color: #0f766e; }
     .hover-card--tower { border-color: #22c55e; }
@@ -2237,23 +2249,23 @@
       gap: 12px;
       padding: 12px;
       border-radius: 12px;
-      border: 1px dashed rgba(148, 163, 184, 0.5);
-      background: #f8fafc;
+      border: 1px dashed var(--border);
+      background: var(--surface);
     }
 
     .manual-hero {
       display: grid;
       gap: 10px;
     }
-    .manual-hero__title { font-size: 18px; font-weight: 700; color: #0f172a; }
+    .manual-hero__title { font-size: 18px; font-weight: 700; color: var(--text); }
     .manual-hero__sub { font-size: 12px; color: var(--muted); line-height: 1.6; }
     .manual-grid {
       display: grid;
       gap: 12px;
     }
     .manual-card {
-      background: linear-gradient(180deg, #ffffff, #f4f7fb);
-      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: var(--card-bg);
+      border: 1px solid var(--border);
       border-radius: 14px;
       padding: 14px;
       display: grid;
@@ -2263,7 +2275,7 @@
     .manual-card__title {
       font-size: 13px;
       font-weight: 700;
-      color: #0f172a;
+      color: var(--text);
     }
     .manual-card__desc {
       font-size: 12px;
@@ -2280,14 +2292,14 @@
       gap: 10px;
       align-items: start;
       font-size: 12px;
-      color: #0f172a;
+      color: var(--text);
     }
     .manual-step__badge {
       width: 24px;
       height: 24px;
       border-radius: 10px;
-      background: #0f172a;
-      color: #f8fafc;
+      background: var(--text);
+      color: var(--panel-bg);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -2298,8 +2310,8 @@
     .manual-figure {
       width: 100%;
       border-radius: 12px;
-      background: linear-gradient(135deg, #f8fafc, #edf2f7);
-      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: var(--surface);
+      border: 1px solid var(--border);
       padding: 10px;
       display: grid;
       place-items: center;
@@ -2316,26 +2328,26 @@
       gap: 6px;
       padding: 6px 10px;
       border-radius: 999px;
-      background: #f1f5f9;
-      color: #0f172a;
+      background: var(--chip-bg);
+      color: var(--chip-text);
       font-size: 11px;
       font-weight: 600;
-      border: 1px solid rgba(148, 163, 184, 0.45);
+      border: 1px solid var(--border);
     }
     .manual-chip code {
-      background: #0f172a;
-      color: #f8fafc;
+      background: var(--text);
+      color: var(--panel-bg);
       padding: 2px 6px;
       border-radius: 6px;
       font-size: 10px;
     }
     .planner-tube {
-      border: 1px solid rgba(148, 163, 184, 0.45);
+      border: 1px solid var(--border);
       border-radius: 12px;
       padding: 12px;
       display: grid;
       gap: 10px;
-      background: #ffffff;
+      background: var(--card-bg);
       box-shadow: var(--shadow-soft);
     }
     .planner-tube.is-assigned {
@@ -2357,9 +2369,9 @@
       justify-content: flex-end;
     }
     .planner-drag {
-      border: 1px dashed rgba(148, 163, 184, 0.7);
-      background: rgba(148, 163, 184, 0.12);
-      color: #1f2937;
+      border: 1px dashed var(--border);
+      background: var(--chip-bg);
+      color: var(--text);
       font-size: 10px;
       text-transform: uppercase;
       letter-spacing: 0.4px;
@@ -2376,7 +2388,7 @@
     .planner-tube__title {
       font-size: 12px;
       font-weight: 700;
-      color: #0f172a;
+      color: var(--text);
     }
     .planner-tube__sub {
       font-size: 11px;
@@ -2400,11 +2412,11 @@
       gap: 8px;
       align-items: center;
       font-size: 11px;
-      color: #0f172a;
+      color: var(--text);
     }
     .planner-output__label {
       font-weight: 600;
-      color: #0f172a;
+      color: var(--text);
     }
     .planner-output input,
     .planner-output select {
@@ -2430,8 +2442,8 @@
       z-index: 25;
     }
     .map-planner__panel {
-      background: linear-gradient(180deg, #ffffff, #f1f5f9);
-      border: 1px solid rgba(148, 163, 184, 0.5);
+      background: var(--card-bg);
+      border: 1px solid var(--border);
       border-radius: 18px;
       box-shadow: var(--shadow);
       padding: 14px;
@@ -2445,14 +2457,14 @@
       gap: 12px;
       padding: 12px 14px;
       border-radius: 14px;
-      background: linear-gradient(90deg, #0a0f15, #111827);
-      color: #f8fafc;
+      background: var(--panel-header-bg);
+      color: var(--text);
     }
     .map-planner__eyebrow {
       font-size: 10px;
       text-transform: uppercase;
       letter-spacing: 0.6px;
-      color: #94a3b8;
+      color: var(--muted);
     }
     .map-planner__title {
       margin: 2px 0 0;
@@ -2466,14 +2478,14 @@
       flex-wrap: wrap;
     }
     .map-planner__actions .btn.btn-ghost {
-      color: #e2e8f0;
-      border-color: rgba(148, 163, 184, 0.4);
-      background: rgba(15, 23, 42, 0.35);
+      color: var(--btn-ghost-text);
+      border-color: var(--btn-ghost-border);
+      background: var(--btn-ghost-bg);
     }
     .map-planner__actions .btn.btn-ghost:hover {
-      color: #ffffff;
-      border-color: rgba(248, 250, 252, 0.6);
-      background: rgba(15, 23, 42, 0.55);
+      color: var(--accent-2);
+      border-color: rgba(15, 118, 110, 0.6);
+      background: var(--btn-ghost-bg);
     }
     .map-planner__hint {
       font-size: 11px;
@@ -2884,12 +2896,23 @@
             <button class="btn btn-ghost panel-clear" id="tool-cancel" title="Clear tool (Esc)">Clear</button>
           </div>
         </header>
-        <div class="panel-search" id="map-search">
-          <div class="panel-search__field">
-            <input id="map-search-input" placeholder="Search location or assets..." autocomplete="off" />
-            <button class="btn btn-inline" id="map-search-btn" type="button">Search</button>
+        <div class="panel-search-stack">
+          <div class="panel-search" id="asset-search">
+            <div class="panel-search__label">Assets</div>
+            <div class="panel-search__field">
+              <input id="asset-search-input" placeholder="Search assets..." autocomplete="off" />
+              <button class="btn btn-inline" id="asset-search-btn" type="button">Search</button>
+            </div>
+            <div id="asset-search-results" class="panel-search__results"></div>
           </div>
-          <div id="map-search-results" class="panel-search__results"></div>
+          <div class="panel-search" id="location-search">
+            <div class="panel-search__label">Locations</div>
+            <div class="panel-search__field">
+              <input id="location-search-input" placeholder="Search locations..." autocomplete="off" />
+              <button class="btn btn-inline" id="location-search-btn" type="button">Search</button>
+            </div>
+            <div id="location-search-results" class="panel-search__results"></div>
+          </div>
         </div>
 
         <div class="panel-content">

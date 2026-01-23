@@ -35,6 +35,7 @@
         --text: #0b1220;
         --muted: #516173;
         --border: #c7d2de;
+        --surface: #f1f4f8;
         --accent: #f59e0b;
         --accent-2: #0f766e;
         --accent-3: #1e40af;
@@ -60,6 +61,7 @@
         --text: #f8fafc;
         --muted: #94a3b8;
         --border: rgba(148, 163, 184, 0.2);
+        --surface: #101826;
         --shadow: 0 26px 52px rgba(0, 0, 0, 0.45);
         --shadow-soft: 0 12px 24px rgba(0, 0, 0, 0.35);
         --grid-line: rgba(148, 163, 184, 0.08);
@@ -231,7 +233,7 @@
         border-radius: 20px;
         padding: 18px;
         color: #f8fafc;
-        border: 1px solid rgba(148, 163, 184, 0.25);
+        border: 1px solid var(--border);
         box-shadow: var(--shadow);
       }
       .visual-card__header {
@@ -241,7 +243,7 @@
         font-size: 11px;
         text-transform: uppercase;
         letter-spacing: 0.5px;
-        color: #94a3b8;
+        color: var(--muted);
       }
       .badge {
         display: inline-flex;
@@ -258,7 +260,7 @@
         margin-top: 14px;
         border-radius: 16px;
         background: linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.9));
-        border: 1px solid rgba(148, 163, 184, 0.2);
+        border: 1px solid var(--border);
         padding: 12px;
         height: 240px;
       }
@@ -268,7 +270,7 @@
         display: flex;
         justify-content: space-between;
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--muted);
       }
 
       .section-head h2 {
@@ -289,8 +291,8 @@
         margin-top: 22px;
       }
       .feature-card {
-        background: linear-gradient(180deg, #ffffff, #f4f7fb);
-        border: 1px solid rgba(148, 163, 184, 0.45);
+        background: var(--card-bg);
+        border: 1px solid var(--border);
         border-radius: 16px;
         padding: 16px;
         display: grid;
@@ -318,8 +320,8 @@
       }
       .screen-card {
         margin: 0;
-        background: #ffffff;
-        border: 1px solid rgba(148, 163, 184, 0.45);
+        background: var(--card-bg);
+        border: 1px solid var(--border);
         border-radius: 18px;
         padding: 14px;
         box-shadow: var(--shadow-soft);
@@ -328,8 +330,8 @@
       }
       .screen-window {
         border-radius: 14px;
-        border: 1px solid rgba(148, 163, 184, 0.4);
-        background: linear-gradient(180deg, #f8fafc, #eef2f7);
+        border: 1px solid var(--border);
+        background: var(--surface);
         padding: 10px;
         min-height: 180px;
       }
@@ -340,7 +342,7 @@
         font-size: 10px;
         text-transform: uppercase;
         letter-spacing: 0.4px;
-        color: #64748b;
+        color: var(--muted);
         margin-bottom: 10px;
       }
       .screen-card figcaption {
@@ -356,8 +358,8 @@
         gap: 16px;
       }
       .workflow-step {
-        background: linear-gradient(180deg, #ffffff, #f4f7fb);
-        border: 1px solid rgba(148, 163, 184, 0.45);
+        background: var(--card-bg);
+        border: 1px solid var(--border);
         border-radius: 16px;
         padding: 16px;
         display: grid;

@@ -45,7 +45,7 @@ import {
     SIDEBAR_TOOL_LABELS,
     TOOL_LABELS,
 } from "./map/constants.js";
-import { initMapSearch } from "./map/search.js";
+import { initAssetSearch, initLocationSearch } from "./map/search.js";
 import { createApi } from "./map/api.js";
 import { escapeHtml } from "./map/utils.js";
 
@@ -104,14 +104,16 @@ const layerVisibility = {
 
 function drawSiteInner(ctx, color) {
     ctx.fillStyle = color;
-    const triangle = new Path2D("M32 14L25 30H39Z");
+    const triangle = new Path2D("M32 13L24 29H40Z");
     ctx.fill(triangle);
-    ctx.fillRect(28, 30, 8, 4);
+    ctx.fillRect(27, 29, 10, 4);
 }
 
 function drawManholeInner(ctx, color) {
     ctx.strokeStyle = color;
     ctx.lineWidth = 2.4;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.beginPath();
     ctx.arc(32, 22, 7, 0, Math.PI * 2);
     ctx.stroke();
@@ -125,31 +127,70 @@ function drawManholeInner(ctx, color) {
 
 function drawBuildingInner(ctx, color) {
     ctx.fillStyle = color;
-    ctx.fillRect(24, 14, 16, 18);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(27, 17, 3, 3);
-    ctx.fillRect(34, 17, 3, 3);
-    ctx.fillRect(27, 22, 3, 3);
-    ctx.fillRect(34, 22, 3, 3);
-    ctx.fillRect(30, 27, 4, 5);
+    ctx.fillRect(23, 13, 18, 20);
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.fillRect(26, 16, 3, 3);
+    ctx.fillRect(35, 16, 3, 3);
+    ctx.fillRect(26, 21, 3, 3);
+    ctx.fillRect(35, 21, 3, 3);
+    ctx.fillRect(30, 26, 4, 7);
 }
 
 function drawTowerInner(ctx, color) {
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.beginPath();
-    ctx.moveTo(32, 12);
-    ctx.lineTo(32, 32);
+    ctx.moveTo(32, 11);
+    ctx.lineTo(32, 32.5);
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.moveTo(26, 22);
-    ctx.lineTo(38, 22);
+    ctx.moveTo(25, 22.5);
+    ctx.lineTo(39, 22.5);
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(32, 12, 4, 0, Math.PI);
+    ctx.arc(32, 11, 4, 0, Math.PI);
     ctx.stroke();
+}
+
+function clamp(value, min = 0, max = 255) {
+    return Math.min(max, Math.max(min, value));
+}
+
+function hexToRgb(hex) {
+    const value = hex.replace("#", "");
+    if (value.length !== 6) {
+        return null;
+    }
+    const intValue = Number.parseInt(value, 16);
+    if (Number.isNaN(intValue)) {
+        return null;
+    }
+    return {
+        r: (intValue >> 16) & 255,
+        g: (intValue >> 8) & 255,
+        b: intValue & 255,
+    };
+}
+
+function rgbToHex(r, g, b) {
+    return (
+        "#" +
+        [r, g, b]
+            .map((channel) => clamp(channel).toString(16).padStart(2, "0"))
+            .join("")
+    );
+}
+
+function adjustColor(hex, amount) {
+    const rgb = hexToRgb(hex);
+    if (!rgb) {
+        return hex;
+    }
+    return rgbToHex(rgb.r + amount, rgb.g + amount, rgb.b + amount);
 }
 
 function createPinImageData(color, drawInner) {
@@ -160,19 +201,46 @@ function createPinImageData(color, drawInner) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
+    const base = color;
+    const darker = adjustColor(base, -22);
+    const lighter = adjustColor(base, 18);
+    const glyphColor = adjustColor(base, -32);
     const pinPath = new Path2D(PIN_PATH);
-    ctx.fillStyle = color;
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 3;
+
+    ctx.save();
+    ctx.shadowColor = "rgba(15, 23, 42, 0.35)";
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = darker;
+    ctx.fill(pinPath);
+    ctx.restore();
+
+    const gradient = ctx.createLinearGradient(32, 6, 32, 54);
+    gradient.addColorStop(0, lighter);
+    gradient.addColorStop(1, darker);
+    ctx.fillStyle = gradient;
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.lineWidth = 2.2;
     ctx.fill(pinPath);
     ctx.stroke(pinPath);
 
+    ctx.save();
+    ctx.globalAlpha = 0.28;
     ctx.beginPath();
-    ctx.arc(32, 22, 11, 0, Math.PI * 2);
+    ctx.ellipse(32, 14, 10, 6, 0, 0, Math.PI * 2);
     ctx.fillStyle = "#ffffff";
     ctx.fill();
+    ctx.restore();
 
-    drawInner(ctx, color);
+    ctx.beginPath();
+    ctx.arc(32, 23, 12, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.96)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.12)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    drawInner(ctx, glyphColor);
     return ctx.getImageData(0, 0, size, size);
 }
 
@@ -7848,12 +7916,13 @@ initSidebar();
 initCabinetModal();
 initActionModal();
 initFormModal();
-initMapSearch({
+initAssetSearch({
     map,
     maplibregl,
     getLocalResults: getLocalSearchResults,
     onSelectResult: handleSearchResult,
 });
+initLocationSearch({ map, maplibregl });
 initToolShortcuts();
 document.addEventListener(
     "pointerdown",

@@ -66,7 +66,7 @@ export const COLOR_SWATCHES = {
 };
 
 export const PIN_PATH =
-    "M32 2C21 2 12 11 12 22C12 36.5 32 62 32 62C32 62 52 36.5 52 22C52 11 43 2 32 2Z";
+    "M32 4C21.4 4 13 12.4 13 23C13 39.1 32 58 32 58C32 58 51 39.1 51 23C51 12.4 42.6 4 32 4Z";
 
 export const ASSET_OPTION_TYPES = ["tower", "manhole", "building"];
 
