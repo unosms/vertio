@@ -375,10 +375,10 @@
     }
     .layout-toggle {
       position: absolute;
-      right: 18px;
+      right: 24px;
       bottom: 24px;
       display: flex;
-      flex-direction: column;
+      flex-direction: row;
       gap: 10px;
       z-index: 6;
     }
@@ -407,6 +407,12 @@
     }
     body.cabinet-standalone .layout-toggle {
       display: none;
+    }
+    @media (max-width: 720px) {
+      .layout-toggle {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
     }
     .layout-toggle__btn:hover {
       transform: translateY(-1px);
