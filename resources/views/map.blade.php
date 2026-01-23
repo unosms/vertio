@@ -378,7 +378,8 @@
       right: 24px;
       bottom: 24px;
       display: flex;
-      align-items: flex-end;
+      align-items: center;
+      justify-content: flex-end;
       gap: 12px;
       z-index: 6;
     }
@@ -387,6 +388,7 @@
       display: flex;
       flex-direction: row;
       gap: 10px;
+      flex: 0 0 auto;
     }
     body.simple-mode .layout-toggle {
       display: flex;
@@ -908,7 +910,8 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      width: auto;
+      flex: 0 1 auto;
+      max-width: min(320px, 45vw);
     }
     .map-legend {
       padding: 0;
@@ -917,7 +920,7 @@
       background: var(--card-bg);
       box-shadow: var(--shadow-soft);
       overflow: hidden;
-      min-width: 220px;
+      width: 100%;
     }
     .map-legend__summary {
       display: flex;
@@ -1011,6 +1014,9 @@
         bottom: 88px;
         flex-direction: column-reverse;
         align-items: flex-end;
+      }
+      .map-legend-dock {
+        max-width: min(320px, 80vw);
       }
     }
     .map-search-bar {
