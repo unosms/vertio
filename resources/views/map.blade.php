@@ -877,11 +877,17 @@
       box-shadow: var(--shadow-soft);
       background: var(--card-bg);
     }
-    .map-legend {
+    .map-overlay-stack {
       position: absolute;
+      top: 16px;
       left: 16px;
-      top: 76px;
-      z-index: 5;
+      z-index: 12;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: min(560px, calc(100% - 32px));
+    }
+    .map-legend {
       padding: 10px 12px;
       border-radius: 14px;
       border: 1px solid var(--border);
@@ -890,7 +896,6 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      min-width: 160px;
     }
     .map-legend__title {
       font-size: 10px;
@@ -932,16 +937,12 @@
       stroke: rgba(15, 23, 42, 0.12);
       stroke-width: 0.8;
     }
-    body.cabinet-standalone .map-legend {
+    body.cabinet-standalone .map-overlay-stack {
       display: none;
     }
     .map-search-bar {
-      position: absolute;
-      top: 16px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: min(780px, calc(100% - 32px));
-      z-index: 12;
+      position: static;
+      width: 100%;
     }
     .map-search-bar .panel-search-stack {
       position: static;
@@ -2873,23 +2874,64 @@
       </div>
     </aside>
     <div id="map">
-      <div class="map-search-bar" aria-label="Search">
-        <div class="panel-search-stack">
-          <div class="panel-search" id="asset-search">
-            <div class="panel-search__label">Assets</div>
-            <div class="panel-search__field">
-              <input id="asset-search-input" placeholder="Search assets..." autocomplete="off" />
-              <button class="btn btn-inline" id="asset-search-btn" type="button">Search</button>
+      <div class="map-overlay-stack" aria-label="Map tools">
+        <div class="map-search-bar" aria-label="Search">
+          <div class="panel-search-stack">
+            <div class="panel-search" id="asset-search">
+              <div class="panel-search__label">Assets</div>
+              <div class="panel-search__field">
+                <input id="asset-search-input" placeholder="Search assets..." autocomplete="off" />
+                <button class="btn btn-inline" id="asset-search-btn" type="button">Search</button>
+              </div>
+              <div id="asset-search-results" class="panel-search__results"></div>
             </div>
-            <div id="asset-search-results" class="panel-search__results"></div>
+            <div class="panel-search" id="location-search">
+              <div class="panel-search__label">Locations</div>
+              <div class="panel-search__field">
+                <input id="location-search-input" placeholder="Search locations..." autocomplete="off" />
+                <button class="btn btn-inline" id="location-search-btn" type="button">Search</button>
+              </div>
+              <div id="location-search-results" class="panel-search__results"></div>
+            </div>
           </div>
-          <div class="panel-search" id="location-search">
-            <div class="panel-search__label">Locations</div>
-            <div class="panel-search__field">
-              <input id="location-search-input" placeholder="Search locations..." autocomplete="off" />
-              <button class="btn btn-inline" id="location-search-btn" type="button">Search</button>
-            </div>
-            <div id="location-search-results" class="panel-search__results"></div>
+        </div>
+        <div class="map-legend" aria-label="Pin legend">
+          <div class="map-legend__title">Pins</div>
+          <div class="map-legend__item">
+            <span class="map-legend__icon" style="color: var(--pin-site);">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                <circle cx="12" cy="9.5" r="4.2"></circle>
+              </svg>
+            </span>
+            <span class="map-legend__label">Site</span>
+          </div>
+          <div class="map-legend__item">
+            <span class="map-legend__icon" style="color: var(--pin-tower);">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                <circle cx="12" cy="9.5" r="4.2"></circle>
+              </svg>
+            </span>
+            <span class="map-legend__label">Tower</span>
+          </div>
+          <div class="map-legend__item">
+            <span class="map-legend__icon" style="color: var(--pin-manhole);">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                <circle cx="12" cy="9.5" r="4.2"></circle>
+              </svg>
+            </span>
+            <span class="map-legend__label">Manhole</span>
+          </div>
+          <div class="map-legend__item">
+            <span class="map-legend__icon" style="color: var(--pin-building);">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
+                <circle cx="12" cy="9.5" r="4.2"></circle>
+              </svg>
+            </span>
+            <span class="map-legend__label">Building</span>
           </div>
         </div>
       </div>
@@ -2970,45 +3012,6 @@
             <use href="#icon-chevron-down"></use>
           </svg>
         </button>
-      </div>
-      <div class="map-legend" aria-label="Pin legend">
-        <div class="map-legend__title">Pins</div>
-        <div class="map-legend__item">
-          <span class="map-legend__icon" style="color: var(--pin-site);">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-              <circle cx="12" cy="9.5" r="4.2"></circle>
-            </svg>
-          </span>
-          <span class="map-legend__label">Site</span>
-        </div>
-        <div class="map-legend__item">
-          <span class="map-legend__icon" style="color: var(--pin-tower);">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-              <circle cx="12" cy="9.5" r="4.2"></circle>
-            </svg>
-          </span>
-          <span class="map-legend__label">Tower</span>
-        </div>
-        <div class="map-legend__item">
-          <span class="map-legend__icon" style="color: var(--pin-manhole);">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-              <circle cx="12" cy="9.5" r="4.2"></circle>
-            </svg>
-          </span>
-          <span class="map-legend__label">Manhole</span>
-        </div>
-        <div class="map-legend__item">
-          <span class="map-legend__icon" style="color: var(--pin-building);">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 1.5C7.6 1.5 4 5.1 4 9.7c0 5.7 8 12.8 8 12.8s8-7.1 8-12.8C20 5.1 16.4 1.5 12 1.5Z"></path>
-              <circle cx="12" cy="9.5" r="4.2"></circle>
-            </svg>
-          </span>
-          <span class="map-legend__label">Building</span>
-        </div>
       </div>
       <div class="layout-toggle" id="layout-toggle" aria-label="Layout controls">
         <button class="layout-toggle__btn" type="button" data-layout-toggle="sidebar" aria-label="Toggle sidebar" aria-pressed="false">
