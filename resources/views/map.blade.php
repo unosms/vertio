@@ -502,11 +502,25 @@
       border-radius: 14px;
       font-size: 12px;
       font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      justify-content: flex-start;
       cursor: pointer;
       text-transform: uppercase;
       letter-spacing: 0.4px;
       transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
       box-shadow: 0 10px 18px rgba(15, 23, 42, 0.08);
+    }
+    .tool-btn svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex: 0 0 auto;
     }
     .tool-btn:hover {
       transform: translateY(-1px);
@@ -2816,11 +2830,48 @@
               <h3>Add / Edit</h3>
             </div>
             <div class="tool-grid">
-              <button class="tool-btn panel-tool-btn" id="tool-site" data-tool="site">Add Site</button>
-              <button class="tool-btn panel-tool-btn" id="tool-manhole" data-tool="manhole">Add Manhole</button>
-              <button class="tool-btn panel-tool-btn" id="tool-tower" data-tool="tower">Add Tower</button>
-              <button class="tool-btn panel-tool-btn" id="tool-building" data-tool="building">Add Building</button>
-              <button class="tool-btn panel-tool-btn" id="tool-move" data-tool="move">Move Asset</button>
+              <button class="tool-btn panel-tool-btn" id="tool-site" data-tool="site">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 14l6-8 6 8"></path>
+                  <line x1="8" y1="14" x2="8" y2="20"></line>
+                  <line x1="16" y1="14" x2="16" y2="20"></line>
+                </svg>
+                Add Site
+              </button>
+              <button class="tool-btn panel-tool-btn" id="tool-manhole" data-tool="manhole">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="6"></circle>
+                  <line x1="8" y1="12" x2="16" y2="12"></line>
+                  <line x1="12" y1="8" x2="12" y2="16"></line>
+                </svg>
+                Add Manhole
+              </button>
+              <button class="tool-btn panel-tool-btn" id="tool-tower" data-tool="tower">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <line x1="12" y1="3" x2="12" y2="21"></line>
+                  <line x1="7" y1="8" x2="17" y2="8"></line>
+                  <line x1="9" y1="13" x2="15" y2="13"></line>
+                </svg>
+                Add Tower
+              </button>
+              <button class="tool-btn panel-tool-btn" id="tool-building" data-tool="building">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="6" y="4" width="12" height="16" rx="2"></rect>
+                  <line x1="10" y1="8" x2="10" y2="10"></line>
+                  <line x1="14" y1="8" x2="14" y2="10"></line>
+                  <line x1="10" y1="12" x2="10" y2="14"></line>
+                  <line x1="14" y1="12" x2="14" y2="14"></line>
+                </svg>
+                Add Building
+              </button>
+              <button class="tool-btn panel-tool-btn" id="tool-move" data-tool="move">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <polyline points="6 9 12 3 18 9"></polyline>
+                  <polyline points="6 15 12 21 18 15"></polyline>
+                  <line x1="12" y1="4" x2="12" y2="20"></line>
+                </svg>
+                Move Asset
+              </button>
             </div>
             <div class="small">Pick a tool, then click the map. Click the active tool again or press Esc to exit.</div>
           </section>
@@ -2829,8 +2880,20 @@
             <div class="section-head">
               <h3>Connect / Splice</h3>
             </div>
-            <button class="tool-btn panel-tool-btn" id="tool-cable" data-tool="cable">Draw Cable</button>
-            <button class="tool-btn panel-tool-btn" id="tool-connect-ports" data-tool="connect-ports">Connect Ports</button>
+            <button class="tool-btn panel-tool-btn" id="tool-cable" data-tool="cable">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7c3 4 7 4 10 0s7-4 6 2"></path>
+                <path d="M20 17c-3-4-7-4-10 0s-7 4-6-2"></path>
+              </svg>
+              Draw Cable
+            </button>
+            <button class="tool-btn panel-tool-btn" id="tool-connect-ports" data-tool="connect-ports">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M10 13a4 4 0 0 1 0-6l2-2a4 4 0 0 1 6 6l-1 1"></path>
+                <path d="M14 11a4 4 0 0 1 0 6l-2 2a4 4 0 0 1-6-6l1-1"></path>
+              </svg>
+              Connect Ports
+            </button>
             <div class="small">Draw cable: click start, click route points, then click end.</div>
             <div class="small">Connect ports: select a port, then select another port.</div>
           </section>
