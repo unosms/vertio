@@ -362,7 +362,7 @@
     .simple-menu {
       position: absolute;
       left: calc(100% + 14px);
-      bottom: 0;
+      top: 0;
       background: var(--card-bg);
       border-radius: 16px;
       border: 1px solid var(--border);

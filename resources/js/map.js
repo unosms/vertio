@@ -1317,7 +1317,13 @@ function syncClusterSources(radius, data = mapFeatureData) {
 }
 
 function applyPinLayerVisibility() {
-    const showPins = !isClusteringEnabled();
+    const clustersReady = CLUSTER_TYPES.some(({ key }) => {
+        return (
+            map.getLayer(`${key}-clusters`) ||
+            map.getLayer(`${key}-cluster-count`)
+        );
+    });
+    const showPins = !isClusteringEnabled() || !clustersReady;
     CLUSTER_TYPES.forEach(({ key }) => {
         const layerId = key;
         if (!map.getLayer(layerId)) {
