@@ -94,8 +94,14 @@
       bottom: 24px;
       display: none;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
       z-index: 6;
+      padding: 12px;
+      border-radius: 22px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      box-shadow: 0 20px 40px rgba(15, 23, 42, 0.35);
+      backdrop-filter: blur(8px);
     }
     body.simple-mode .simple-tools {
       display: flex;
@@ -109,12 +115,18 @@
       flex-direction: column;
       gap: 10px;
     }
+    .simple-tools__divider {
+      width: 100%;
+      height: 1px;
+      background: rgba(148, 163, 184, 0.2);
+      border-radius: 999px;
+    }
     .simple-fab {
-      width: 54px;
-      height: 54px;
-      border-radius: 18px;
-      border: 1px solid rgba(148, 163, 184, 0.45);
-      background: #0f172a;
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(15, 23, 42, 0.6);
       color: #e2e8f0;
       display: inline-flex;
       align-items: center;
@@ -123,7 +135,7 @@
       font-size: 12px;
       letter-spacing: 0.4px;
       text-transform: uppercase;
-      box-shadow: 0 16px 24px rgba(15, 23, 42, 0.25);
+      box-shadow: 0 10px 18px rgba(15, 23, 42, 0.28);
       cursor: pointer;
       transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
     }
@@ -138,9 +150,9 @@
     }
     .simple-fab:hover {
       transform: translateY(-1px);
-      border-color: rgba(245, 158, 11, 0.6);
+      border-color: rgba(245, 158, 11, 0.7);
       color: #ffffff;
-      box-shadow: 0 18px 28px rgba(245, 158, 11, 0.25);
+      box-shadow: 0 14px 22px rgba(245, 158, 11, 0.25);
     }
     .simple-fab--primary {
       background: linear-gradient(135deg, #f59e0b, #f97316);
@@ -148,13 +160,31 @@
       border-color: rgba(245, 158, 11, 0.9);
     }
     .simple-fab--ghost {
-      background: rgba(15, 23, 42, 0.1);
+      background: rgba(248, 250, 252, 0.92);
       color: #0f172a;
-      border-color: rgba(15, 23, 42, 0.12);
+      border-color: rgba(148, 163, 184, 0.4);
     }
     .simple-tool-btn.is-active {
       border-color: rgba(245, 158, 11, 0.75);
       box-shadow: 0 18px 28px rgba(245, 158, 11, 0.24);
+    }
+    .simple-fab[data-tooltip]:hover::after {
+      content: attr(data-tooltip);
+      position: absolute;
+      left: calc(100% + 10px);
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(15, 23, 42, 0.95);
+      color: #f8fafc;
+      font-size: 10px;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      padding: 6px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      box-shadow: 0 12px 24px rgba(15, 23, 42, 0.35);
+      z-index: 60;
     }
     .simple-menu {
       position: absolute;
@@ -168,7 +198,7 @@
       display: none;
       flex-direction: column;
       gap: 8px;
-      min-width: 180px;
+      min-width: 200px;
       z-index: 7;
     }
     .simple-menu.is-open {
@@ -191,6 +221,18 @@
       cursor: pointer;
       text-align: left;
       transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .simple-menu__item svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
     .simple-menu__item:hover {
       transform: translateY(-1px);
@@ -2315,6 +2357,10 @@
       body.simple-mode .panel {
         height: 42vh;
       }
+      body.simple-mode .simple-tools {
+        left: 16px;
+        bottom: 16px;
+      }
     }
 
     @media (max-width: 640px) {
@@ -2417,27 +2463,85 @@
     <div id="map">
       <div class="simple-tools" id="simple-tools" aria-label="Quick tools">
         <div class="simple-tools__group">
-          <button class="simple-fab simple-fab--primary" id="simple-add-toggle" type="button" aria-expanded="false" aria-controls="simple-add-menu">+</button>
+          <button class="simple-fab simple-fab--primary" id="simple-add-toggle" type="button" data-tooltip="Add asset" aria-label="Add asset" aria-expanded="false" aria-controls="simple-add-menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
           <div class="simple-menu" id="simple-add-menu" role="menu" aria-hidden="true">
             <div class="simple-menu__title">Add asset</div>
-            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="site">Add Site</button>
-            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="manhole">Add Manhole</button>
-            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="tower">Add Tower</button>
-            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="building">Add Building</button>
+            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="site">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 14l6-8 6 8"></path>
+                <line x1="8" y1="14" x2="8" y2="20"></line>
+                <line x1="16" y1="14" x2="16" y2="20"></line>
+              </svg>
+              Add Site
+            </button>
+            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="manhole">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="6"></circle>
+                <line x1="8" y1="12" x2="16" y2="12"></line>
+                <line x1="12" y1="8" x2="12" y2="16"></line>
+              </svg>
+              Add Manhole
+            </button>
+            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="tower">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <line x1="12" y1="3" x2="12" y2="21"></line>
+                <line x1="7" y1="8" x2="17" y2="8"></line>
+                <line x1="9" y1="13" x2="15" y2="13"></line>
+              </svg>
+              Add Tower
+            </button>
+            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="building">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="6" y="4" width="12" height="16" rx="2"></rect>
+                <line x1="10" y1="8" x2="10" y2="10"></line>
+                <line x1="14" y1="8" x2="14" y2="10"></line>
+                <line x1="10" y1="12" x2="10" y2="14"></line>
+                <line x1="14" y1="12" x2="14" y2="14"></line>
+              </svg>
+              Add Building
+            </button>
           </div>
         </div>
-        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="move">Move</button>
-        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="cable">Cable</button>
-        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports">Connect</button>
-        <button class="simple-fab simple-fab--ghost" id="simple-cancel-btn" type="button">Cancel</button>
-        <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" aria-label="Show info panel">
+        <div class="simple-tools__divider"></div>
+        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="move" data-tooltip="Move asset" aria-label="Move asset">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <polyline points="6 9 12 3 18 9"></polyline>
+            <polyline points="6 15 12 21 18 15"></polyline>
+            <line x1="12" y1="4" x2="12" y2="20"></line>
+          </svg>
+        </button>
+        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="cable" data-tooltip="Draw cable" aria-label="Draw cable">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7c3 4 7 4 10 0s7-4 6 2"></path>
+            <path d="M20 17c-3-4-7-4-10 0s-7 4-6-2"></path>
+          </svg>
+        </button>
+        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports" data-tooltip="Connect ports" aria-label="Connect ports">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 13a4 4 0 0 1 0-6l2-2a4 4 0 0 1 6 6l-1 1"></path>
+            <path d="M14 11a4 4 0 0 1 0 6l-2 2a4 4 0 0 1-6-6l1-1"></path>
+          </svg>
+        </button>
+        <button class="simple-fab simple-fab--ghost" id="simple-cancel-btn" type="button" data-tooltip="Cancel tool" aria-label="Cancel tool">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+            <line x1="6" y1="18" x2="18" y2="6"></line>
+          </svg>
+        </button>
+        <div class="simple-tools__divider"></div>
+        <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" data-tooltip="Info panel" aria-label="Show info panel">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="9"></circle>
             <line x1="12" y1="10" x2="12" y2="16"></line>
             <circle cx="12" cy="7" r="1"></circle>
           </svg>
         </button>
-        <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" aria-label="Open settings">
+        <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" data-tooltip="Settings" aria-label="Open settings">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
             <line x1="12" y1="2" x2="12" y2="5"></line>
