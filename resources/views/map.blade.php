@@ -14,7 +14,11 @@
     :root {
       --bg: #e7ebf0;
       --bg-2: #f6f8fb;
+      --bg-glow-1: rgba(15, 118, 110, 0.1);
+      --bg-glow-2: rgba(245, 158, 11, 0.12);
       --panel-bg: #fdfefe;
+      --panel-header-bg: linear-gradient(140deg, #ffffff, #eef3f7);
+      --panel-header-border: rgba(148, 163, 184, 0.32);
       --card-bg: #ffffff;
       --text: #0b1220;
       --muted: #516173;
@@ -25,14 +29,100 @@
       --shadow: 0 26px 52px rgba(15, 23, 42, 0.14);
       --shadow-soft: 0 12px 24px rgba(15, 23, 42, 0.08);
       --radius: 16px;
-      --rail-bg: #0b1118;
-      --rail-border: rgba(148, 163, 184, 0.22);
+      --rail-bg: linear-gradient(180deg, #f8fafc 0%, #eef2f7 70%, #e2e8f0 100%);
+      --rail-border: rgba(148, 163, 184, 0.32);
+      --rail-text: #0b1220;
+      --rail-btn-bg: rgba(15, 23, 42, 0.04);
+      --rail-btn-border: rgba(148, 163, 184, 0.35);
+      --rail-btn-hover-bg: rgba(15, 118, 110, 0.12);
+      --rail-btn-hover-border: rgba(15, 118, 110, 0.4);
+      --rail-btn-active-bg: rgba(245, 158, 11, 0.2);
+      --rail-btn-active-border: rgba(245, 158, 11, 0.6);
+      --rail-btn-active-text: #92400e;
+      --tooltip-bg: rgba(15, 23, 42, 0.92);
+      --tooltip-text: #ffffff;
       --surface: #f1f4f8;
       --surface-strong: #dbe3ec;
       --focus: rgba(15, 118, 110, 0.35);
+      --chip-bg: rgba(15, 23, 42, 0.06);
+      --chip-text: #475569;
+      --btn-ghost-bg: rgba(255, 255, 255, 0.75);
+      --btn-ghost-border: rgba(148, 163, 184, 0.55);
+      --btn-ghost-text: #0b1220;
+      --input-bg: #ffffff;
+      --input-border: rgba(148, 163, 184, 0.45);
+      --input-text: #0b1220;
+      --input-placeholder: #94a3b8;
+      --dock-bg: rgba(248, 250, 252, 0.95);
+      --dock-border: rgba(148, 163, 184, 0.24);
+      --dock-shadow: 0 20px 40px rgba(15, 23, 42, 0.15);
+      --dock-btn-bg: rgba(255, 255, 255, 0.9);
+      --dock-btn-border: rgba(148, 163, 184, 0.35);
+      --dock-btn-text: #0f172a;
+      --dock-btn-hover-border: rgba(245, 158, 11, 0.7);
+      --dock-btn-hover-text: #0f172a;
+      --dock-btn-ghost-bg: rgba(248, 250, 252, 0.92);
+      --dock-btn-ghost-text: #0f172a;
+      --layout-btn-bg: rgba(255, 255, 255, 0.95);
+      --layout-btn-border: rgba(148, 163, 184, 0.4);
+      --layout-btn-text: #0f172a;
+      --tool-btn-bg: linear-gradient(180deg, #ffffff, #eef2f7);
+      --tool-btn-border: rgba(148, 163, 184, 0.5);
       --font-body: "IBM Plex Sans", sans-serif;
       --font-heading: "Sora", sans-serif;
       --font-mono: "IBM Plex Mono", monospace;
+    }
+
+    :root.theme-dark {
+      --bg: #0b1220;
+      --bg-2: #0f172a;
+      --bg-glow-1: rgba(15, 118, 110, 0.18);
+      --bg-glow-2: rgba(245, 158, 11, 0.18);
+      --panel-bg: #0f172a;
+      --panel-header-bg: linear-gradient(140deg, #111827, #0f172a);
+      --panel-header-border: rgba(148, 163, 184, 0.2);
+      --card-bg: #111827;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: rgba(148, 163, 184, 0.2);
+      --rail-bg: linear-gradient(180deg, #0b1118 0%, #0f172a 70%, #111827 100%);
+      --rail-border: rgba(148, 163, 184, 0.2);
+      --rail-text: #e2e8f0;
+      --rail-btn-bg: rgba(148, 163, 184, 0.12);
+      --rail-btn-border: rgba(148, 163, 184, 0.25);
+      --rail-btn-hover-bg: rgba(245, 158, 11, 0.2);
+      --rail-btn-hover-border: rgba(245, 158, 11, 0.5);
+      --rail-btn-active-bg: rgba(245, 158, 11, 0.3);
+      --rail-btn-active-border: rgba(245, 158, 11, 0.7);
+      --rail-btn-active-text: #f59e0b;
+      --tooltip-bg: rgba(15, 23, 42, 0.96);
+      --tooltip-text: #f8fafc;
+      --surface: #101826;
+      --surface-strong: #111827;
+      --chip-bg: rgba(148, 163, 184, 0.2);
+      --chip-text: #e2e8f0;
+      --btn-ghost-bg: rgba(15, 23, 42, 0.65);
+      --btn-ghost-border: rgba(148, 163, 184, 0.35);
+      --btn-ghost-text: #e2e8f0;
+      --input-bg: rgba(15, 23, 42, 0.8);
+      --input-border: rgba(148, 163, 184, 0.3);
+      --input-text: #f8fafc;
+      --input-placeholder: #94a3b8;
+      --dock-bg: rgba(15, 23, 42, 0.9);
+      --dock-border: rgba(148, 163, 184, 0.25);
+      --dock-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+      --dock-btn-bg: rgba(15, 23, 42, 0.6);
+      --dock-btn-border: rgba(148, 163, 184, 0.3);
+      --dock-btn-text: #e2e8f0;
+      --dock-btn-hover-border: rgba(245, 158, 11, 0.7);
+      --dock-btn-hover-text: #ffffff;
+      --dock-btn-ghost-bg: rgba(30, 41, 59, 0.9);
+      --dock-btn-ghost-text: #e2e8f0;
+      --layout-btn-bg: rgba(15, 23, 42, 0.9);
+      --layout-btn-border: rgba(148, 163, 184, 0.25);
+      --layout-btn-text: #f8fafc;
+      --tool-btn-bg: linear-gradient(180deg, #111827, #0f172a);
+      --tool-btn-border: rgba(148, 163, 184, 0.25);
     }
 
     * { box-sizing: border-box; }
@@ -40,9 +130,9 @@
     body {
       font-family: var(--font-body);
       background:
-        radial-gradient(circle at 12% 18%, rgba(15, 118, 110, 0.1), transparent 44%),
-        radial-gradient(circle at 88% 12%, rgba(245, 158, 11, 0.12), transparent 46%),
-        linear-gradient(180deg, #f9fbfd 0%, #e8edf2 100%);
+        radial-gradient(circle at 12% 18%, var(--bg-glow-1), transparent 44%),
+        radial-gradient(circle at 88% 12%, var(--bg-glow-2), transparent 46%),
+        linear-gradient(180deg, var(--bg-2) 0%, var(--bg) 100%);
       color: var(--text);
       position: relative;
       -webkit-font-smoothing: antialiased;
@@ -126,9 +216,9 @@
       z-index: 6;
       padding: 12px;
       border-radius: 22px;
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(148, 163, 184, 0.24);
-      box-shadow: 0 20px 40px rgba(15, 23, 42, 0.35);
+      background: var(--dock-bg);
+      border: 1px solid var(--dock-border);
+      box-shadow: var(--dock-shadow);
       backdrop-filter: blur(8px);
     }
     .simple-tools__stack {
@@ -169,16 +259,16 @@
     .simple-tools__divider {
       width: 100%;
       height: 1px;
-      background: rgba(148, 163, 184, 0.2);
+      background: var(--border);
       border-radius: 999px;
     }
     .simple-fab {
       width: 46px;
       height: 46px;
       border-radius: 14px;
-      border: 1px solid rgba(148, 163, 184, 0.3);
-      background: rgba(15, 23, 42, 0.6);
-      color: #e2e8f0;
+      border: 1px solid var(--dock-btn-border);
+      background: var(--dock-btn-bg);
+      color: var(--dock-btn-text);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -201,8 +291,8 @@
     }
     .simple-fab:hover {
       transform: translateY(-1px);
-      border-color: rgba(245, 158, 11, 0.7);
-      color: #ffffff;
+      border-color: var(--dock-btn-hover-border);
+      color: var(--dock-btn-hover-text);
       box-shadow: 0 14px 22px rgba(245, 158, 11, 0.25);
     }
     .simple-fab--primary {
@@ -211,9 +301,9 @@
       border-color: rgba(245, 158, 11, 0.9);
     }
     .simple-fab--ghost {
-      background: rgba(248, 250, 252, 0.92);
-      color: #0f172a;
-      border-color: rgba(148, 163, 184, 0.4);
+      background: var(--dock-btn-ghost-bg);
+      color: var(--dock-btn-ghost-text);
+      border-color: var(--dock-btn-border);
     }
     .simple-tool-btn.is-active {
       border-color: rgba(245, 158, 11, 0.75);
@@ -225,15 +315,15 @@
       left: calc(100% + 10px);
       top: 50%;
       transform: translateY(-50%);
-      background: rgba(15, 23, 42, 0.95);
-      color: #f8fafc;
+      background: var(--tooltip-bg);
+      color: var(--tooltip-text);
       font-size: 10px;
       letter-spacing: 0.6px;
       text-transform: uppercase;
       padding: 6px 10px;
       border-radius: 999px;
       white-space: nowrap;
-      border: 1px solid rgba(148, 163, 184, 0.25);
+      border: 1px solid var(--border);
       box-shadow: 0 12px 24px rgba(15, 23, 42, 0.35);
       z-index: 60;
     }
@@ -241,9 +331,9 @@
       position: absolute;
       left: 0;
       bottom: calc(100% + 12px);
-      background: #ffffff;
+      background: var(--card-bg);
       border-radius: 16px;
-      border: 1px solid rgba(148, 163, 184, 0.4);
+      border: 1px solid var(--border);
       box-shadow: var(--shadow);
       padding: 12px;
       display: none;
@@ -260,6 +350,9 @@
       flex-direction: column;
       gap: 10px;
       z-index: 6;
+    }
+    body.simple-mode .layout-toggle {
+      display: none;
     }
     .layout-toggle__btn {
       display: inline-flex;
@@ -311,8 +404,8 @@
       margin-bottom: 2px;
     }
     .simple-menu__item {
-      border: 1px solid rgba(148, 163, 184, 0.5);
-      background: linear-gradient(180deg, #ffffff, #f1f5f9);
+      border: 1px solid var(--tool-btn-border);
+      background: var(--tool-btn-bg);
       padding: 10px 12px;
       border-radius: 12px;
       font-size: 12px;
@@ -2588,6 +2681,12 @@
     <symbol id="icon-arrows-pointing-in" viewBox="0 0 24 24">
       <path d="M9 9L9 4.5M9 9L4.5 9M9 9L3.75 3.75M9 15L9 19.5M9 15L4.5 15M9 15L3.75 20.25M15 9H19.5M15 9V4.5M15 9L20.25 3.75M15 15H19.5M15 15L15 19.5M15 15L20.25 20.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="icon-chevron-up" viewBox="0 0 24 24">
+      <path d="M4.5 15.75L12 8.25L19.5 15.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-chevron-down" viewBox="0 0 24 24">
+      <path d="M19.5 8.25L12 15.75L4.5 8.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
   </svg>
   <div id="app" class="layout">
     <aside class="sidebar" aria-label="Primary tools">
@@ -2646,10 +2745,10 @@
       <div class="simple-tools" id="simple-tools" aria-label="Quick tools">
         <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
           <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
-            <use href="#icon-chevron-left"></use>
+            <use href="#icon-chevron-up"></use>
           </svg>
           <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
-            <use href="#icon-chevron-right"></use>
+            <use href="#icon-chevron-down"></use>
           </svg>
         </button>
         <div class="simple-tools__stack">
