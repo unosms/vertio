@@ -251,6 +251,7 @@
       border: 1px solid var(--dock-border);
       box-shadow: var(--dock-shadow);
       backdrop-filter: blur(8px);
+      z-index: 14;
     }
     .simple-tools__stack {
       display: flex;
@@ -360,8 +361,8 @@
     }
     .simple-menu {
       position: absolute;
-      left: 0;
-      bottom: calc(100% + 12px);
+      left: calc(100% + 14px);
+      bottom: 0;
       background: var(--card-bg);
       border-radius: 16px;
       border: 1px solid var(--border);
@@ -371,7 +372,9 @@
       flex-direction: column;
       gap: 8px;
       min-width: 200px;
-      z-index: 7;
+      z-index: 16;
+      max-height: min(420px, calc(100vh - 160px));
+      overflow: auto;
     }
     .map-bottom-bar {
       position: absolute;

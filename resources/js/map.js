@@ -10164,7 +10164,7 @@ map.on("contextmenu", (e) => {
     setTool(null);
 });
 
-map.on("zoomend", () => {
+map.on("zoom", () => {
     syncClusterRadiusForZoom(map.getZoom());
 });
 
@@ -10173,6 +10173,7 @@ map.on("load", async () => {
     await loadFeatures();
     await ensureLayers();
     applyLayerVisibility();
+    syncClusterRadiusForZoom(map.getZoom(), { force: true });
     bindHoverPopups();
     setTool(null);
     clearDetails();
