@@ -328,7 +328,7 @@
       padding: 6px 10px;
       border-radius: 8px;
       white-space: nowrap;
-      z-index: 20;
+      z-index: 200;
       border: 1px solid rgba(148, 163, 184, 0.2);
       box-shadow: 0 10px 18px rgba(15, 23, 42, 0.35);
     }
@@ -2278,6 +2278,7 @@
         left: 50%;
         top: -6px;
         transform: translate(-50%, -100%);
+        z-index: 200;
       }
       .sidebar__btn--active::before {
         left: 50%;
