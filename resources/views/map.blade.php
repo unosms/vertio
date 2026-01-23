@@ -898,13 +898,13 @@
     }
     .map-legend-dock {
       position: absolute;
-      left: 24px;
-      bottom: 96px;
+      right: 24px;
+      bottom: 24px;
       z-index: 6;
       display: flex;
-      flex-direction: column;
-      gap: 8px;
-      width: min(240px, calc(100% - 48px));
+      align-items: center;
+      gap: 10px;
+      width: auto;
     }
     .map-legend {
       padding: 0;
@@ -913,6 +913,7 @@
       background: var(--card-bg);
       box-shadow: var(--shadow-soft);
       overflow: hidden;
+      min-width: 220px;
     }
     .map-legend__summary {
       display: flex;
@@ -948,9 +949,10 @@
     }
     .map-legend__body {
       display: flex;
-      flex-direction: column;
-      gap: 8px;
+      flex-direction: row;
+      gap: 10px;
       padding: 0 12px 12px;
+      flex-wrap: wrap;
     }
     .map-legend__item {
       display: flex;
@@ -959,6 +961,15 @@
       font-size: 11px;
       color: var(--text);
       font-weight: 600;
+    }
+    .map-legend__count {
+      margin-left: 2px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: var(--chip-bg);
+      border: 1px solid var(--border);
+      font-size: 10px;
+      color: var(--chip-text);
     }
     .map-legend__label {
       color: var(--text);
@@ -992,7 +1003,10 @@
     }
     @media (max-width: 820px) {
       .map-legend-dock {
-        bottom: 120px;
+        right: 16px;
+        bottom: 88px;
+        flex-direction: column;
+        align-items: flex-end;
       }
     }
     .map-search-bar {
@@ -3066,6 +3080,7 @@
                 </svg>
               </span>
               <span class="map-legend__label">Site</span>
+              <span class="map-legend__count" data-legend-count="site">0</span>
             </div>
             <div class="map-legend__item">
               <span class="map-legend__icon" style="color: var(--pin-tower);">
@@ -3075,6 +3090,7 @@
                 </svg>
               </span>
               <span class="map-legend__label">Tower</span>
+              <span class="map-legend__count" data-legend-count="tower">0</span>
             </div>
             <div class="map-legend__item">
               <span class="map-legend__icon" style="color: var(--pin-manhole);">
@@ -3084,6 +3100,7 @@
                 </svg>
               </span>
               <span class="map-legend__label">Manhole</span>
+              <span class="map-legend__count" data-legend-count="manhole">0</span>
             </div>
             <div class="map-legend__item">
               <span class="map-legend__icon" style="color: var(--pin-building);">
@@ -3093,6 +3110,7 @@
                 </svg>
               </span>
               <span class="map-legend__label">Building</span>
+              <span class="map-legend__count" data-legend-count="building">0</span>
             </div>
           </div>
         </details>

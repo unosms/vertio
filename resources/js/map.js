@@ -98,6 +98,13 @@ const CLUSTER_MAX_ZOOM = 15;
 const PIN_MIN_ZOOM = CLUSTER_MAX_ZOOM + 0.5;
 const CLUSTER_RADIUS = 60;
 
+const legendCountEls = {
+    site: null,
+    manhole: null,
+    tower: null,
+    building: null,
+};
+
 const layerVisibility = {
     sites: true,
     manholes: true,
@@ -1067,6 +1074,30 @@ function bindClusterEvents() {
     });
     map.on("mouseleave", "asset-clusters", () => {
         map.getCanvas().style.cursor = "";
+    });
+}
+
+function updateLegendCounts() {
+    if (!mapFeatureData) {
+        return;
+    }
+    const counts = {
+        site: mapFeatureData?.sites?.features?.length || 0,
+        manhole: mapFeatureData?.manholes?.features?.length || 0,
+        tower: mapFeatureData?.towers?.features?.length || 0,
+        building: mapFeatureData?.buildings?.features?.length || 0,
+    };
+    Object.entries(legendCountEls).forEach(([key, el]) => {
+        if (!el) {
+            const node = document.querySelector(
+                `[data-legend-count="${key}"]`,
+            );
+            legendCountEls[key] = node;
+        }
+        const target = legendCountEls[key];
+        if (target) {
+            target.textContent = String(counts[key] || 0);
+        }
     });
 }
 
@@ -7820,6 +7851,7 @@ async function loadFeatures() {
     }
 
     updateCableHighlight();
+    updateLegendCounts();
 }
 
 async function ensureIcons() {
