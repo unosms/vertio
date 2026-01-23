@@ -2894,14 +2894,6 @@
         </div>
       </div>
       <div class="simple-tools" id="simple-tools" aria-label="Quick tools">
-        <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
-            <use href="#icon-chevron-up"></use>
-          </svg>
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
-            <use href="#icon-chevron-down"></use>
-          </svg>
-        </button>
         <div class="simple-tools__stack">
           <div class="simple-tools__group">
             <button class="simple-fab simple-fab--primary" id="simple-add-toggle" type="button" data-tooltip="Add asset" aria-label="Add asset" aria-expanded="false" aria-controls="simple-add-menu">
@@ -2970,6 +2962,14 @@
             </svg>
           </button>
         </div>
+        <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
+            <use href="#icon-chevron-up"></use>
+          </svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
+            <use href="#icon-chevron-down"></use>
+          </svg>
+        </button>
       </div>
       <div class="map-legend" aria-label="Pin legend">
         <div class="map-legend__title">Pins</div>
