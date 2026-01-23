@@ -2248,7 +2248,7 @@
         </header>
         <div class="panel-search" id="map-search">
           <div class="panel-search__field">
-            <input id="map-search-input" placeholder="Search location..." autocomplete="off" />
+            <input id="map-search-input" placeholder="Search location or assets..." autocomplete="off" />
             <button class="btn btn-inline" id="map-search-btn" type="button">Search</button>
           </div>
           <div id="map-search-results" class="panel-search__results"></div>
@@ -2408,7 +2408,7 @@
                   </div>
                   <div class="manual-step">
                     <span class="manual-step__badge">2</span>
-                    <span>Use the search box to focus the map on a city or address.</span>
+                    <span>Use the search box to find locations or assets (sites, towers, boxes).</span>
                   </div>
                 </div>
                 <div class="manual-figure" aria-hidden="true">

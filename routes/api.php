@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\MapController;
+use App\Http\Controllers\Api\ClosureController;
 use App\Http\Controllers\Api\SiteController;
 use App\Http\Controllers\Api\ManholeController;
 use App\Http\Controllers\Api\ManholeClosureController;
@@ -20,6 +21,7 @@ use App\Http\Controllers\Api\ConnectionController;
 use App\Http\Controllers\Api\TraceController;
 
 Route::get('/map/features', [MapController::class, 'features']);
+Route::get('/closures', [ClosureController::class, 'index']);
 
 Route::post('/sites', [SiteController::class, 'store']);
 Route::get('/sites/{site}', [SiteController::class, 'show']);

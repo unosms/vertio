@@ -81,6 +81,8 @@ let currentTower = null;
 let currentManhole = null;
 let currentBuilding = null;
 let mapFeatureData = null;
+let closureSearchIndex = null;
+let closureSearchPromise = null;
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
@@ -4158,6 +4160,20 @@ function scrollCabinetToAsset(type, id) {
     card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+function scrollCabinetToClosure(closureId) {
+    const contentEl = document.getElementById("cabinet-content");
+    if (!contentEl || !closureId) {
+        return;
+    }
+    const card = contentEl.querySelector(
+        `[data-closure-id="${closureId}"]`,
+    );
+    if (!card) {
+        return;
+    }
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 function openCabinetWithFocus(type, id) {
     if (!currentSite) {
         return;
@@ -7588,7 +7604,12 @@ initSidebar();
 initCabinetModal();
 initActionModal();
 initFormModal();
-initMapSearch({ map, maplibregl });
+initMapSearch({
+    map,
+    maplibregl,
+    getLocalResults: getLocalSearchResults,
+    onSelectResult: handleSearchResult,
+});
 initToolShortcuts();
 document.addEventListener(
     "pointerdown",
@@ -8809,6 +8830,221 @@ function updateAssetCoordinates(kind, id, coords) {
     const source = map.getSource(`src-${key}`);
     if (source) {
         source.setData(collection);
+    }
+}
+
+const LOCAL_SEARCH_LIMIT = 10;
+const LOCAL_SEARCH_TYPES = [
+    { key: "sites", kind: "site", label: "Site" },
+    { key: "towers", kind: "tower", label: "Tower" },
+    { key: "manholes", kind: "manhole", label: "Manhole" },
+    { key: "buildings", kind: "building", label: "Building" },
+];
+
+function normalizeGeometry(geometry) {
+    if (!geometry) {
+        return null;
+    }
+    if (typeof geometry === "string") {
+        try {
+            return JSON.parse(geometry);
+        } catch (err) {
+            return null;
+        }
+    }
+    if (typeof geometry === "object") {
+        return geometry;
+    }
+    return null;
+}
+
+function getGeometryCenter(geometry) {
+    const geo = normalizeGeometry(geometry);
+    if (!geo || !geo.type || !geo.coordinates) {
+        return null;
+    }
+    const coords = geo.coordinates;
+    if (geo.type === "Point" && Array.isArray(coords)) {
+        return coords;
+    }
+    if (geo.type === "LineString" && Array.isArray(coords) && coords.length) {
+        return coords[Math.floor(coords.length / 2)];
+    }
+    if (
+        geo.type === "Polygon" &&
+        Array.isArray(coords) &&
+        coords[0] &&
+        coords[0].length
+    ) {
+        return coords[0][0];
+    }
+    if (
+        geo.type === "MultiLineString" &&
+        Array.isArray(coords) &&
+        coords[0] &&
+        coords[0].length
+    ) {
+        return coords[0][0];
+    }
+    if (
+        geo.type === "MultiPolygon" &&
+        Array.isArray(coords) &&
+        coords[0] &&
+        coords[0][0] &&
+        coords[0][0].length
+    ) {
+        return coords[0][0][0];
+    }
+    return null;
+}
+
+function titleize(value) {
+    if (!value) return "";
+    const text = String(value);
+    return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
+}
+
+async function ensureClosureSearchIndex() {
+    if (Array.isArray(closureSearchIndex)) {
+        return closureSearchIndex;
+    }
+    if (closureSearchPromise) {
+        return closureSearchPromise;
+    }
+    closureSearchPromise = api("/api/closures", "GET", null, { silent: true })
+        .then((data) => {
+            closureSearchIndex = Array.isArray(data) ? data : [];
+            return closureSearchIndex;
+        })
+        .catch((err) => {
+            console.error(err);
+            closureSearchIndex = [];
+            return closureSearchIndex;
+        })
+        .finally(() => {
+            closureSearchPromise = null;
+        });
+    return closureSearchPromise;
+}
+
+function buildAssetSearchResults(term) {
+    const results = [];
+    if (!mapFeatureData || !term) {
+        return results;
+    }
+    const query = term.toLowerCase();
+    LOCAL_SEARCH_TYPES.forEach((group) => {
+        const features = mapFeatureData?.[group.key]?.features || [];
+        features.forEach((feature) => {
+            const props = feature?.properties || {};
+            const id = Number(props.id);
+            const name = props.name || `${group.label} ${id}`;
+            const extra = props.type || "";
+            const haystack = `${name} ${id} ${extra}`.toLowerCase();
+            if (!haystack.includes(query)) {
+                return;
+            }
+            const coords = getGeometryCenter(feature?.geometry);
+            if (!coords || coords.length < 2) {
+                return;
+            }
+            results.push({
+                source: "asset",
+                assetKind: group.kind,
+                assetId: id,
+                display_name: name,
+                type: group.label,
+                lon: coords[0],
+                lat: coords[1],
+            });
+        });
+    });
+    return results;
+}
+
+async function getLocalSearchResults(query) {
+    const term = query?.trim();
+    if (!term) {
+        return [];
+    }
+    if (term.length < 2 && !/^\d+$/.test(term)) {
+        return [];
+    }
+    const results = buildAssetSearchResults(term);
+    const closures = await ensureClosureSearchIndex();
+    if (Array.isArray(closures)) {
+        closures.forEach((closure) => {
+            const id = Number(closure?.id);
+            if (!id) {
+                return;
+            }
+            const name = closure.name || `Box ${id}`;
+            const parentType = closure.parent_type
+                ? String(closure.parent_type).toLowerCase()
+                : "";
+            const parentName = closure.parent_name || "";
+            const haystack = `${name} ${id} ${parentName} ${parentType}`.toLowerCase();
+            if (!haystack.includes(term.toLowerCase())) {
+                return;
+            }
+            const coords = getGeometryCenter(closure.geo);
+            if (!coords || coords.length < 2) {
+                return;
+            }
+            const parentLabel = parentType ? titleize(parentType) : "Asset";
+            const detail = parentName
+                ? `${parentLabel}: ${parentName}`
+                : parentLabel;
+            results.push({
+                source: "closure",
+                closureId: id,
+                parentType,
+                parentId: Number(closure.parent_id) || null,
+                display_name: name,
+                type: `Box - ${detail}`,
+                lon: coords[0],
+                lat: coords[1],
+            });
+        });
+    }
+    return results.slice(0, LOCAL_SEARCH_LIMIT);
+}
+
+async function handleSearchResult(result) {
+    if (!result || !result.source) {
+        return;
+    }
+    if (result.source === "asset") {
+        if (activeSidebarTool !== "info") {
+            setActiveSidebarTool("info");
+        }
+        if (result.assetKind === "site") {
+            await loadSiteDetails(result.assetId);
+        } else if (result.assetKind === "tower") {
+            await loadTowerDetails(result.assetId);
+        } else if (result.assetKind === "manhole") {
+            await loadManholeDetails(result.assetId);
+        } else if (result.assetKind === "building") {
+            await loadBuildingDetails(result.assetId);
+        }
+        return;
+    }
+    if (result.source === "closure") {
+        const parentType = result.parentType;
+        const parentId = result.parentId;
+        if (!parentType || !parentId) {
+            return;
+        }
+        if (parentType === "tower") {
+            await loadTowerCabinet(parentId);
+        } else if (parentType === "manhole") {
+            await loadManholeCabinet(parentId);
+        } else if (parentType === "building") {
+            await loadBuildingCabinet(parentId);
+        }
+        window.requestAnimationFrame(() => {
+            scrollCabinetToClosure(result.closureId);
+        });
     }
 }
 
