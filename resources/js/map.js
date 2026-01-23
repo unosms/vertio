@@ -1338,8 +1338,9 @@ function applyPinLayerVisibility() {
         map.setLayoutProperty(
             layerId,
             "visibility",
-            shouldShow ? "visible" : "none",
+            layerVisibility[key] ? "visible" : "none",
         );
+        map.setPaintProperty(layerId, "icon-opacity", shouldShow ? 1 : 0);
     });
 }
 
