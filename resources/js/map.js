@@ -1323,7 +1323,12 @@ function applyPinLayerVisibility() {
             map.getLayer(`${key}-cluster-count`)
         );
     });
-    const showPins = !isClusteringEnabled() || !clustersReady;
+    const zoom = map?.getZoom ? map.getZoom() : null;
+    const zoomAllowsPins =
+        Number.isFinite(zoomDisableClustering) &&
+        Number.isFinite(zoom) &&
+        zoom >= zoomDisableClustering;
+    const showPins = zoomAllowsPins || !isClusteringEnabled() || !clustersReady;
     CLUSTER_TYPES.forEach(({ key }) => {
         const layerId = key;
         if (!map.getLayer(layerId)) {
