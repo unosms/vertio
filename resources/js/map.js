@@ -1098,6 +1098,104 @@ function setBasemap(nextSatellite) {
     });
 }
 
+const SIMPLE_MODE_STORAGE_KEY = "fiber-simple-mode";
+
+function applySimpleMode(enabled) {
+    const active = !!enabled;
+    document.body.classList.toggle("simple-mode", active);
+    const toggle = document.getElementById("simple-mode-toggle");
+    if (toggle) {
+        toggle.checked = active;
+    }
+}
+
+function initSimpleModeToggle() {
+    const toggle = document.getElementById("simple-mode-toggle");
+    const stored = window.localStorage.getItem(SIMPLE_MODE_STORAGE_KEY);
+    const initial = stored === "true";
+    applySimpleMode(initial);
+    if (!toggle) {
+        return;
+    }
+    toggle.onchange = () => {
+        const next = toggle.checked;
+        applySimpleMode(next);
+        window.localStorage.setItem(SIMPLE_MODE_STORAGE_KEY, String(next));
+    };
+}
+
+function initSimpleTools() {
+    const addToggle = document.getElementById("simple-add-toggle");
+    const addMenu = document.getElementById("simple-add-menu");
+    const cancelBtn = document.getElementById("simple-cancel-btn");
+    const toolButtons = document.querySelectorAll(".simple-tool-btn[data-tool]");
+    const panelButtons = document.querySelectorAll(
+        ".simple-panel-btn[data-panel]",
+    );
+
+    const closeMenu = () => {
+        if (!addMenu || !addToggle) {
+            return;
+        }
+        addMenu.classList.remove("is-open");
+        addMenu.setAttribute("aria-hidden", "true");
+        addToggle.setAttribute("aria-expanded", "false");
+    };
+
+    if (addToggle && addMenu) {
+        addToggle.onclick = () => {
+            const willOpen = !addMenu.classList.contains("is-open");
+            if (willOpen) {
+                addMenu.classList.add("is-open");
+                addMenu.setAttribute("aria-hidden", "false");
+                addToggle.setAttribute("aria-expanded", "true");
+            } else {
+                closeMenu();
+            }
+        };
+        document.addEventListener("click", (event) => {
+            if (!addMenu.classList.contains("is-open")) {
+                return;
+            }
+            if (
+                addMenu.contains(event.target) ||
+                addToggle.contains(event.target)
+            ) {
+                return;
+            }
+            closeMenu();
+        });
+    }
+
+    toolButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const toolName = btn.getAttribute("data-tool");
+            if (!toolName) {
+                return;
+            }
+            toggleTool(toolName);
+            closeMenu();
+        };
+    });
+
+    if (cancelBtn) {
+        cancelBtn.onclick = () => {
+            setTool(null);
+            closeMenu();
+        };
+    }
+
+    panelButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const panelKey = btn.getAttribute("data-panel");
+            if (!panelKey) {
+                return;
+            }
+            setActiveSidebarTool(panelKey);
+        };
+    });
+}
+
 function initSidebar() {
     sidebarButtons.forEach((btn) => {
         const toolKey = btn.getAttribute("data-sidebar-tool");
@@ -7600,6 +7698,8 @@ if (connectPortsBtn) {
 }
 document.getElementById("tool-cancel").onclick = () => setTool(null);
 
+initSimpleModeToggle();
+initSimpleTools();
 initSidebar();
 initCabinetModal();
 initActionModal();

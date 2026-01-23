@@ -78,6 +78,176 @@
       border-right: 1px solid rgba(15, 23, 42, 0.06);
       box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.04);
     }
+    body.simple-mode #app {
+      grid-template-columns: minmax(0, 1fr) minmax(360px, 520px);
+      grid-template-areas: "map panel";
+    }
+    body.simple-mode .sidebar {
+      display: none;
+    }
+    body.simple-mode #map {
+      border-left: none;
+    }
+    .simple-tools {
+      position: absolute;
+      left: 24px;
+      bottom: 24px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 6;
+    }
+    body.simple-mode .simple-tools {
+      display: flex;
+    }
+    body.cabinet-standalone .simple-tools {
+      display: none;
+    }
+    .simple-tools__group {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .simple-fab {
+      width: 54px;
+      height: 54px;
+      border-radius: 18px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: #0f172a;
+      color: #e2e8f0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      box-shadow: 0 16px 24px rgba(15, 23, 42, 0.25);
+      cursor: pointer;
+      transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+    }
+    .simple-fab svg {
+      width: 22px;
+      height: 22px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .simple-fab:hover {
+      transform: translateY(-1px);
+      border-color: rgba(245, 158, 11, 0.6);
+      color: #ffffff;
+      box-shadow: 0 18px 28px rgba(245, 158, 11, 0.25);
+    }
+    .simple-fab--primary {
+      background: linear-gradient(135deg, #f59e0b, #f97316);
+      color: #0b1220;
+      border-color: rgba(245, 158, 11, 0.9);
+    }
+    .simple-fab--ghost {
+      background: rgba(15, 23, 42, 0.1);
+      color: #0f172a;
+      border-color: rgba(15, 23, 42, 0.12);
+    }
+    .simple-tool-btn.is-active {
+      border-color: rgba(245, 158, 11, 0.75);
+      box-shadow: 0 18px 28px rgba(245, 158, 11, 0.24);
+    }
+    .simple-menu {
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 12px);
+      background: #ffffff;
+      border-radius: 16px;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      box-shadow: var(--shadow);
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 180px;
+      z-index: 7;
+    }
+    .simple-menu.is-open {
+      display: flex;
+    }
+    .simple-menu__title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #64748b;
+      margin-bottom: 2px;
+    }
+    .simple-menu__item {
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      background: linear-gradient(180deg, #ffffff, #f1f5f9);
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+      transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+    }
+    .simple-menu__item:hover {
+      transform: translateY(-1px);
+      border-color: rgba(15, 118, 110, 0.45);
+      color: #0f766e;
+      box-shadow: 0 12px 18px rgba(15, 118, 110, 0.18);
+    }
+    .simple-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .simple-toggle__meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .simple-toggle__label {
+      font-weight: 600;
+    }
+    .simple-switch {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      flex: 0 0 auto;
+    }
+    .simple-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+    .simple-switch__track {
+      position: absolute;
+      inset: 0;
+      background: rgba(148, 163, 184, 0.4);
+      border-radius: 999px;
+      transition: background 160ms ease;
+    }
+    .simple-switch__thumb {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 6px 12px rgba(15, 23, 42, 0.2);
+      transition: transform 160ms ease;
+    }
+    .simple-switch input:checked + .simple-switch__track {
+      background: rgba(15, 118, 110, 0.7);
+    }
+    .simple-switch input:checked + .simple-switch__track .simple-switch__thumb {
+      transform: translateX(20px);
+    }
     .sidebar {
       grid-area: rail;
       width: 92px;
@@ -2131,6 +2301,19 @@
         width: min(92vw, 520px);
         max-height: 60vh;
       }
+      body.simple-mode #app {
+        grid-template-rows: minmax(0, 58vh) minmax(0, 42vh);
+        grid-template-areas: "map" "panel";
+      }
+      body.simple-mode .sidebar {
+        display: none;
+      }
+      body.simple-mode #map {
+        height: 58vh;
+      }
+      body.simple-mode .panel {
+        height: 42vh;
+      }
     }
 
     @media (max-width: 640px) {
@@ -2230,7 +2413,44 @@
         </button>
       </div>
     </aside>
-    <div id="map"></div>
+    <div id="map">
+      <div class="simple-tools" id="simple-tools" aria-label="Quick tools">
+        <div class="simple-tools__group">
+          <button class="simple-fab simple-fab--primary" id="simple-add-toggle" type="button" aria-expanded="false" aria-controls="simple-add-menu">+</button>
+          <div class="simple-menu" id="simple-add-menu" role="menu" aria-hidden="true">
+            <div class="simple-menu__title">Add asset</div>
+            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="site">Add Site</button>
+            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="manhole">Add Manhole</button>
+            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="tower">Add Tower</button>
+            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="building">Add Building</button>
+          </div>
+        </div>
+        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="move">Move</button>
+        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="cable">Cable</button>
+        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports">Connect</button>
+        <button class="simple-fab simple-fab--ghost" id="simple-cancel-btn" type="button">Cancel</button>
+        <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" aria-label="Show info panel">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <line x1="12" y1="10" x2="12" y2="16"></line>
+            <circle cx="12" cy="7" r="1"></circle>
+          </svg>
+        </button>
+        <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" aria-label="Open settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="4.9" y1="4.9" x2="7" y2="7"></line>
+            <line x1="17" y1="17" x2="19.1" y2="19.1"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <line x1="4.9" y1="19.1" x2="7" y2="17"></line>
+            <line x1="17" y1="7" x2="19.1" y2="4.9"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
 
     <aside class="panel">
       <div class="panel-inner">
@@ -2533,7 +2753,18 @@
               <h3>Settings</h3>
             </div>
             <div class="card">
-              <div class="small">Settings are coming soon.</div>
+              <div class="simple-toggle">
+                <div class="simple-toggle__meta">
+                  <div class="simple-toggle__label">Simple mode</div>
+                  <div class="small">Use floating buttons instead of the left sidebar.</div>
+                </div>
+                <label class="simple-switch">
+                  <input type="checkbox" id="simple-mode-toggle" />
+                  <span class="simple-switch__track">
+                    <span class="simple-switch__thumb"></span>
+                  </span>
+                </label>
+              </div>
             </div>
           </section>
         </div>
