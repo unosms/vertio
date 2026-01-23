@@ -2044,6 +2044,33 @@
       padding: 0;
       background: transparent;
     }
+    .map-routing-banner {
+      position: absolute;
+      left: 18px;
+      top: 18px;
+      z-index: 28;
+      display: none;
+      min-width: 240px;
+      max-width: 360px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      box-shadow: 0 16px 32px rgba(15, 23, 42, 0.35);
+      backdrop-filter: blur(6px);
+    }
+    .map-routing-banner.is-open { display: grid; gap: 6px; }
+    .map-routing-banner__title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #fbbf24;
+    }
+    .map-routing-banner__text {
+      font-size: 12px;
+      line-height: 1.5;
+    }
 
     @media (max-width: 960px) {
       #app {

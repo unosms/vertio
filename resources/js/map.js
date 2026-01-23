@@ -5205,6 +5205,39 @@ function updateDistributionDropHint(text, tone = "default") {
     hint.dataset.tone = tone;
 }
 
+function showRoutingBanner(label) {
+    const mapEl = document.getElementById("map");
+    if (!mapEl) {
+        return;
+    }
+    let banner = document.getElementById("map-routing-banner");
+    if (!banner) {
+        banner = document.createElement("div");
+        banner.id = "map-routing-banner";
+        banner.className = "map-routing-banner";
+        banner.innerHTML = `
+          <div class="map-routing-banner__title">Distribution routing</div>
+          <div class="map-routing-banner__text"></div>
+        `;
+        mapEl.appendChild(banner);
+    }
+    const textEl = banner.querySelector(".map-routing-banner__text");
+    if (textEl) {
+        textEl.textContent = label
+            ? `Draw cable to ${label}. Click route points, then click the destination asset.`
+            : "Draw cable to the destination asset.";
+    }
+    banner.classList.add("is-open");
+}
+
+function hideRoutingBanner() {
+    const banner = document.getElementById("map-routing-banner");
+    if (!banner) {
+        return;
+    }
+    banner.classList.remove("is-open");
+}
+
 function activateDistributionMapDropZone() {
     if (!map || distributionMapDropHandlers) {
         return;
@@ -5286,6 +5319,7 @@ function deactivateDistributionMapDropZone() {
 
 function closeDistributionMapPlanner(options = {}) {
     const reopen = !!options.reopenCabinet;
+    const keepMap = !!options.keepMap;
     distributionMapPlan = null;
     distributionMapDrag = null;
     deactivateDistributionMapDropZone();
@@ -5298,9 +5332,11 @@ function closeDistributionMapPlanner(options = {}) {
         distributionMapPanel.remove();
         distributionMapPanel = null;
     }
-    document.body.classList.remove("map-distribute-active");
+    if (!keepMap) {
+        document.body.classList.remove("map-distribute-active");
+    }
     updateDistributionDropHint();
-    if (reopen) {
+    if (reopen && !keepMap) {
         openCurrentCabinetModal();
     }
     window.requestAnimationFrame(() => {
@@ -5773,7 +5809,7 @@ function openDistributionPlannerOnMap(data) {
         if (!plan) {
             return;
         }
-        closeDistributionMapPlanner();
+        closeDistributionMapPlanner({ keepMap: isCabinetStandalone });
         await startDistributionPlan(plan);
     };
 }
@@ -5822,6 +5858,7 @@ function startNextCableJob() {
         )}</b>. Click route points, then click the destination asset.</div>`,
     );
     cableForm();
+    showRoutingBanner(pendingCableJob.endLabel);
 }
 
 async function startDistributionPlan(plan) {
@@ -6156,11 +6193,19 @@ async function applyDistributionConnections(state) {
     await reloadCabinetAfterAssignment();
     distributionState = null;
     setTool(null);
+    hideRoutingBanner();
     await showAlert("Distribution completed.", {
         title: "Planner",
         tone: "info",
         confirmText: "OK",
     });
+    if (isCabinetStandalone) {
+        document.body.classList.remove("map-distribute-active");
+        openCurrentCabinetModal();
+        window.requestAnimationFrame(() => {
+            map.resize();
+        });
+    }
 }
 
 function renderSiteDetails(site) {

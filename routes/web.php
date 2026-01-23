@@ -2,7 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 
-Route::view('/map', 'map'); // simple blade that loads the JS
+Route::view('/', 'map'); // default landing on the map
+Route::view('/map', 'map'); // keep legacy map path
 Route::get('/cabinet/{site}', function (string $site) {
     return view('map', [
         'cabinetStandalone' => true,
