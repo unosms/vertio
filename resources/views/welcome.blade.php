@@ -5,6 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ config('app.name', 'Fiber Studio') }}</title>
 
+    <script>
+      (function () {
+        try {
+          var storedTheme = localStorage.getItem("fiber-theme");
+          var prefersDark =
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var theme = storedTheme || (prefersDark ? "dark" : "light");
+          if (theme === "dark") {
+            document.documentElement.classList.add("theme-dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
@@ -13,6 +28,8 @@
       :root {
         --bg: #e7ebf0;
         --bg-2: #f6f8fb;
+        --bg-glow-1: rgba(15, 118, 110, 0.1);
+        --bg-glow-2: rgba(245, 158, 11, 0.12);
         --panel-bg: #fdfefe;
         --card-bg: #ffffff;
         --text: #0b1220;
@@ -24,9 +41,31 @@
         --shadow: 0 26px 52px rgba(15, 23, 42, 0.14);
         --shadow-soft: 0 12px 24px rgba(15, 23, 42, 0.08);
         --radius: 16px;
+        --grid-line: rgba(15, 23, 42, 0.04);
+        --btn-ghost-bg: rgba(255, 255, 255, 0.75);
+        --btn-ghost-border: rgba(148, 163, 184, 0.55);
+        --btn-ghost-text: #0b1220;
         --font-body: "IBM Plex Sans", sans-serif;
         --font-heading: "Sora", sans-serif;
         --font-mono: "IBM Plex Mono", monospace;
+      }
+
+      :root.theme-dark {
+        --bg: #0b1220;
+        --bg-2: #0f172a;
+        --bg-glow-1: rgba(15, 118, 110, 0.18);
+        --bg-glow-2: rgba(245, 158, 11, 0.18);
+        --panel-bg: #0f172a;
+        --card-bg: #111827;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --border: rgba(148, 163, 184, 0.2);
+        --shadow: 0 26px 52px rgba(0, 0, 0, 0.45);
+        --shadow-soft: 0 12px 24px rgba(0, 0, 0, 0.35);
+        --grid-line: rgba(148, 163, 184, 0.08);
+        --btn-ghost-bg: rgba(15, 23, 42, 0.65);
+        --btn-ghost-border: rgba(148, 163, 184, 0.35);
+        --btn-ghost-text: #e2e8f0;
       }
 
       * { box-sizing: border-box; }
@@ -35,9 +74,9 @@
         font-family: var(--font-body);
         color: var(--text);
         background:
-          radial-gradient(circle at 12% 18%, rgba(15, 118, 110, 0.1), transparent 44%),
-          radial-gradient(circle at 88% 12%, rgba(245, 158, 11, 0.12), transparent 46%),
-          linear-gradient(180deg, #f9fbfd 0%, #e8edf2 100%);
+          radial-gradient(circle at 12% 18%, var(--bg-glow-1), transparent 44%),
+          radial-gradient(circle at 88% 12%, var(--bg-glow-2), transparent 46%),
+          linear-gradient(180deg, var(--bg-2) 0%, var(--bg) 100%);
         min-height: 100vh;
         -webkit-font-smoothing: antialiased;
         text-rendering: optimizeLegibility;
@@ -47,8 +86,8 @@
         position: fixed;
         inset: 0;
         background-image:
-          linear-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+          linear-gradient(var(--grid-line) 1px, transparent 1px),
+          linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
         background-size: 30px 30px;
         opacity: 0.22;
         pointer-events: none;
@@ -125,12 +164,12 @@
       }
       .btn:hover { transform: translateY(-1px); box-shadow: 0 12px 20px rgba(217, 119, 6, 0.26); }
       .btn.btn-ghost {
-        border-color: rgba(148, 163, 184, 0.55);
-        background: rgba(255, 255, 255, 0.75);
-        color: var(--text);
+        border-color: var(--btn-ghost-border);
+        background: var(--btn-ghost-bg);
+        color: var(--btn-ghost-text);
         box-shadow: none;
       }
-      .btn.btn-ghost:hover { color: #0f766e; border-color: rgba(15, 118, 110, 0.6); }
+      .btn.btn-ghost:hover { color: var(--accent-2); border-color: rgba(15, 118, 110, 0.6); }
 
       .eyebrow {
         font-size: 11px;
@@ -172,7 +211,7 @@
       }
       .meta-card {
         background: var(--card-bg);
-        border: 1px solid rgba(148, 163, 184, 0.45);
+        border: 1px solid var(--border);
         border-radius: 14px;
         padding: 12px;
         box-shadow: var(--shadow-soft);

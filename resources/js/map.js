@@ -1098,6 +1098,7 @@ function setBasemap(nextSatellite) {
     });
 }
 
+const THEME_STORAGE_KEY = "fiber-theme";
 const SIMPLE_MODE_STORAGE_KEY = "fiber-simple-mode";
 const SIDEBAR_COLLAPSE_STORAGE_KEY = "fiber-sidebar-collapsed";
 const PANEL_COLLAPSE_STORAGE_KEY = "fiber-panel-collapsed";
@@ -1109,6 +1110,15 @@ function applySimpleMode(enabled) {
     const toggle = document.getElementById("simple-mode-toggle");
     if (toggle) {
         toggle.checked = active;
+    }
+}
+
+function applyTheme(theme) {
+    const isDark = theme === "dark";
+    document.documentElement.classList.toggle("theme-dark", isDark);
+    const toggle = document.getElementById("theme-toggle");
+    if (toggle) {
+        toggle.checked = isDark;
     }
 }
 
@@ -1179,6 +1189,27 @@ function initSimpleModeToggle() {
         const next = toggle.checked;
         applySimpleMode(next);
         window.localStorage.setItem(SIMPLE_MODE_STORAGE_KEY, String(next));
+    };
+}
+
+function initThemeToggle() {
+    const toggle = document.getElementById("theme-toggle");
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    let theme = stored;
+    if (!theme) {
+        const prefersDark =
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches;
+        theme = prefersDark ? "dark" : "light";
+    }
+    applyTheme(theme);
+    if (!toggle) {
+        return;
+    }
+    toggle.onchange = () => {
+        const nextTheme = toggle.checked ? "dark" : "light";
+        applyTheme(nextTheme);
+        window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
     };
 }
 
@@ -7810,6 +7841,7 @@ if (connectPortsBtn) {
 document.getElementById("tool-cancel").onclick = () => setTool(null);
 
 initSimpleModeToggle();
+initThemeToggle();
 initSimpleTools();
 initLayoutToggles();
 initSidebar();
