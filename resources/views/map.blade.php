@@ -78,6 +78,30 @@
       border-right: 1px solid rgba(15, 23, 42, 0.06);
       box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.04);
     }
+    body.sidebar-collapsed #app {
+      grid-template-columns: minmax(0, 1fr) minmax(360px, 520px);
+      grid-template-areas: "map panel";
+    }
+    body.sidebar-collapsed .sidebar {
+      display: none;
+    }
+    body.sidebar-collapsed #map {
+      border-left: none;
+    }
+    body.panel-collapsed #app {
+      grid-template-columns: 92px minmax(0, 1fr);
+      grid-template-areas: "rail map";
+    }
+    body.panel-collapsed .panel {
+      display: none;
+    }
+    body.panel-collapsed #map {
+      border-right: none;
+    }
+    body.sidebar-collapsed.panel-collapsed #app {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "map";
+    }
     body.simple-mode #app {
       grid-template-columns: minmax(0, 1fr) minmax(360px, 520px);
       grid-template-areas: "map panel";
@@ -87,6 +111,10 @@
     }
     body.simple-mode #map {
       border-left: none;
+    }
+    body.simple-mode.panel-collapsed #app {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "map";
     }
     .simple-tools {
       position: absolute;
@@ -102,6 +130,29 @@
       border: 1px solid rgba(148, 163, 184, 0.24);
       box-shadow: 0 20px 40px rgba(15, 23, 42, 0.35);
       backdrop-filter: blur(8px);
+    }
+    .simple-tools__stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .simple-tools__toggle {
+      align-self: center;
+    }
+    .simple-tools__toggle .icon-collapsed {
+      display: none;
+    }
+    .simple-tools.is-collapsed .simple-tools__toggle .icon-expanded {
+      display: none;
+    }
+    .simple-tools.is-collapsed .simple-tools__toggle .icon-collapsed {
+      display: inline;
+    }
+    .simple-tools.is-collapsed {
+      padding: 10px;
+    }
+    .simple-tools.is-collapsed .simple-tools__stack {
+      display: none;
     }
     body.simple-mode .simple-tools {
       display: flex;
@@ -201,6 +252,54 @@
       min-width: 200px;
       z-index: 7;
     }
+    .layout-toggle {
+      position: absolute;
+      right: 18px;
+      bottom: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 6;
+    }
+    .layout-toggle__btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      background: rgba(255, 255, 255, 0.95);
+      color: #0f172a;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      cursor: pointer;
+      box-shadow: var(--shadow-soft);
+      transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+    }
+    body.cabinet-standalone .layout-toggle {
+      display: none;
+    }
+    .layout-toggle__btn:hover {
+      transform: translateY(-1px);
+      border-color: rgba(15, 118, 110, 0.45);
+      box-shadow: 0 14px 20px rgba(15, 118, 110, 0.18);
+      color: #0f766e;
+    }
+    .layout-toggle__btn svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .layout-toggle__btn .icon-expanded { display: inline; }
+    .layout-toggle__btn .icon-collapsed { display: none; }
+    .layout-toggle__btn.is-collapsed .icon-expanded { display: none; }
+    .layout-toggle__btn.is-collapsed .icon-collapsed { display: inline; }
     .simple-menu.is-open {
       display: flex;
     }
@@ -2375,6 +2474,24 @@
         left: 16px;
         bottom: 16px;
       }
+      body.panel-collapsed #app {
+        grid-template-rows: minmax(0, 70vh) auto;
+        grid-template-areas: "map" "rail";
+      }
+      body.panel-collapsed .panel {
+        display: none;
+      }
+      body.panel-collapsed.sidebar-collapsed #app {
+        grid-template-rows: minmax(0, 1fr);
+        grid-template-areas: "map";
+      }
+      body.sidebar-collapsed #app {
+        grid-template-rows: minmax(0, 58vh) minmax(0, 42vh);
+        grid-template-areas: "map" "panel";
+      }
+      body.sidebar-collapsed .sidebar {
+        display: none;
+      }
     }
 
     @media (max-width: 640px) {
@@ -2456,6 +2573,21 @@
     <symbol id="icon-building-office-2" viewBox="0 0 24 24">
       <path d="M2.25 21H21.75M3.75 3V21M14.25 3V21M20.25 7.5V21M6.75 6.75H7.5M6.75 9.75H7.5M6.75 12.75H7.5M10.5 6.75H11.25M10.5 9.75H11.25M10.5 12.75H11.25M6.75 21V17.625C6.75 17.0037 7.25368 16.5 7.875 16.5H10.125C10.7463 16.5 11.25 17.0037 11.25 17.625V21M3 3H15M14.25 7.5H21M17.25 11.25H17.2575V11.2575H17.25V11.25ZM17.25 14.25H17.2575V14.2575H17.25V14.25ZM17.25 17.25H17.2575V17.2575H17.25V17.25Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="icon-chevron-left" viewBox="0 0 24 24">
+      <path d="M15.75 19.5L8.25 12L15.75 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-chevron-right" viewBox="0 0 24 24">
+      <path d="M8.25 4.5L15.75 12L8.25 19.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-chevron-double-left" viewBox="0 0 24 24">
+      <path d="M18.75 4.5L11.25 12L18.75 19.5M12.75 4.5L5.25 12L12.75 19.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-chevron-double-right" viewBox="0 0 24 24">
+      <path d="M5.25 4.5L12.75 12L5.25 19.5M11.25 4.5L18.75 12L11.25 19.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-arrows-pointing-in" viewBox="0 0 24 24">
+      <path d="M9 9L9 4.5M9 9L4.5 9M9 9L3.75 3.75M9 15L9 19.5M9 15L4.5 15M9 15L3.75 20.25M15 9H19.5M15 9V4.5M15 9L20.25 3.75M15 15H19.5M15 15L15 19.5M15 15L20.25 20.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
   </svg>
   <div id="app" class="layout">
     <aside class="sidebar" aria-label="Primary tools">
@@ -2512,71 +2644,101 @@
     </aside>
     <div id="map">
       <div class="simple-tools" id="simple-tools" aria-label="Quick tools">
-        <div class="simple-tools__group">
-          <button class="simple-fab simple-fab--primary" id="simple-add-toggle" type="button" data-tooltip="Add asset" aria-label="Add asset" aria-expanded="false" aria-controls="simple-add-menu">
+        <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
+            <use href="#icon-chevron-left"></use>
+          </svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
+            <use href="#icon-chevron-right"></use>
+          </svg>
+        </button>
+        <div class="simple-tools__stack">
+          <div class="simple-tools__group">
+            <button class="simple-fab simple-fab--primary" id="simple-add-toggle" type="button" data-tooltip="Add asset" aria-label="Add asset" aria-expanded="false" aria-controls="simple-add-menu">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-plus"></use>
+              </svg>
+            </button>
+            <div class="simple-menu" id="simple-add-menu" role="menu" aria-hidden="true">
+              <div class="simple-menu__title">Add asset</div>
+              <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="site">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-map-pin"></use>
+                </svg>
+                Add Site
+              </button>
+              <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="manhole">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-circle-stack"></use>
+                </svg>
+                Add Manhole
+              </button>
+              <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="tower">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-signal"></use>
+                </svg>
+                Add Tower
+              </button>
+              <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="building">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-building-office-2"></use>
+                </svg>
+                Add Building
+              </button>
+            </div>
+          </div>
+          <div class="simple-tools__divider"></div>
+          <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="move" data-tooltip="Move asset" aria-label="Move asset">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-plus"></use>
+              <use href="#icon-arrows-pointing-out"></use>
             </svg>
           </button>
-          <div class="simple-menu" id="simple-add-menu" role="menu" aria-hidden="true">
-            <div class="simple-menu__title">Add asset</div>
-            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="site">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-map-pin"></use>
-              </svg>
-              Add Site
-            </button>
-            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="manhole">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-circle-stack"></use>
-              </svg>
-              Add Manhole
-            </button>
-            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="tower">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-signal"></use>
-              </svg>
-              Add Tower
-            </button>
-            <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="building">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-building-office-2"></use>
-              </svg>
-              Add Building
-            </button>
-          </div>
+          <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="cable" data-tooltip="Draw cable" aria-label="Draw cable">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#icon-map"></use>
+            </svg>
+          </button>
+          <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports" data-tooltip="Connect ports" aria-label="Connect ports">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#icon-link"></use>
+            </svg>
+          </button>
+          <button class="simple-fab simple-fab--ghost" id="simple-cancel-btn" type="button" data-tooltip="Cancel tool" aria-label="Cancel tool">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#icon-x-mark"></use>
+            </svg>
+          </button>
+          <div class="simple-tools__divider"></div>
+          <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" data-tooltip="Info panel" aria-label="Show info panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#icon-information-circle"></use>
+            </svg>
+          </button>
+          <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" data-tooltip="Settings" aria-label="Open settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#icon-cog-6-tooth"></use>
+            </svg>
+          </button>
         </div>
-        <div class="simple-tools__divider"></div>
-        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="move" data-tooltip="Move asset" aria-label="Move asset">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <use href="#icon-arrows-pointing-out"></use>
+      </div>
+      <div class="layout-toggle" id="layout-toggle" aria-label="Layout controls">
+        <button class="layout-toggle__btn" type="button" data-layout-toggle="sidebar" aria-label="Toggle sidebar" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
+            <use href="#icon-chevron-double-left"></use>
           </svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
+            <use href="#icon-chevron-double-right"></use>
+          </svg>
+          <span>Sidebar</span>
         </button>
-        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="cable" data-tooltip="Draw cable" aria-label="Draw cable">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <use href="#icon-map"></use>
+        <button class="layout-toggle__btn" type="button" data-layout-toggle="panel" aria-label="Toggle panel" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
+            <use href="#icon-chevron-right"></use>
           </svg>
-        </button>
-        <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports" data-tooltip="Connect ports" aria-label="Connect ports">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <use href="#icon-link"></use>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
+            <use href="#icon-chevron-left"></use>
           </svg>
-        </button>
-        <button class="simple-fab simple-fab--ghost" id="simple-cancel-btn" type="button" data-tooltip="Cancel tool" aria-label="Cancel tool">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <use href="#icon-x-mark"></use>
-          </svg>
-        </button>
-        <div class="simple-tools__divider"></div>
-        <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" data-tooltip="Info panel" aria-label="Show info panel">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <use href="#icon-information-circle"></use>
-          </svg>
-        </button>
-        <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" data-tooltip="Settings" aria-label="Open settings">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <use href="#icon-cog-6-tooth"></use>
-          </svg>
+          <span>Panel</span>
         </button>
       </div>
     </div>
