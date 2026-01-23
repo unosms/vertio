@@ -241,11 +241,7 @@ function clampPinSize(value) {
 }
 
 function getPinIconSizeExpression(scale) {
-    return [
-        "*",
-        scale,
-        ["interpolate", ["linear"], ["zoom"], 8, 0.7, 16, 1],
-    ];
+    return clampPinSize(scale);
 }
 
 function applyPinSize(scale) {
