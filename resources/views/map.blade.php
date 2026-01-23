@@ -389,7 +389,7 @@
     .layout-toggle {
       position: static;
       display: flex;
-      flex-direction: row;
+      flex-direction: column;
       gap: 10px;
       flex: 0 0 auto;
     }
