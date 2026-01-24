@@ -3136,6 +3136,19 @@ function resolveSwatchColor(value) {
     return "#e2e8f0";
 }
 
+function getStandardTubeSwatch(tubeNo) {
+    const num = Number(tubeNo);
+    if (!Number.isFinite(num) || num < 1) {
+        return { label: "Unknown", value: "#94a3b8" };
+    }
+    const index = (num - 1) % FIBER_COLORS.length;
+    const entry = FIBER_COLORS[index] || FIBER_COLORS[0];
+    return {
+        label: entry?.label || "Unknown",
+        value: entry?.value || "#94a3b8",
+    };
+}
+
 function resolveConnectionColor(connection) {
     if (connection && connection.color) {
         return connection.color;
@@ -5280,6 +5293,9 @@ function renderFiberGroup(group, closureId, options = {}) {
     ]
         .filter(Boolean)
         .join(" ");
+    const tubeSwatch = getStandardTubeSwatch(group.tubeNo);
+    const tubeLabel = escapeHtml(tubeSwatch.label);
+    const tubeStyle = ` style="--tube-color:${tubeSwatch.value}"`;
     const titleText = options.title ?? group.cableName;
     const metaText =
         options.meta ??
@@ -5294,9 +5310,9 @@ function renderFiberGroup(group, closureId, options = {}) {
         .join("");
 
     return `
-      <div class="${wrapperClasses}"${sortAttrs}>
+      <div class="${wrapperClasses}"${sortAttrs}${tubeStyle}>
         <div class="panel-strip panel-strip--fiber">
-          <div class="panel-strip__title">${escapeHtml(titleText)}</div>
+          <div class="panel-strip__title panel-strip__title--fiber"><span class="panel-strip__dot" title="${tubeLabel}"></span>${escapeHtml(titleText)}</div>
           <div class="panel-strip__actions">
             <div class="panel-strip__meta">${escapeHtml(metaText)}</div>
             <button class="cabinet-toggle cabinet-toggle--mini" type="button" data-tube-toggle aria-expanded="true" title="Collapse tube">
@@ -6767,6 +6783,8 @@ function renderDropFiberWizardMarkup(options = {}) {
 
 function renderPlannerTubeRow(group, assetOptions) {
     const tubeNo = group.tubeNo ?? "-";
+    const tubeSwatch = getStandardTubeSwatch(tubeNo);
+    const tubeLabel = escapeHtml(tubeSwatch.label);
     const fiberOptions = group.fibers
         .map(
             (fiber) =>
@@ -6776,11 +6794,11 @@ function renderPlannerTubeRow(group, assetOptions) {
         )
         .join("");
     return `
-      <div class="planner-tube" data-tube-no="${escapeHtml(String(tubeNo))}">
+      <div class="planner-tube" data-tube-no="${escapeHtml(String(tubeNo))}" style="--tube-color:${tubeSwatch.value}">
         <div class="planner-tube__head">
           <div>
-            <div class="planner-tube__title">Tube ${escapeHtml(String(tubeNo))}</div>
-            <div class="planner-tube__sub">${group.fibers.length} cores</div>
+            <div class="planner-tube__title"><span class="planner-tube__dot" title="${tubeLabel}"></span>Tube ${escapeHtml(String(tubeNo))}</div>
+            <div class="planner-tube__sub">${group.fibers.length} cores | ${tubeLabel}</div>
           </div>
           <div class="planner-tube__actions">
             <button type="button" class="planner-drag" draggable="true" data-tube-drag="${escapeHtml(
@@ -9239,11 +9257,10 @@ function renderCableDetails(cable) {
         ? tubes
               .map((tube) => {
                   const fibersList = tube.fibers || [];
-                  const swatch = resolveSwatchColor(tube.color);
+                  const tubeSwatch = getStandardTubeSwatch(tube.tube_no);
+                  const swatch = tubeSwatch.value;
                   const tubeLabel = tube.tube_no ?? "-";
-                  const tubeColor = tube.color
-                      ? escapeHtml(tube.color)
-                      : "Unknown";
+                  const tubeColor = escapeHtml(tubeSwatch.label);
                   const fiberChips = fibersList.length
                       ? fibersList
                             .map((fiber) => {

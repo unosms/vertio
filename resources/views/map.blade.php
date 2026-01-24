@@ -1661,6 +1661,19 @@
       font-weight: 600;
       text-transform: uppercase;
     }
+    .panel-strip__title--fiber {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .panel-strip__dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--tube-color, #94a3b8);
+      box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.2);
+      flex-shrink: 0;
+    }
     .panel-strip__meta {
       font-size: 10px;
       opacity: 0.75;
@@ -2287,6 +2300,9 @@
     .cabinet-fiber-group {
       background: var(--surface);
       border-color: var(--border);
+      --tube-color: #94a3b8;
+      box-shadow: inset 4px 0 0 var(--tube-color),
+        inset 0 0 0 1px rgba(15, 23, 42, 0.08);
     }
     .cabinet-fiber-group--cable {
       background: var(--surface);
@@ -2693,7 +2709,9 @@
       font-size: 10px;
     }
     .planner-tube {
+      --tube-color: #94a3b8;
       border: 1px solid var(--border);
+      border-left: 4px solid var(--tube-color);
       border-radius: 12px;
       padding: 12px;
       display: grid;
@@ -2740,6 +2758,17 @@
       font-size: 12px;
       font-weight: 700;
       color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .planner-tube__dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--tube-color, #94a3b8);
+      box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.2);
+      flex-shrink: 0;
     }
     .planner-tube__sub {
       font-size: 11px;
