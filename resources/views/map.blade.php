@@ -1340,23 +1340,6 @@
       display: none;
     }
     .form-error.is-visible { display: block; }
-    .cluster-settings__table {
-      display: grid;
-      gap: 8px;
-      margin-top: 8px;
-    }
-    .cluster-row {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-    }
-    .cluster-row--head {
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: var(--muted);
-    }
-    .cluster-row input { width: 100%; }
     .form-actions {
       display: flex;
       gap: 8px;
@@ -3590,10 +3573,13 @@
               </div>
               <div class="cluster-settings" style="margin-top: 16px;">
                 <div class="simple-toggle__meta">
-                  <div class="simple-toggle__label">Clustering thresholds</div>
-                  <div class="small">Define zoom ranges and cluster radius (px). Radius 0 disables clustering.</div>
+                  <div class="simple-toggle__label">Clustering strength</div>
+                  <div class="small">Pick how strongly pins merge when you zoom out.</div>
                 </div>
-                <div class="cluster-settings__table" id="cluster-thresholds"></div>
+                <div class="simple-range__control">
+                  <input type="range" id="cluster-radius-range" />
+                  <div class="simple-range__value" id="cluster-radius-value">60px</div>
+                </div>
                 <div class="form-field" style="margin-top: 10px;">
                   <label class="form-label" for="cluster-disable-zoom">Disable clustering at zoom ≥</label>
                   <input id="cluster-disable-zoom" type="number" min="0" max="24" step="0.5" />
@@ -3602,7 +3588,6 @@
                 <div class="form-hint" id="cluster-thresholds-hint"></div>
                 <div class="panel-actions" style="margin-top: 8px;">
                   <button class="btn btn-ghost" id="cluster-thresholds-reset" type="button">Reset defaults</button>
-                  <button class="btn" id="cluster-thresholds-save" type="button">Save thresholds</button>
                 </div>
               </div>
             </div>

@@ -105,6 +105,10 @@ const DEFAULT_CLUSTER_DISABLE_ZOOM = 14;
 const CLUSTER_THRESHOLDS_STORAGE_KEY = "fiber-cluster-thresholds";
 const CLUSTER_DISABLE_ZOOM_STORAGE_KEY = "fiber-cluster-disable-zoom";
 let zoomDisableClustering = DEFAULT_CLUSTER_DISABLE_ZOOM;
+const CLUSTER_RADIUS_MIN = 0;
+const CLUSTER_RADIUS_MAX = 200;
+const CLUSTER_RADIUS_STEP = 5;
+const DEFAULT_CLUSTER_RADIUS = 90;
 const PIN_SIZE_DEFAULT = 1;
 const PIN_SIZE_MIN = 0.7;
 const PIN_SIZE_MAX = 1.4;
@@ -253,6 +257,48 @@ function clampZoomValue(value, fallback = DEFAULT_CLUSTER_DISABLE_ZOOM) {
         return fallback;
     }
     return Math.min(MAX_MAP_ZOOM, Math.max(0, value));
+}
+
+function clampClusterRadius(value) {
+    if (!Number.isFinite(value)) {
+        return DEFAULT_CLUSTER_RADIUS;
+    }
+    return Math.min(CLUSTER_RADIUS_MAX, Math.max(CLUSTER_RADIUS_MIN, value));
+}
+
+function getSimpleClusterRadius(thresholds) {
+    if (!Array.isArray(thresholds)) {
+        return DEFAULT_CLUSTER_RADIUS;
+    }
+    const entry = thresholds.find((range) => Number(range.clusterRadiusPx) > 0);
+    if (!entry) {
+        return 0;
+    }
+    return clampClusterRadius(Number(entry.clusterRadiusPx));
+}
+
+function buildSimpleThresholds(radius, disableZoom) {
+    const clampedRadius = clampClusterRadius(radius);
+    const clampedDisable = clampZoomValue(disableZoom, DEFAULT_CLUSTER_DISABLE_ZOOM);
+    if (clampedRadius <= 0) {
+        return [
+            { zoomMin: 0, zoomMax: MAX_MAP_ZOOM, clusterRadiusPx: 0 },
+        ];
+    }
+    if (clampedDisable <= 0) {
+        return [
+            { zoomMin: 0, zoomMax: MAX_MAP_ZOOM, clusterRadiusPx: 0 },
+        ];
+    }
+    if (clampedDisable >= MAX_MAP_ZOOM) {
+        return [
+            { zoomMin: 0, zoomMax: MAX_MAP_ZOOM, clusterRadiusPx: clampedRadius },
+        ];
+    }
+    return [
+        { zoomMin: 0, zoomMax: clampedDisable, clusterRadiusPx: clampedRadius },
+        { zoomMin: clampedDisable, zoomMax: MAX_MAP_ZOOM, clusterRadiusPx: 0 },
+    ];
 }
 
 function setClusterSettingsState(thresholds, disableZoom) {
@@ -2336,46 +2382,6 @@ function initPinSizeControl() {
     applyPinSize(initial);
 }
 
-function renderClusterThresholdRows(thresholds, container) {
-    if (!container) return;
-    const rows = thresholds
-        .map(
-            (entry, index) => `
-        <div class="cluster-row" data-index="${index}">
-          <input type="number" data-field="zoomMin" min="0" max="${MAX_MAP_ZOOM}" step="0.5" value="${entry.zoomMin}" />
-          <input type="number" data-field="zoomMax" min="0" max="${MAX_MAP_ZOOM}" step="0.5" value="${entry.zoomMax}" />
-          <input type="number" data-field="clusterRadiusPx" min="0" max="200" step="1" value="${entry.clusterRadiusPx}" />
-        </div>
-      `,
-        )
-        .join("");
-    container.innerHTML = `
-      <div class="cluster-row cluster-row--head">
-        <span>Zoom min</span>
-        <span>Zoom max</span>
-        <span>Radius (px)</span>
-      </div>
-      ${rows}
-    `;
-}
-
-function readClusterThresholdRows(container) {
-    if (!container) return [];
-    const rows = [...container.querySelectorAll(".cluster-row[data-index]")];
-    return rows.map((row) => {
-        const zoomMin = Number(
-            row.querySelector('[data-field="zoomMin"]')?.value,
-        );
-        const zoomMax = Number(
-            row.querySelector('[data-field="zoomMax"]')?.value,
-        );
-        const clusterRadiusPx = Number(
-            row.querySelector('[data-field="clusterRadiusPx"]')?.value,
-        );
-        return { zoomMin, zoomMax, clusterRadiusPx };
-    });
-}
-
 function setClusterThresholdMessage(el, message) {
     if (!el) return;
     el.textContent = message || "";
@@ -2383,55 +2389,69 @@ function setClusterThresholdMessage(el, message) {
 }
 
 function initClusterThresholdControls() {
-    const tableEl = document.getElementById("cluster-thresholds");
-    if (!tableEl) {
+    const radiusRange = document.getElementById("cluster-radius-range");
+    if (!radiusRange) {
         return;
     }
+    const radiusValue = document.getElementById("cluster-radius-value");
     const disableInput = document.getElementById("cluster-disable-zoom");
-    const saveBtn = document.getElementById("cluster-thresholds-save");
     const resetBtn = document.getElementById("cluster-thresholds-reset");
     const errorEl = document.getElementById("cluster-thresholds-error");
     const hintEl = document.getElementById("cluster-thresholds-hint");
 
-    renderClusterThresholdRows(validatedMergeThresholds, tableEl);
+    const initialRadius = getSimpleClusterRadius(validatedMergeThresholds);
+    radiusRange.min = String(CLUSTER_RADIUS_MIN);
+    radiusRange.max = String(CLUSTER_RADIUS_MAX);
+    radiusRange.step = String(CLUSTER_RADIUS_STEP);
+    radiusRange.value = String(initialRadius);
+    if (radiusValue) {
+        radiusValue.textContent = `${initialRadius}px`;
+    }
     if (disableInput) {
         disableInput.value = String(zoomDisableClustering);
     }
     if (hintEl) {
         hintEl.textContent =
-            "Ranges must cover zoom 0-24 without gaps. Radius 0 disables clustering.";
+            "Clustering updates automatically. Radius 0 turns clustering off.";
     }
 
-    if (saveBtn) {
-        saveBtn.onclick = () => {
-            setClusterThresholdMessage(errorEl, "");
-            const rows = readClusterThresholdRows(tableEl);
-            const disableValue = Number(disableInput?.value);
-            const nextDisable = Number.isFinite(disableValue)
-                ? disableValue
-                : DEFAULT_CLUSTER_DISABLE_ZOOM;
-            try {
-                applyClusterSettings({
-                    thresholds: rows,
-                    disableZoom: nextDisable,
-                    persist: true,
-                });
-                renderClusterThresholdRows(validatedMergeThresholds, tableEl);
-                if (disableInput) {
-                    disableInput.value = String(zoomDisableClustering);
-                }
-                if (hintEl) {
-                    hintEl.textContent = "Cluster settings saved.";
-                }
-            } catch (err) {
-                setClusterThresholdMessage(
-                    errorEl,
-                    err?.message || "Invalid cluster thresholds.",
-                );
-                if (hintEl) {
-                    hintEl.textContent =
-                        "Ranges must cover zoom 0-24 without gaps.";
-                }
+    const applySimpleSettings = () => {
+        setClusterThresholdMessage(errorEl, "");
+        const radius = clampClusterRadius(Number(radiusRange.value));
+        radiusRange.value = String(radius);
+        if (radiusValue) {
+            radiusValue.textContent = `${radius}px`;
+        }
+        const disableValue = Number(disableInput?.value);
+        const nextDisable = Number.isFinite(disableValue)
+            ? disableValue
+            : DEFAULT_CLUSTER_DISABLE_ZOOM;
+        try {
+            applyClusterSettings({
+                thresholds: buildSimpleThresholds(radius, nextDisable),
+                disableZoom: nextDisable,
+                persist: true,
+            });
+            if (disableInput) {
+                disableInput.value = String(zoomDisableClustering);
+            }
+            if (hintEl) {
+                hintEl.textContent = "Clustering updated.";
+            }
+        } catch (err) {
+            setClusterThresholdMessage(
+                errorEl,
+                err?.message || "Invalid clustering settings.",
+            );
+        }
+    };
+
+    radiusRange.oninput = applySimpleSettings;
+    if (disableInput) {
+        disableInput.onchange = applySimpleSettings;
+        disableInput.oninput = () => {
+            if (hintEl) {
+                hintEl.textContent = "Release to apply.";
             }
         };
     }
@@ -2439,15 +2459,22 @@ function initClusterThresholdControls() {
     if (resetBtn) {
         resetBtn.onclick = () => {
             setClusterThresholdMessage(errorEl, "");
+            const defaultRadius = DEFAULT_CLUSTER_RADIUS;
+            radiusRange.value = String(defaultRadius);
+            if (radiusValue) {
+                radiusValue.textContent = `${defaultRadius}px`;
+            }
+            if (disableInput) {
+                disableInput.value = String(DEFAULT_CLUSTER_DISABLE_ZOOM);
+            }
             applyClusterSettings({
-                thresholds: DEFAULT_MERGE_THRESHOLDS,
+                thresholds: buildSimpleThresholds(
+                    defaultRadius,
+                    DEFAULT_CLUSTER_DISABLE_ZOOM,
+                ),
                 disableZoom: DEFAULT_CLUSTER_DISABLE_ZOOM,
                 persist: true,
             });
-            renderClusterThresholdRows(validatedMergeThresholds, tableEl);
-            if (disableInput) {
-                disableInput.value = String(zoomDisableClustering);
-            }
             if (hintEl) {
                 hintEl.textContent = "Cluster settings reset to defaults.";
             }
