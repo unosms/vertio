@@ -639,9 +639,12 @@
       padding: 6px 10px;
       border-radius: 8px;
       white-space: nowrap;
-      z-index: 200;
+      z-index: 220;
       border: 1px solid var(--border);
       box-shadow: 0 10px 18px rgba(15, 23, 42, 0.35);
+    }
+    .sidebar__btn[data-tooltip]:hover::after {
+      pointer-events: none;
     }
     .sidebar__icon {
       width: 20px;
@@ -932,6 +935,10 @@
       flex-direction: column;
       gap: 12px;
       width: min(560px, calc(100% - 32px));
+    }
+    .sidebar {
+      position: relative;
+      z-index: 14;
     }
     .map-legend-dock {
       position: static;
