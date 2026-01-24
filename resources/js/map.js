@@ -8613,6 +8613,10 @@ const connectPortsBtn = document.getElementById("tool-connect-ports");
 if (connectPortsBtn) {
     connectPortsBtn.onclick = () => toggleTool("connect-ports");
 }
+const bulkDeleteBtn = document.getElementById("tool-bulk-delete");
+if (bulkDeleteBtn) {
+    bulkDeleteBtn.onclick = () => toggleTool("bulk-delete");
+}
 const toolCancelBtn = document.getElementById("tool-cancel");
 if (toolCancelBtn) {
     toolCancelBtn.onclick = () => setTool(null);
