@@ -2534,6 +2534,25 @@
       flex-wrap: wrap;
       align-items: center;
     }
+    .splitter-output-list {
+      display: grid;
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .splitter-output-row {
+      display: grid;
+      grid-template-columns: 64px minmax(0, 1fr) 110px;
+      gap: 8px;
+      align-items: center;
+    }
+    .splitter-output-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .form-hint.is-warning { color: #b91c1c; }
 
     .help-list {
       margin: 0;
