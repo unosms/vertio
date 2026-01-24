@@ -89,6 +89,7 @@ let traceNodeGeometry = {};
 let currentTraceHighlight = null;
 let actionModalState = null;
 let formModalState = null;
+let bulkAddType = null;
 
 let isSatellite = false;
 let activeSidebarTool = "info";
@@ -874,6 +875,76 @@ function parseBulkAddLines(lines) {
     return { entries, errors };
 }
 
+function renderBulkAddQuickMarkup() {
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Bulk add assets</div>
+              <div class="form-subtitle">Pick a type, then click multiple locations on the map.</div>
+            </div>
+            <span class="form-chip">Quick mode</span>
+          </div>
+          <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="bulk-add-type-select">Asset type</label>
+              <select id="bulk-add-type-select">
+                <option value="site">Site</option>
+                <option value="tower">Tower</option>
+                <option value="manhole">Manhole</option>
+                <option value="building">Building</option>
+              </select>
+              <div class="form-hint">After starting, click the map to place each asset.</div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="bulk-add-start" type="button">Start placing</button>
+              <button class="btn btn-ghost" id="bulk-add-advanced" type="button">Advanced import</button>
+              <button class="btn btn-ghost" id="bulk-add-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function startBulkAddMode(type) {
+    const normalized = String(type || "").toLowerCase();
+    if (!normalized) {
+        return;
+    }
+    bulkAddType = normalized;
+    setTool("bulk-add");
+}
+
+function openBulkAddQuickPicker() {
+    openFormModal({
+        eyebrow: "Bulk add",
+        title: "Bulk add assets",
+        content: renderBulkAddQuickMarkup(),
+    });
+    const typeSelect = document.getElementById("bulk-add-type-select");
+    const startBtn = document.getElementById("bulk-add-start");
+    const advancedBtn = document.getElementById("bulk-add-advanced");
+    const cancelBtn = document.getElementById("bulk-add-cancel");
+    if (startBtn) {
+        startBtn.onclick = () => {
+            const value = typeSelect?.value || "site";
+            closeFormModal({ skipOnClose: true });
+            startBulkAddMode(value);
+        };
+    }
+    if (advancedBtn) {
+        advancedBtn.onclick = () => {
+            closeFormModal({ skipOnClose: true });
+            openBulkAddModal();
+        };
+    }
+    if (cancelBtn) {
+        cancelBtn.onclick = () => closeFormModal();
+    }
+}
+
 function renderBulkAddFormMarkup() {
     return `
       <div class="form-card asset-form asset-form--modal">
@@ -1083,6 +1154,14 @@ function openBulkAddModal() {
             }
         },
     });
+}
+
+function getBulkAddLabel(kind) {
+    if (kind === "site") return "Site";
+    if (kind === "manhole") return "Manhole";
+    if (kind === "tower") return "Tower";
+    if (kind === "building") return "Building";
+    return "Asset";
 }
 
 function setActionModalError(message) {
@@ -2535,7 +2614,7 @@ function initSimpleTools() {
     if (bulkAddMenuBtn) {
         bulkAddMenuBtn.onclick = () => {
             closeMenu();
-            openBulkAddModal();
+            openBulkAddQuickPicker();
         };
     }
 
@@ -2655,7 +2734,7 @@ function initSidebar() {
 
     const bulkAddBtn = document.getElementById("bulk-add-assets-btn");
     if (bulkAddBtn) {
-        bulkAddBtn.onclick = () => openBulkAddModal();
+        bulkAddBtn.onclick = () => openBulkAddQuickPicker();
     }
 
     setActiveSidebarTool(activeSidebarTool);
@@ -10119,6 +10198,9 @@ function setTool(t) {
     if (tool === "bulk-delete" && t !== "bulk-delete") {
         clearBulkSelection();
     }
+    if (tool === "bulk-add" && t !== "bulk-add") {
+        bulkAddType = null;
+    }
     if (!t && (pendingCableJob || cableJobQueue.length || distributionState)) {
         pendingCableJob = null;
         cableJobQueue = [];
@@ -10144,6 +10226,9 @@ function setTool(t) {
         renderConnectForm();
     } else if (tool === "bulk-delete") {
         updateBulkDeleteForm();
+    } else if (tool === "bulk-add") {
+        const label = getBulkAddLabel(bulkAddType);
+        formEl.innerHTML = `<div class="small">Selected tool: <b>Bulk add ${label}</b></div><div class="small">Click on the map to add multiple ${label.toLowerCase()}s. Press cancel when finished.</div>`;
     } else {
         const label = TOOL_LABELS[tool] || tool;
         const hint =
@@ -10240,7 +10325,7 @@ function renderForm(html) {
     formEl.innerHTML = html;
 }
 
-function assetCreateForm(kind, lngLat) {
+function assetCreateForm(kind, lngLat, options = {}) {
     if (!kind) {
         return;
     }
@@ -10395,7 +10480,12 @@ function assetCreateForm(kind, lngLat) {
             await loadFeatures();
             await ensureLayers();
             closeFormModal({ skipOnClose: true });
-            setTool(null);
+            if (!options.keepTool) {
+                setTool(null);
+            }
+            if (typeof options.onSaved === "function") {
+                options.onSaved();
+            }
         };
     }
 }
@@ -11853,6 +11943,14 @@ map.on("click", async (e) => {
         if (picked) {
             toggleBulkSelection(picked.kind, picked.id);
         }
+        return;
+    }
+    if (tool === "bulk-add") {
+        if (!bulkAddType) {
+            openBulkAddQuickPicker();
+            return;
+        }
+        assetCreateForm(bulkAddType, e.lngLat, { keepTool: true });
         return;
     }
     if (!tool) {

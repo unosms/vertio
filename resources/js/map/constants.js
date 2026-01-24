@@ -7,6 +7,7 @@ export const TOOL_LABELS = {
     cable: "Draw Cable",
     "connect-ports": "Connect Ports",
     "bulk-delete": "Bulk Delete",
+    "bulk-add": "Bulk Add",
 };
 
 export const SIDEBAR_TOOL_LABELS = {
