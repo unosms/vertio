@@ -7193,33 +7193,175 @@ function openCurrentCabinetModal() {
     }
 }
 
-function getAssetFromPoint(point) {
+function findNearestAssetFromData(point, types, maxDistance) {
+    if (!map || !mapFeatureData) {
+        return null;
+    }
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        return null;
+    }
+    const limit = Number.isFinite(maxDistance) ? maxDistance : 18;
+    let best = null;
+    (types || []).forEach((type) => {
+        const key = ASSET_LAYER_KEYS[type];
+        const collection = key ? mapFeatureData?.[key] : null;
+        const features = collection?.features || [];
+        features.forEach((feature) => {
+            const coords = feature?.geometry?.coordinates;
+            if (!Array.isArray(coords) || coords.length < 2) {
+                return;
+            }
+            const projected = map.project(coords);
+            if (
+                !Number.isFinite(projected?.x) ||
+                !Number.isFinite(projected?.y)
+            ) {
+                return;
+            }
+            const distance = Math.hypot(
+                projected.x - point.x,
+                projected.y - point.y,
+            );
+            if (!Number.isFinite(distance) || distance > limit) {
+                return;
+            }
+            const id = Number(feature?.properties?.id);
+            if (!Number.isFinite(id)) {
+                return;
+            }
+            if (!best || distance < best.distance) {
+                best = { kind: type, id, distance };
+            }
+        });
+    });
+    if (!best) {
+        return null;
+    }
+    return { kind: best.kind, id: best.id };
+}
+
+function getAssetFromPoint(point, options = {}) {
     if (!map) {
         return null;
     }
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        return null;
+    }
+    const allowDataFallback = options.allowDataFallback === true;
+    const maxDistance = 18 * currentPinSize;
     const layers = getAllAssetQueryLayers(ASSET_OPTION_TYPES);
     if (!layers.length) {
         return null;
     }
-    const features = map.queryRenderedFeatures(point, { layers });
-    if (!features.length) {
+    const normalizeKind = (value) => {
+        if (!value) return null;
+        const lower = String(value).toLowerCase();
+        if (lower === "tower" || lower === "towers") return "tower";
+        if (lower === "manhole" || lower === "manholes") return "manhole";
+        if (lower === "building" || lower === "buildings") return "building";
+        if (lower === "site" || lower === "sites") return "site";
         return null;
-    }
-    const feature = features[0];
-    return {
-        kind: feature.properties.kind.toLowerCase(),
-        id: Number(feature.properties.id),
     };
+    const pickClosestAsset = (features, limitDistance = null) => {
+        if (!features || !features.length) {
+            return null;
+        }
+        let best = null;
+        features.forEach((feature) => {
+            const id = Number(feature?.properties?.id);
+            if (!Number.isFinite(id)) {
+                return;
+            }
+            const kind =
+                normalizeKind(feature?.properties?.kind) ||
+                normalizeKind(feature?.layer?.id?.replace("-unclustered", ""));
+            if (!kind) {
+                return;
+            }
+            if (feature.geometry?.type !== "Point") {
+                return;
+            }
+            const coords = feature.geometry.coordinates;
+            if (!Array.isArray(coords)) {
+                return;
+            }
+            const projected = map.project(coords);
+            if (
+                !Number.isFinite(projected?.x) ||
+                !Number.isFinite(projected?.y)
+            ) {
+                return;
+            }
+            const distance = Math.hypot(
+                projected.x - point.x,
+                projected.y - point.y,
+            );
+            if (!Number.isFinite(distance)) {
+                return;
+            }
+            if (!best || distance < best.distance) {
+                best = { kind, id, distance };
+            }
+        });
+        if (!best) {
+            return null;
+        }
+        if (Number.isFinite(limitDistance) && best.distance > limitDistance) {
+            return null;
+        }
+        return { kind: best.kind, id: best.id };
+    };
+    let asset = pickClosestAsset(
+        map.queryRenderedFeatures(point, { layers }),
+        maxDistance,
+    );
+    if (!asset) {
+        const pad = 8;
+        asset = pickClosestAsset(
+            map.queryRenderedFeatures(
+                [
+                    [point.x - pad, point.y - pad],
+                    [point.x + pad, point.y + pad],
+                ],
+                { layers },
+            ),
+            maxDistance,
+        );
+    }
+    if (!asset && allowDataFallback) {
+        asset = findNearestAssetFromData(point, ASSET_OPTION_TYPES, maxDistance);
+    }
+    return asset;
 }
 
 function getMapPointFromEvent(event) {
-    const canvas = map?.getCanvas?.();
-    if (!canvas) {
+    const container = map?.getContainer?.() || map?.getCanvas?.();
+    if (!container) {
         return null;
     }
-    const rect = canvas.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
+    const rect = container.getBoundingClientRect();
+    let clientX = Number(event?.clientX);
+    let clientY = Number(event?.clientY);
+    if (
+        !Number.isFinite(clientX) ||
+        !Number.isFinite(clientY) ||
+        (clientX === 0 && clientY === 0)
+    ) {
+        const pageX = Number(event?.pageX);
+        const pageY = Number(event?.pageY);
+        if (Number.isFinite(pageX) && Number.isFinite(pageY)) {
+            clientX = pageX - window.scrollX;
+            clientY = pageY - window.scrollY;
+        }
+    }
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+        return null;
+    }
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        return null;
+    }
     if (x < 0 || y < 0 || x > rect.width || y > rect.height) {
         return null;
     }
@@ -7284,14 +7426,17 @@ function activateDistributionMapDropZone() {
         event.preventDefault();
         const point = getMapPointFromEvent(event);
         if (!point) {
+            distributionMapDrag.hoverAsset = null;
             updateDistributionDropHint("Drag over a visible asset to assign.");
             return;
         }
         const asset = getAssetFromPoint(point);
         if (!asset) {
+            distributionMapDrag.hoverAsset = null;
             updateDistributionDropHint("Drop on an asset pin to assign.");
             return;
         }
+        distributionMapDrag.hoverAsset = asset;
         updateDistributionDropHint(
             `Drop to assign ${formatAssetLabel(asset.kind, asset.id)}.`,
             "active",
@@ -7303,11 +7448,13 @@ function activateDistributionMapDropZone() {
         }
         event.preventDefault();
         const point = getMapPointFromEvent(event);
-        if (!point) {
+        if (!point && !distributionMapDrag.hoverAsset) {
             updateDistributionDropHint("Drop on an asset pin to assign.", "warn");
             return;
         }
-        const asset = getAssetFromPoint(point);
+        const asset =
+            (point && getAssetFromPoint(point, { allowDataFallback: true })) ||
+            distributionMapDrag.hoverAsset;
         if (!asset) {
             updateDistributionDropHint("Drop on an asset pin to assign.", "warn");
             return;
@@ -7393,7 +7540,7 @@ function bindDistributionMapDragHandles(container) {
                 event.preventDefault();
                 return;
             }
-            distributionMapDrag = { tubeNo };
+            distributionMapDrag = { tubeNo, hoverAsset: null };
             if (event.dataTransfer) {
                 event.dataTransfer.effectAllowed = "copy";
             }
