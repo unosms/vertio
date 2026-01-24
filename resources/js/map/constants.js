@@ -6,6 +6,7 @@ export const TOOL_LABELS = {
     move: "Move Asset",
     cable: "Draw Cable",
     "connect-ports": "Connect Ports",
+    "bulk-delete": "Bulk Delete",
 };
 
 export const SIDEBAR_TOOL_LABELS = {

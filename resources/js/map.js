@@ -106,6 +106,12 @@ const PIN_SIZE_DEFAULT = 1;
 const PIN_SIZE_MIN = 0.7;
 const PIN_SIZE_MAX = 1.4;
 const PIN_SIZE_STEP = 0.05;
+const BULK_DELETE_TYPES = [
+    { kind: "site", key: "sites", label: "Site", api: "/api/sites" },
+    { kind: "manhole", key: "manholes", label: "Manhole", api: "/api/manholes" },
+    { kind: "tower", key: "towers", label: "Tower", api: "/api/towers" },
+    { kind: "building", key: "buildings", label: "Building", api: "/api/buildings" },
+];
 const CLUSTER_TYPES = [
     { key: "sites", kind: "site", pin: "pin-site", color: PIN_COLORS.site },
     {
@@ -132,6 +138,12 @@ const legendCountEls = {
 
 let currentClusterRadius = null;
 let currentPinSize = PIN_SIZE_DEFAULT;
+const bulkSelection = {
+    site: new Set(),
+    manhole: new Set(),
+    tower: new Set(),
+    building: new Set(),
+};
 
 function validateMergeThresholds(thresholds) {
     if (!Array.isArray(thresholds) || thresholds.length === 0) {
@@ -244,6 +256,10 @@ function getPinIconSizeExpression(scale) {
     return clampPinSize(scale);
 }
 
+function getSelectionHaloRadius() {
+    return 16 * currentPinSize;
+}
+
 function applyPinSize(scale) {
     currentPinSize = clampPinSize(scale);
     if (!map || !map.getLayer) {
@@ -258,6 +274,12 @@ function applyPinSize(scale) {
         const countLayerId = `${key}-cluster-count`;
         if (map.getLayer(countLayerId)) {
             map.setLayoutProperty(countLayerId, "icon-size", 0.55 * currentPinSize);
+        }
+    });
+    BULK_DELETE_TYPES.forEach(({ key }) => {
+        const haloId = `${key}-selected-halo`;
+        if (map.getLayer(haloId)) {
+            map.setPaintProperty(haloId, "circle-radius", getSelectionHaloRadius());
         }
     });
 }
@@ -1179,6 +1201,72 @@ function buildClusterFeatureCollection(data, key, kind) {
             },
         }));
     return { type: "FeatureCollection", features };
+}
+
+function buildSelectedFeatureCollection(data, key, kind) {
+    const selection = bulkSelection[kind];
+    const collection = data?.[key];
+    if (!selection || !selection.size || !collection?.features) {
+        return emptyFeatureCollection();
+    }
+    const features = collection.features
+        .filter((feature) => selection.has(Number(feature?.properties?.id)))
+        .map((feature) => ({
+            type: "Feature",
+            geometry: feature.geometry,
+            properties: { ...(feature.properties || {}), kind },
+        }));
+    return { type: "FeatureCollection", features };
+}
+
+function ensureSelectionSources() {
+    BULK_DELETE_TYPES.forEach(({ key }) => {
+        const sourceId = `src-${key}-selected`;
+        if (!map.getSource(sourceId)) {
+            map.addSource(sourceId, {
+                type: "geojson",
+                data: emptyFeatureCollection(),
+            });
+        }
+    });
+}
+
+function ensureSelectionLayers() {
+    BULK_DELETE_TYPES.forEach(({ key, kind }) => {
+        const sourceId = `src-${key}-selected`;
+        const haloId = `${key}-selected-halo`;
+        const color = PIN_COLORS[kind];
+        if (!map.getLayer(haloId)) {
+            map.addLayer(
+                {
+                    id: haloId,
+                    type: "circle",
+                    source: sourceId,
+                    paint: {
+                        "circle-color": withAlpha(color, 0.2),
+                        "circle-radius": getSelectionHaloRadius(),
+                        "circle-stroke-color": color,
+                        "circle-stroke-width": 2,
+                    },
+                },
+                key,
+            );
+        }
+    });
+}
+
+function updateSelectionSources() {
+    if (!mapFeatureData) {
+        return;
+    }
+    BULK_DELETE_TYPES.forEach(({ key, kind }) => {
+        const sourceId = `src-${key}-selected`;
+        if (!map.getSource(sourceId)) {
+            return;
+        }
+        const data = buildSelectedFeatureCollection(mapFeatureData, key, kind);
+        map.getSource(sourceId).setData(data);
+    });
 }
 
 function addClusterLayers(key, pinId, color) {
@@ -8232,6 +8320,7 @@ async function loadFeatures() {
 
     updateCableHighlight();
     updateLegendCounts();
+    updateSelectionSources();
 }
 
 async function ensureIcons() {
@@ -8310,6 +8399,8 @@ async function ensureLayers() {
     addSymbol("manholes", "src-manholes", "pin-manhole");
     addSymbol("towers", "src-towers", "pin-tower");
     addSymbol("buildings", "src-buildings", "pin-building");
+    ensureSelectionSources();
+    ensureSelectionLayers();
 
     if (!map.getSource("trace-line")) {
         map.addSource("trace-line", {
@@ -8353,11 +8444,101 @@ async function ensureLayers() {
     applyPinLayerVisibility();
     updateClusterVisibility();
     applyPinSize(currentPinSize);
+    updateSelectionSources();
     bindClusterEvents();
 }
 
 // ---- Tool handling ----
+function getBulkSelectionCount() {
+    return Object.values(bulkSelection).reduce(
+        (sum, set) => sum + (set?.size || 0),
+        0,
+    );
+}
+
+function clearBulkSelection() {
+    Object.values(bulkSelection).forEach((set) => set.clear());
+    updateSelectionSources();
+    updateBulkDeleteForm();
+}
+
+function toggleBulkSelection(kind, id) {
+    const set = bulkSelection[kind];
+    if (!set || !Number.isFinite(id)) {
+        return;
+    }
+    if (set.has(id)) {
+        set.delete(id);
+    } else {
+        set.add(id);
+    }
+    updateSelectionSources();
+    updateBulkDeleteForm();
+}
+
+function renderBulkDeleteForm() {
+    const total = getBulkSelectionCount();
+    const breakdown = BULK_DELETE_TYPES.map(({ kind, label }) => {
+        const count = bulkSelection[kind]?.size || 0;
+        return `<span class="chip">${label}: ${count}</span>`;
+    }).join(" ");
+    return `
+      <div class="small">Selected assets: <b>${total}</b></div>
+      <div class="row" style="margin-top:8px; flex-wrap:wrap; gap:6px;">${breakdown}</div>
+      <div class="row" style="margin-top:12px; gap:8px;">
+        <button class="btn btn-danger" id="bulk-delete-confirm" ${total ? "" : "disabled"}>Delete selected</button>
+        <button class="btn btn-ghost" id="bulk-delete-clear" ${total ? "" : "disabled"}>Clear selection</button>
+      </div>
+      <div class="small" style="margin-top:8px;">Click pins on the map to add/remove from selection.</div>
+    `;
+}
+
+function updateBulkDeleteForm() {
+    if (tool !== "bulk-delete") {
+        return;
+    }
+    renderForm(renderBulkDeleteForm());
+    const deleteBtn = document.getElementById("bulk-delete-confirm");
+    const clearBtn = document.getElementById("bulk-delete-clear");
+    if (deleteBtn) {
+        deleteBtn.onclick = () => bulkDeleteSelectedAssets();
+    }
+    if (clearBtn) {
+        clearBtn.onclick = () => clearBulkSelection();
+    }
+}
+
+async function bulkDeleteSelectedAssets() {
+    const total = getBulkSelectionCount();
+    if (!total) {
+        return;
+    }
+    const confirmed = await confirmDanger(
+        `Delete ${total} selected assets? This cannot be undone.`,
+        {
+            title: "Bulk delete",
+            confirmText: "Delete",
+        },
+    );
+    if (!confirmed) {
+        return;
+    }
+    for (const { kind, api } of BULK_DELETE_TYPES) {
+        const ids = Array.from(bulkSelection[kind] || []);
+        for (const id of ids) {
+            await api(`${api}/${id}`, "DELETE");
+        }
+    }
+    clearBulkSelection();
+    await loadFeatures();
+    await ensureLayers();
+    clearDetails();
+}
+
 function setTool(t) {
+    if (tool === "bulk-delete" && t !== "bulk-delete") {
+        clearBulkSelection();
+    }
     if (!t && (pendingCableJob || cableJobQueue.length || distributionState)) {
         pendingCableJob = null;
         cableJobQueue = [];
@@ -8381,14 +8562,16 @@ function setTool(t) {
             '<div class="small">Select a tool to start adding assets.</div>';
     } else if (tool === "connect-ports") {
         renderConnectForm();
+    } else if (tool === "bulk-delete") {
+        updateBulkDeleteForm();
     } else {
         const label = TOOL_LABELS[tool] || tool;
         const hint =
             tool === "cable"
                 ? "Click start, click route points, then click end."
-                : tool === "move"
-                  ? "Drag a site, manhole, tower, or building to move it."
-                  : "Click on the map to place it.";
+            : tool === "move"
+              ? "Drag a site, manhole, tower, or building to move it."
+            : "Click on the map to place it.";
         formEl.innerHTML = `<div class="small">Selected tool: <b>${label}</b></div><div class="small">${hint}</div>`;
     }
 
@@ -10038,6 +10221,13 @@ function pickCableFromClick(e) {
 }
 
 map.on("click", async (e) => {
+    if (tool === "bulk-delete") {
+        const picked = pickAssetFromClick(e);
+        if (picked) {
+            toggleBulkSelection(picked.kind, picked.id);
+        }
+        return;
+    }
     if (!tool) {
         if (activeSidebarTool !== "info") {
             return;

@@ -1143,12 +1143,13 @@
       gap: 8px;
     }
     .layer-toggle {
-      display: flex;
+      display: grid;
+      grid-template-columns: 18px 1fr;
       align-items: center;
-      justify-content: flex-start;
-      gap: 10px;
+      column-gap: 10px;
       font-size: 12px;
       color: var(--text);
+      text-align: left;
     }
     .layer-toggle input {
       accent-color: var(--accent-2);
@@ -2905,6 +2906,9 @@
       <circle cx="5" cy="6" r="2" stroke="currentColor" stroke-width="1.5" fill="none"/>
       <circle cx="19" cy="18" r="2" stroke="currentColor" stroke-width="1.5" fill="none"/>
     </symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24">
+      <path d="M9 3.75h6M4.5 6.75h15M10.5 10.5v6.75M13.5 10.5v6.75M6.75 6.75v11.25A1.5 1.5 0 0 0 8.25 19.5h7.5a1.5 1.5 0 0 0 1.5-1.5V6.75M9 3.75h6a1.5 1.5 0 0 1 1.5 1.5v1.5H7.5v-1.5A1.5 1.5 0 0 1 9 3.75Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
     <symbol id="icon-x-mark" viewBox="0 0 24 24">
       <path d="M6 18L18 6M6 6L18 18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
@@ -3069,6 +3073,11 @@
           <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports" data-tooltip="Connect ports" aria-label="Connect ports">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <use href="#icon-link"></use>
+            </svg>
+          </button>
+          <button class="simple-fab simple-fab--ghost simple-tool-btn panel-tool-btn" type="button" data-tool="bulk-delete" data-tooltip="Bulk delete" aria-label="Bulk delete">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#icon-trash"></use>
             </svg>
           </button>
           <button class="simple-fab simple-fab--ghost" id="simple-cancel-btn" type="button" data-tooltip="Cancel tool" aria-label="Cancel tool">
@@ -3455,6 +3464,12 @@
                   <use href="#icon-arrows-pointing-out"></use>
                 </svg>
                 Move Asset
+              </button>
+              <button class="tool-btn panel-tool-btn btn-danger" id="tool-bulk-delete" data-tool="bulk-delete">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-trash"></use>
+                </svg>
+                Bulk Delete
               </button>
             </div>
             <div class="small">Pick a tool, then click the map. Click the active tool again or press Esc to exit.</div>
