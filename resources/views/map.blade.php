@@ -253,6 +253,31 @@
       backdrop-filter: blur(8px);
       z-index: 14;
     }
+    .simple-bulk-panel {
+      position: absolute;
+      left: 24px;
+      bottom: 210px;
+      width: min(320px, calc(100% - 48px));
+      padding: 12px;
+      border-radius: 16px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      z-index: 16;
+      display: none;
+      gap: 10px;
+    }
+    .simple-bulk-panel.is-open { display: grid; }
+    .simple-bulk-panel__actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .simple-bulk-panel__chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
     .simple-tools__stack {
       display: flex;
       flex-direction: column;
@@ -3417,6 +3442,7 @@
           </svg>
         </button>
       </div>
+      <div class="simple-bulk-panel" id="simple-bulk-panel" aria-hidden="true"></div>
       <div class="map-bottom-bar" aria-label="Map controls">
         <div class="map-legend-dock" aria-label="Pin legend">
           <details class="map-legend">

@@ -2242,6 +2242,7 @@ function applySimpleMode(enabled) {
     if (toggle) {
         toggle.checked = active;
     }
+    updateSimpleBulkDeletePanel();
     scheduleMapResize();
 }
 
@@ -10024,8 +10025,55 @@ function renderBulkDeleteForm() {
     `;
 }
 
+function renderSimpleBulkDeletePanel() {
+    const total = getBulkSelectionCount();
+    const breakdown = BULK_DELETE_TYPES.map(({ kind, label }) => {
+        const count = bulkSelection[kind]?.size || 0;
+        return `<span class="chip">${label}: ${count}</span>`;
+    }).join(" ");
+    return `
+      <div class="small">Selected assets: <b>${total}</b></div>
+      <div class="simple-bulk-panel__chips">${breakdown}</div>
+      <div class="simple-bulk-panel__actions">
+        <button class="btn btn-danger" id="simple-bulk-delete-confirm" ${
+            total ? "" : "disabled"
+        }>Delete selected</button>
+        <button class="btn btn-ghost" id="simple-bulk-delete-clear" ${
+            total ? "" : "disabled"
+        }>Clear selection</button>
+      </div>
+      <div class="small">Tap pins to add/remove from selection.</div>
+    `;
+}
+
+function updateSimpleBulkDeletePanel() {
+    const panel = document.getElementById("simple-bulk-panel");
+    if (!panel) {
+        return;
+    }
+    const isSimple = document.body.classList.contains("simple-mode");
+    if (!isSimple || tool !== "bulk-delete") {
+        panel.classList.remove("is-open");
+        panel.setAttribute("aria-hidden", "true");
+        panel.innerHTML = "";
+        return;
+    }
+    panel.classList.add("is-open");
+    panel.setAttribute("aria-hidden", "false");
+    panel.innerHTML = renderSimpleBulkDeletePanel();
+    const deleteBtn = document.getElementById("simple-bulk-delete-confirm");
+    const clearBtn = document.getElementById("simple-bulk-delete-clear");
+    if (deleteBtn) {
+        deleteBtn.onclick = () => bulkDeleteSelectedAssets();
+    }
+    if (clearBtn) {
+        clearBtn.onclick = () => clearBulkSelection();
+    }
+}
+
 function updateBulkDeleteForm() {
     if (tool !== "bulk-delete") {
+        updateSimpleBulkDeletePanel();
         return;
     }
     renderForm(renderBulkDeleteForm());
@@ -10037,6 +10085,7 @@ function updateBulkDeleteForm() {
     if (clearBtn) {
         clearBtn.onclick = () => clearBulkSelection();
     }
+    updateSimpleBulkDeletePanel();
 }
 
 async function bulkDeleteSelectedAssets() {
@@ -10111,6 +10160,7 @@ function setTool(t) {
     }
 
     updateToolUi();
+    updateSimpleBulkDeletePanel();
 
     updatePortDragState();
 
