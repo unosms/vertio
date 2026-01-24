@@ -6781,7 +6781,29 @@ function renderDropFiberWizardMarkup(options = {}) {
     `;
 }
 
-function renderPlannerTubeRow(group, assetOptions) {
+function renderPlannerTubeCard(group) {
+    const tubeNo = group.tubeNo ?? "-";
+    const tubeSwatch = getStandardTubeSwatch(tubeNo);
+    const tubeLabel = escapeHtml(tubeSwatch.label);
+    return `
+      <button class="planner-tube-card" type="button" data-tube-select="${escapeHtml(
+          String(tubeNo),
+      )}" data-tube-drag="${escapeHtml(
+          String(tubeNo),
+      )}" style="--tube-color:${tubeSwatch.value}">
+        <div class="planner-tube-card__title">
+          <span class="planner-tube__dot" title="${tubeLabel}"></span>
+          Tube ${escapeHtml(String(tubeNo))}
+        </div>
+        <div class="planner-tube-card__meta">${group.fibers.length} cores | ${tubeLabel}</div>
+        <div class="planner-tube-card__hint" data-tube-summary="${escapeHtml(
+            String(tubeNo),
+        )}">Unassigned</div>
+      </button>
+    `;
+}
+
+function renderPlannerTubeDetail(group, assetOptions) {
     const tubeNo = group.tubeNo ?? "-";
     const tubeSwatch = getStandardTubeSwatch(tubeNo);
     const tubeLabel = escapeHtml(tubeSwatch.label);
@@ -6794,7 +6816,9 @@ function renderPlannerTubeRow(group, assetOptions) {
         )
         .join("");
     return `
-      <div class="planner-tube" data-tube-no="${escapeHtml(String(tubeNo))}" style="--tube-color:${tubeSwatch.value}">
+      <div class="planner-tube planner-tube--detail" data-tube-no="${escapeHtml(
+          String(tubeNo),
+      )}" style="--tube-color:${tubeSwatch.value}">
         <div class="planner-tube__head">
           <div>
             <div class="planner-tube__title"><span class="planner-tube__dot" title="${tubeLabel}"></span>Tube ${escapeHtml(String(tubeNo))}</div>
@@ -6846,7 +6870,8 @@ function renderPlannerTubeRow(group, assetOptions) {
 
 function renderDistributionPlannerMarkup(options = {}) {
     const closureOptions = options.closureOptions || "";
-    const tubeRowsHtml = options.tubeRowsHtml || "";
+    const tubeCardsHtml = options.tubeCardsHtml || "";
+    const tubeDetailsHtml = options.tubeDetailsHtml || "";
     const cableName = options.cableName || "Cable";
     const compact = !!options.compact;
     const headHtml = compact
@@ -6875,8 +6900,38 @@ function renderDistributionPlannerMarkup(options = {}) {
                 ${closureOptions}
               </select>
             </div>
-            <div class="planner-grid" id="planner-tubes">
-              ${tubeRowsHtml}
+            <div class="planner-board">
+              <div class="planner-board__tubes">
+                <div class="planner-board__title">Tubes</div>
+                <div class="planner-board__list" id="planner-tube-list">
+                  ${tubeCardsHtml}
+                </div>
+              </div>
+              <div class="planner-board__lanes">
+                <div class="planner-board__title">Route lanes</div>
+                <div class="planner-lanes">
+                  <div class="planner-lane" data-lane="tower">
+                    <div class="planner-lane__head">Towers</div>
+                    <div class="planner-lane__list" data-lane-list="tower"></div>
+                  </div>
+                  <div class="planner-lane" data-lane="manhole">
+                    <div class="planner-lane__head">Manholes</div>
+                    <div class="planner-lane__list" data-lane-list="manhole"></div>
+                  </div>
+                  <div class="planner-lane" data-lane="building">
+                    <div class="planner-lane__head">Buildings</div>
+                    <div class="planner-lane__list" data-lane-list="building"></div>
+                  </div>
+                </div>
+                <div class="planner-note">Drag a tube card into a lane, then choose the exact destination on the right.</div>
+              </div>
+              <div class="planner-board__detail">
+                <div class="planner-board__title">Tube details</div>
+                <div class="planner-detail" id="planner-tubes">
+                  <div class="planner-detail__empty">Select a tube to configure routing and split outputs.</div>
+                  ${tubeDetailsHtml}
+                </div>
+              </div>
             </div>
             <div class="form-actions">
               <button class="btn" id="planner-apply" type="button">Start Routing</button>
@@ -6960,8 +7015,11 @@ async function getDistributionPlannerData(cableId) {
         });
         return null;
     }
-    const tubeRowsHtml = tubeGroups
-        .map((group) => renderPlannerTubeRow(group, assetOptions))
+    const tubeCardsHtml = tubeGroups
+        .map((group) => renderPlannerTubeCard(group))
+        .join("");
+    const tubeDetailsHtml = tubeGroups
+        .map((group) => renderPlannerTubeDetail(group, assetOptions))
         .join("");
 
     return {
@@ -6971,7 +7029,8 @@ async function getDistributionPlannerData(cableId) {
         tubeGroups,
         assetOptions,
         closureOptions,
-        tubeRowsHtml,
+        tubeCardsHtml,
+        tubeDetailsHtml,
     };
 }
 
@@ -6993,10 +7052,14 @@ function updatePlannerTubeAssignment(tubeEl, dest) {
     tubeEl.classList.add("is-assigned");
 }
 
-function bindDistributionPlannerFields(container, assetOptions) {
+function bindDistributionPlannerFields(container, assetOptions, options = {}) {
     const tubeEls = Array.from(
         container.querySelectorAll("#planner-tubes .planner-tube"),
     );
+    const onAssignmentChange =
+        typeof options.onAssignmentChange === "function"
+            ? options.onAssignmentChange
+            : null;
     tubeEls.forEach((tubeEl) => {
         const splitToggle = tubeEl.querySelector("[data-tube-split]");
         const splitFields = tubeEl.querySelector("[data-tube-split-fields]");
@@ -7021,6 +7084,9 @@ function bindDistributionPlannerFields(container, assetOptions) {
         const syncAssigned = () => {
             const dest = parseAssetValue(destSelect?.value || "");
             updatePlannerTubeAssignment(tubeEl, dest);
+            if (onAssignmentChange) {
+                onAssignmentChange();
+            }
         };
 
         if (splitToggle) {
@@ -7050,6 +7116,195 @@ function bindDistributionPlannerFields(container, assetOptions) {
         syncAssigned();
     });
     return tubeEls;
+}
+
+function setActivePlannerTube(container, tubeNo) {
+    if (!container) {
+        return;
+    }
+    const target = String(tubeNo);
+    const cards = Array.from(
+        container.querySelectorAll("[data-tube-select]"),
+    );
+    const details = Array.from(
+        container.querySelectorAll("#planner-tubes .planner-tube"),
+    );
+    let hasActive = false;
+    cards.forEach((card) => {
+        const isActive = card.getAttribute("data-tube-select") === target;
+        card.classList.toggle("is-active", isActive);
+        if (isActive) {
+            hasActive = true;
+        }
+    });
+    details.forEach((detail) => {
+        const isActive = detail.getAttribute("data-tube-no") === target;
+        detail.classList.toggle("is-active", isActive);
+        if (isActive) {
+            detail.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
+    });
+    const empty = container.querySelector(".planner-detail__empty");
+    if (empty) {
+        empty.classList.toggle("is-hidden", hasActive);
+    }
+}
+
+function updatePlannerLaneAssignments(container) {
+    if (!container) {
+        return;
+    }
+    const laneLists = {
+        tower: container.querySelector('[data-lane-list="tower"]'),
+        manhole: container.querySelector('[data-lane-list="manhole"]'),
+        building: container.querySelector('[data-lane-list="building"]'),
+    };
+    const laneItems = {
+        tower: [],
+        manhole: [],
+        building: [],
+    };
+    const detailPanels = Array.from(
+        container.querySelectorAll("#planner-tubes .planner-tube"),
+    );
+    detailPanels.forEach((detail) => {
+        const tubeNo = detail.getAttribute("data-tube-no");
+        const destSelect = detail.querySelector("[data-tube-dest]");
+        const dest = parseAssetValue(destSelect?.value || "");
+        let laneType = dest?.type ? dest.type.toLowerCase() : null;
+        if (!laneType) {
+            laneType = detail.dataset.lane || null;
+        }
+        if (dest?.type) {
+            detail.dataset.lane = laneType;
+        }
+        const card = container.querySelector(
+            `[data-tube-select="${tubeNo}"]`,
+        );
+        const hint = card?.querySelector(".planner-tube-card__hint");
+        let hintText = "Unassigned";
+        if (destSelect && dest) {
+            const selected = destSelect.selectedOptions?.[0];
+            if (selected?.textContent) {
+                hintText = selected.textContent;
+            } else {
+                hintText = `${dest.type} #${dest.id}`;
+            }
+        } else if (laneType) {
+            hintText = `Choose ${laneType.charAt(0).toUpperCase()}${laneType.slice(1)}`;
+        }
+        if (hint) {
+            hint.textContent = hintText;
+        }
+        if (!laneType || !laneItems[laneType]) {
+            return;
+        }
+        const swatch = getStandardTubeSwatch(tubeNo);
+        const label = `Tube ${tubeNo}`;
+        laneItems[laneType].push(`
+          <button class="planner-lane__item" type="button" data-tube-select="${escapeHtml(
+              String(tubeNo),
+          )}" style="--tube-color:${swatch.value}" title="${escapeHtml(
+              hintText,
+          )}">
+            <span class="planner-tube__dot"></span>
+            ${escapeHtml(label)}
+          </button>
+        `);
+    });
+    Object.entries(laneLists).forEach(([lane, list]) => {
+        if (!list) {
+            return;
+        }
+        const items = laneItems[lane] || [];
+        list.innerHTML = items.length
+            ? items.join("")
+            : '<div class="planner-lane__empty">Drop tubes here</div>';
+    });
+    const laneButtons = container.querySelectorAll(".planner-lane__item");
+    laneButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const tubeNo = btn.getAttribute("data-tube-select");
+            if (tubeNo) {
+                setActivePlannerTube(container, tubeNo);
+            }
+        };
+    });
+}
+
+function bindPlannerBoardInteractions(container) {
+    if (!container) {
+        return;
+    }
+    const tubeCards = Array.from(
+        container.querySelectorAll("[data-tube-select]"),
+    );
+    tubeCards.forEach((card) => {
+        card.onclick = () => {
+            const tubeNo = card.getAttribute("data-tube-select");
+            if (tubeNo) {
+                setActivePlannerTube(container, tubeNo);
+            }
+        };
+        card.onkeydown = (event) => {
+            if (event.key !== "Enter" && event.key !== " ") {
+                return;
+            }
+            event.preventDefault();
+            const tubeNo = card.getAttribute("data-tube-select");
+            if (tubeNo) {
+                setActivePlannerTube(container, tubeNo);
+            }
+        };
+        card.addEventListener("dragstart", (event) => {
+            const tubeNo = card.getAttribute("data-tube-select");
+            if (!tubeNo || !event.dataTransfer) {
+                return;
+            }
+            event.dataTransfer.setData("text/tube", tubeNo);
+            event.dataTransfer.setData("text/plain", tubeNo);
+        });
+    });
+
+    const laneLists = Array.from(
+        container.querySelectorAll("[data-lane-list]"),
+    );
+    laneLists.forEach((list) => {
+        const laneType = list.getAttribute("data-lane-list");
+        list.addEventListener("dragover", (event) => {
+            event.preventDefault();
+            list.classList.add("is-over");
+        });
+        list.addEventListener("dragleave", () => {
+            list.classList.remove("is-over");
+        });
+        list.addEventListener("drop", (event) => {
+            event.preventDefault();
+            list.classList.remove("is-over");
+            const tubeNo =
+                event.dataTransfer?.getData("text/tube") ||
+                event.dataTransfer?.getData("text/plain") ||
+                distributionMapDrag?.tubeNo;
+            if (!tubeNo || !laneType) {
+                return;
+            }
+            const detail = container.querySelector(
+                `#planner-tubes .planner-tube[data-tube-no="${tubeNo}"]`,
+            );
+            if (!detail) {
+                return;
+            }
+            detail.dataset.lane = laneType;
+            setActivePlannerTube(container, tubeNo);
+            updatePlannerLaneAssignments(container);
+        });
+    });
+
+    updatePlannerLaneAssignments(container);
+    const first = container.querySelector("[data-tube-select]");
+    if (first) {
+        setActivePlannerTube(container, first.getAttribute("data-tube-select"));
+    }
 }
 
 async function buildDistributionPlanFromUI({ tubeEls, fibers, cable, closureId }) {
@@ -7543,6 +7798,8 @@ function bindDistributionMapDragHandles(container) {
             distributionMapDrag = { tubeNo, hoverAsset: null };
             if (event.dataTransfer) {
                 event.dataTransfer.effectAllowed = "copy";
+                event.dataTransfer.setData("text/tube", String(tubeNo));
+                event.dataTransfer.setData("text/plain", String(tubeNo));
             }
             map?.dragPan?.disable();
             const canvas = map?.getCanvas?.();
@@ -7896,7 +8153,8 @@ function openDistributionPlannerModal(data) {
         content: renderDistributionPlannerMarkup({
             cableName: data.cable.name || `Cable-${data.cable.id}`,
             closureOptions: data.closureOptions,
-            tubeRowsHtml: data.tubeRowsHtml,
+            tubeCardsHtml: data.tubeCardsHtml,
+            tubeDetailsHtml: data.tubeDetailsHtml,
         }),
     });
 
@@ -7905,7 +8163,10 @@ function openDistributionPlannerModal(data) {
         cancelBtn.onclick = () => closeFormModal();
     }
 
-    const tubeEls = bindDistributionPlannerFields(document, data.assetOptions);
+    const tubeEls = bindDistributionPlannerFields(document, data.assetOptions, {
+        onAssignmentChange: () => updatePlannerLaneAssignments(document),
+    });
+    bindPlannerBoardInteractions(document);
     const applyBtn = document.getElementById("planner-apply");
     if (!applyBtn) {
         return;
@@ -7952,7 +8213,8 @@ function openDistributionPlannerOnMap(data) {
     panel.innerHTML = renderDistributionMapPanelMarkup({
         cableName: data.cable.name || `Cable-${data.cable.id}`,
         closureOptions: data.closureOptions,
-        tubeRowsHtml: data.tubeRowsHtml,
+        tubeCardsHtml: data.tubeCardsHtml,
+        tubeDetailsHtml: data.tubeDetailsHtml,
         showBack: canReturn,
     });
     mapEl.appendChild(panel);
@@ -7977,7 +8239,10 @@ function openDistributionPlannerOnMap(data) {
         cancelBtn.onclick = () => closeDistributionMapPlanner();
     }
 
-    const tubeEls = bindDistributionPlannerFields(panel, data.assetOptions);
+    const tubeEls = bindDistributionPlannerFields(panel, data.assetOptions, {
+        onAssignmentChange: () => updatePlannerLaneAssignments(panel),
+    });
+    bindPlannerBoardInteractions(panel);
     bindDistributionMapDragHandles(panel);
 
     const applyBtn = panel.querySelector("#planner-apply");
