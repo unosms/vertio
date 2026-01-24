@@ -668,6 +668,288 @@ function openFormModal(options = {}) {
     }
 }
 
+function getAssetPluralKey(kind) {
+    if (kind === "site") return "sites";
+    if (kind === "manhole") return "manholes";
+    if (kind === "tower") return "towers";
+    if (kind === "building") return "buildings";
+    return null;
+}
+
+function getExistingAssetNames(kind) {
+    const key = getAssetPluralKey(kind);
+    if (!key || !mapFeatureData?.[key]?.features) {
+        return [];
+    }
+    return mapFeatureData[key].features
+        .map((feature) => feature?.properties?.name)
+        .filter((name) => name);
+}
+
+function generateBulkNames(prefix, count, existingNames = []) {
+    const base = String(prefix || "Asset");
+    const next = nextIncrementalName(base, existingNames, { maxDigits: 5 });
+    const match = next.match(/(\d+)$/);
+    const start = match ? Number.parseInt(match[1], 10) : 1;
+    return Array.from({ length: count }, (_, index) => {
+        return `${base}-${start + index}`;
+    });
+}
+
+function parseBulkAddLines(lines) {
+    const rows = String(lines || "")
+        .split(/\r?\n/)
+        .map((row) => row.trim())
+        .filter((row) => row);
+    const entries = [];
+    const errors = [];
+    rows.forEach((line, index) => {
+        const parts = line.split(",").map((part) => part.trim());
+        if (parts.length < 2) {
+            errors.push(`Line ${index + 1}: expected "lng,lat" or "name,lng,lat".`);
+            return;
+        }
+        let name = "";
+        let lng = null;
+        let lat = null;
+        let customers = null;
+        if (parts.length >= 3) {
+            name = parts[0];
+            lng = parts[1];
+            lat = parts[2];
+            customers = parts[3] ?? null;
+        } else {
+            lng = parts[0];
+            lat = parts[1];
+        }
+        const lngNum = Number(lng);
+        const latNum = Number(lat);
+        if (!Number.isFinite(lngNum) || !Number.isFinite(latNum)) {
+            errors.push(`Line ${index + 1}: invalid lng/lat values.`);
+            return;
+        }
+        entries.push({
+            name: name || "",
+            lng: lngNum,
+            lat: latNum,
+            customers,
+            line: index + 1,
+        });
+    });
+    return { entries, errors };
+}
+
+function renderBulkAddFormMarkup() {
+    return `
+      <div class="form-card asset-form asset-form--modal">
+        <div class="form-grid">
+          <div class="form-field">
+            <label class="form-label">Asset type</label>
+            <select id="bulk-add-type">
+              <option value="site">Site</option>
+              <option value="manhole">Manhole</option>
+              <option value="tower">Tower</option>
+              <option value="building">Building</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label class="form-label">Name prefix (auto)</label>
+            <input id="bulk-add-prefix" placeholder="Site" />
+          </div>
+          <div class="form-field" id="bulk-add-site-type-field">
+            <label class="form-label">Site type</label>
+            <input id="bulk-add-site-type" placeholder="SITE" />
+          </div>
+          <div class="form-field" id="bulk-add-customers-field">
+            <label class="form-label">Default customers</label>
+            <input id="bulk-add-customers" type="number" min="1" value="1" />
+          </div>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Entries (one per line)</label>
+          <textarea id="bulk-add-lines" rows="8" placeholder="Example: Site A,35.8412,34.4311&#10;35.8420,34.4320"></textarea>
+          <div class="form-hint" id="bulk-add-hint"></div>
+        </div>
+        <div class="panel-actions">
+          <button class="btn" id="bulk-add-save" type="button">Add assets</button>
+          <button class="btn btn-ghost" id="bulk-add-cancel" type="button">Cancel</button>
+        </div>
+      </div>
+    `;
+}
+
+function openBulkAddModal() {
+    openFormModal({
+        eyebrow: "Bulk add",
+        title: "Bulk add assets",
+        content: renderBulkAddFormMarkup(),
+        onOpen: () => {
+            const typeSelect = document.getElementById("bulk-add-type");
+            const prefixInput = document.getElementById("bulk-add-prefix");
+            const siteTypeField = document.getElementById(
+                "bulk-add-site-type-field",
+            );
+            const siteTypeInput = document.getElementById("bulk-add-site-type");
+            const customersField = document.getElementById(
+                "bulk-add-customers-field",
+            );
+            const customersInput = document.getElementById("bulk-add-customers");
+            const linesInput = document.getElementById("bulk-add-lines");
+            const hintEl = document.getElementById("bulk-add-hint");
+            const saveBtn = document.getElementById("bulk-add-save");
+            const cancelBtn = document.getElementById("bulk-add-cancel");
+            const defaults = {
+                site: "Site",
+                manhole: "Manhole",
+                tower: "Tower",
+                building: "Building",
+            };
+            let prefixTouched = false;
+
+            const updateHint = (type) => {
+                if (!hintEl) return;
+                if (type === "building") {
+                    hintEl.textContent =
+                        "Format: name,lng,lat,customers or lng,lat (uses default customers)";
+                } else if (type === "site") {
+                    hintEl.textContent =
+                        "Format: name,lng,lat or lng,lat (auto name) with optional Site type";
+                } else {
+                    hintEl.textContent =
+                        "Format: name,lng,lat or lng,lat (auto name)";
+                }
+            };
+
+            const updateTypeUi = () => {
+                const type = typeSelect?.value || "site";
+                if (siteTypeField) {
+                    siteTypeField.style.display = type === "site" ? "block" : "none";
+                }
+                if (customersField) {
+                    customersField.style.display =
+                        type === "building" ? "block" : "none";
+                }
+                if (prefixInput && !prefixTouched) {
+                    prefixInput.value = defaults[type] || "Asset";
+                }
+                updateHint(type);
+            };
+
+            if (prefixInput) {
+                prefixInput.value = defaults.site;
+                prefixInput.oninput = () => {
+                    prefixTouched = true;
+                };
+            }
+            if (siteTypeInput) {
+                siteTypeInput.value = "SITE";
+            }
+            updateTypeUi();
+            if (typeSelect) {
+                typeSelect.onchange = updateTypeUi;
+            }
+            if (cancelBtn) {
+                cancelBtn.onclick = () => closeFormModal();
+            }
+            if (saveBtn) {
+                saveBtn.onclick = async () => {
+                    const type = typeSelect?.value || "site";
+                    const { entries, errors } = parseBulkAddLines(
+                        linesInput?.value || "",
+                    );
+                    if (!entries.length) {
+                        await showAlert("Add at least one row of coordinates.", {
+                            title: "Nothing to add",
+                            tone: "info",
+                            confirmText: "OK",
+                        });
+                        return;
+                    }
+                    if (errors.length) {
+                        await showAlert(errors.slice(0, 5).join(" "), {
+                            title: "Fix the entries",
+                            tone: "danger",
+                            confirmText: "OK",
+                        });
+                        return;
+                    }
+                    const existingNames = getExistingAssetNames(type);
+                    const missing = entries.filter((entry) => !entry.name).length;
+                    const prefix = prefixInput?.value?.trim() || defaults[type] || "Asset";
+                    const generatedNames =
+                        missing > 0
+                            ? generateBulkNames(prefix, missing, existingNames)
+                            : [];
+                    let nameIndex = 0;
+                    entries.forEach((entry) => {
+                        if (!entry.name) {
+                            entry.name = generatedNames[nameIndex] || entry.name;
+                            nameIndex += 1;
+                        }
+                    });
+
+                    const endpointMap = {
+                        site: "/api/sites",
+                        manhole: "/api/manholes",
+                        tower: "/api/towers",
+                        building: "/api/buildings",
+                    };
+                    const endpoint = endpointMap[type];
+                    const failures = [];
+                    for (const entry of entries) {
+                        const payload = {
+                            lng: entry.lng,
+                            lat: entry.lat,
+                        };
+                        if (entry.name) {
+                            payload.name = entry.name;
+                        }
+                        if (type === "site") {
+                            payload.type =
+                                siteTypeInput?.value?.trim() || "SITE";
+                            if (!payload.name) {
+                                payload.name = generatedNames[nameIndex] || "Site";
+                            }
+                        }
+                        if (type === "building") {
+                            const defaultCustomers = Number(
+                                customersInput?.value || 1,
+                            );
+                            const customerCount = Number(entry.customers);
+                            payload.customers_count = Number.isFinite(customerCount)
+                                ? Math.max(1, customerCount)
+                                : Math.max(1, defaultCustomers || 1);
+                        }
+                        try {
+                            await api(endpoint, "POST", payload);
+                        } catch (err) {
+                            failures.push(
+                                `Line ${entry.line}: ${err?.message || "Failed"}`,
+                            );
+                        }
+                    }
+                    if (failures.length) {
+                        await showAlert(failures.slice(0, 5).join(" "), {
+                            title: "Some rows failed",
+                            tone: "danger",
+                            confirmText: "OK",
+                        });
+                    } else {
+                        await showAlert("Assets added successfully.", {
+                            title: "Bulk add complete",
+                            tone: "info",
+                            confirmText: "OK",
+                        });
+                        closeFormModal({ skipOnClose: true });
+                    }
+                    await loadFeatures();
+                    await ensureLayers();
+                };
+            }
+        },
+    });
+}
+
 function setActionModalError(message) {
     if (!actionModalError) return;
     if (message) {
@@ -4598,6 +4880,8 @@ function renderClosureCabinetCard(closure, labels) {
               <div class="cabinet-closure__section">
                 <div class="section-title">Splitters</div>
                 <div class="panel-actions panel-actions--mini">
+                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:2">Add 1:2</button>
+                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:4">Add 1:4</button>
                   <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:8">Add 1:8</button>
                   <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:16">Add 1:16</button>
                   <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:32">Add 1:32</button>
@@ -5741,6 +6025,8 @@ function renderPlannerTubeRow(group, assetOptions) {
             <div class="form-field">
               <label class="form-label">Splitter ratio</label>
               <select data-tube-ratio>
+                <option value="1:2">1:2</option>
+                <option value="1:4">1:4</option>
                 <option value="1:8">1:8</option>
                 <option value="1:16">1:16</option>
                 <option value="1:32">1:32</option>
@@ -6382,7 +6668,7 @@ async function openDropFiberWizard(cableId) {
         .join("");
 
     const fiberOptions = buildFiberSelectOptions(fibers);
-    const ratioOptions = ["1:8", "1:16", "1:32"]
+    const ratioOptions = ["1:2", "1:4", "1:8", "1:16", "1:32"]
         .map((ratio) => `<option value="${ratio}">${ratio}</option>`)
         .join("");
     const colorOptions = FIBER_COLORS.map((color) => {
@@ -7619,6 +7905,8 @@ function renderClosureView(closure, labels) {
         <div>Ports: ${portCount}</div>
       </div>
       <div class="panel-actions panel-actions--mini">
+        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:2">Add 1:2</button>
+        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:4">Add 1:4</button>
         <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:8">Add 1:8</button>
         <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:16">Add 1:16</button>
         <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:32">Add 1:32</button>

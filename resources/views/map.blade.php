@@ -1089,7 +1089,8 @@
       height: 34px;
     }
     input,
-    select {
+    select,
+    textarea {
       width:100%;
       padding:10px 12px;
       margin:6px 0;
@@ -1101,11 +1102,13 @@
       color: var(--input-text);
     }
     input::placeholder,
-    select::placeholder {
+    select::placeholder,
+    textarea::placeholder {
       color: var(--input-placeholder);
     }
     input:focus,
-    select:focus {
+    select:focus,
+    textarea:focus {
       outline: none;
       border-color: rgba(15, 118, 110, 0.7);
       box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.18);
@@ -3064,6 +3067,12 @@
                 </svg>
                 Add Building
               </button>
+              <button class="simple-menu__item" type="button" id="bulk-add-assets-menu">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-squares-2x2"></use>
+                </svg>
+                Bulk Add
+              </button>
             </div>
           </div>
           <div class="simple-tools__divider"></div>
@@ -3478,6 +3487,9 @@
                 </svg>
                 Bulk Delete
               </button>
+            </div>
+            <div class="panel-actions">
+              <button class="btn btn-ghost" id="bulk-add-assets-btn" type="button">Bulk add assets</button>
             </div>
             <div class="small">Pick a tool, then click the map. Click the active tool again or press Esc to exit.</div>
           </section>
