@@ -91,6 +91,17 @@ class TraceController extends Controller
         $pathKeys = $this->expandCableNodes($pathKeys);
         $pathKeys = $this->expandClosureNodes($pathKeys);
 
+        $visitedKeys = array_keys($visited);
+        $graphNodes = array_map(function ($key) {
+            $node = $this->parseKey($key);
+            return [
+                'type' => $node['type'],
+                'id' => $node['id'],
+                'props' => $this->propsForNode($node['type'], $node['id']),
+            ];
+        }, $visitedKeys);
+        $graphEdges = $this->graphEdgesFromVisited($visitedKeys, $visited);
+
         $nodes = array_map(function ($key) {
             $node = $this->parseKey($key);
             return [
@@ -124,6 +135,14 @@ class TraceController extends Controller
         return response()->json([
             'nodes' => $nodes,
             'edges' => $edges,
+            'graph' => [
+                'nodes' => $graphNodes,
+                'edges' => $graphEdges,
+            ],
+            'start' => [
+                'type' => $startType,
+                'id' => $startId,
+            ],
             'highlight' => $highlight,
             'path' => array_map(function ($node) {
                 return [
@@ -275,6 +294,44 @@ class TraceController extends Controller
     private function nodeKey(string $type, int $id): string
     {
         return $type . ':' . $id;
+    }
+
+    private function graphEdgesFromVisited(array $visitedKeys, array $visited): array
+    {
+        $edges = [];
+        $seen = [];
+        foreach ($visitedKeys as $key) {
+            $node = $this->parseKey($key);
+            foreach ($this->neighbors($node['type'], $node['id']) as $neighbor) {
+                $neighborKey = $this->nodeKey($neighbor['type'], $neighbor['id']);
+                if (!isset($visited[$neighborKey])) {
+                    continue;
+                }
+                $edgeKey = strcmp($key, $neighborKey) <= 0
+                    ? $key . '|' . $neighborKey
+                    : $neighborKey . '|' . $key;
+                if (isset($seen[$edgeKey])) {
+                    continue;
+                }
+                $seen[$edgeKey] = true;
+                $meta = $this->connectionMeta(
+                    $node['type'],
+                    $node['id'],
+                    $neighbor['type'],
+                    $neighbor['id'],
+                );
+                $edges[] = [
+                    'a' => $node,
+                    'b' => $neighbor,
+                    'kind' => $this->edgeKind($node['type'], $neighbor['type']),
+                    'note' => $meta['note'] ?? null,
+                    'percent' => $meta['percent'] ?? null,
+                    'color' => $meta['color'] ?? null,
+                ];
+            }
+        }
+
+        return $edges;
     }
 
     private function expandCableNodes(array $pathKeys): array
@@ -525,10 +582,14 @@ class TraceController extends Controller
         for ($i = 0; $i < $count - 1; $i++) {
             $a = $this->parseKey($pathKeys[$i]);
             $b = $this->parseKey($pathKeys[$i + 1]);
+            $meta = $this->connectionMeta($a['type'], $a['id'], $b['type'], $b['id']);
             $edges[] = [
                 'a' => $a,
                 'b' => $b,
                 'kind' => $this->edgeKind($a['type'], $b['type']),
+                'note' => $meta['note'] ?? null,
+                'percent' => $meta['percent'] ?? null,
+                'color' => $meta['color'] ?? null,
             ];
         }
 
@@ -551,6 +612,40 @@ class TraceController extends Controller
         }
 
         return 'splice';
+    }
+
+    private function connectionMeta(string $aType, int $aId, string $bType, int $bId): array
+    {
+        $connection = Connection::query()
+            ->where(function ($query) use ($aType, $aId, $bType, $bId) {
+                $query->where('a_type', $aType)
+                    ->where('a_id', $aId)
+                    ->where('b_type', $bType)
+                    ->where('b_id', $bId);
+            })
+            ->orWhere(function ($query) use ($aType, $aId, $bType, $bId) {
+                $query->where('a_type', $bType)
+                    ->where('a_id', $bId)
+                    ->where('b_type', $aType)
+                    ->where('b_id', $aId);
+            })
+            ->first(['note', 'color']);
+
+        if (!$connection) {
+            return [];
+        }
+
+        $note = $connection->note;
+        $percent = null;
+        if ($note && preg_match('/(\d+(?:\.\d+)?)\s*%/', $note, $match)) {
+            $percent = (float) $match[1];
+        }
+
+        return [
+            'note' => $note,
+            'percent' => $percent,
+            'color' => $connection->color,
+        ];
     }
 
     private function isPortType(string $type): bool

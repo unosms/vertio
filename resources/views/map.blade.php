@@ -727,6 +727,11 @@
       text-transform: uppercase;
       letter-spacing: 0.5px;
     }
+    .chip--accent {
+      background: rgba(37, 99, 235, 0.15);
+      color: #1d4ed8;
+      border-color: rgba(37, 99, 235, 0.35);
+    }
     .panel-content {
       display: flex;
       flex-direction: column;
@@ -2456,6 +2461,79 @@
     }
     .trace-link:hover { color: #1d4ed8; }
     #trace { margin-top: 10px; }
+    .trace-edges {
+      display: grid;
+      gap: 10px;
+      margin-top: 6px;
+    }
+    .trace-edge {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      background: var(--card-bg);
+    }
+    .trace-edge__line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 12px;
+    }
+    .trace-edge__node { font-weight: 600; color: var(--text); }
+    .trace-edge__arrow { color: var(--muted); }
+    .trace-edge__meta {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 6px;
+    }
+    .trace-edge__note { font-size: 11px; color: var(--muted); }
+    .trace-tree {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      background: var(--card-bg);
+      margin-top: 6px;
+    }
+    .trace-tree ul {
+      list-style: none;
+      margin: 6px 0 0 14px;
+      padding: 0;
+      border-left: 1px dashed var(--border);
+    }
+    .trace-tree > ul {
+      margin-left: 0;
+      border-left: 0;
+    }
+    .trace-tree li {
+      margin: 8px 0;
+      padding-left: 10px;
+      position: relative;
+    }
+    .trace-tree li::before {
+      content: "";
+      position: absolute;
+      left: -14px;
+      top: 12px;
+      width: 10px;
+      height: 1px;
+      background: var(--border);
+    }
+    .trace-tree__node {
+      display: grid;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 10px;
+      background: rgba(148, 163, 184, 0.12);
+    }
+    .trace-tree__label { font-size: 12px; font-weight: 600; }
+    .trace-tree__meta {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
 
     .help-list {
       margin: 0;

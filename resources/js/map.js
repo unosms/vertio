@@ -2665,17 +2665,21 @@ function renderTraceResult(trace) {
     if (!traceEl) return;
 
     const nodes = trace?.nodes || trace?.path || [];
+    const edges = trace?.edges || [];
+    const graph = trace?.graph || null;
     if (!nodes.length) {
         traceEl.innerHTML = '<div class="small">No trace found.</div>';
         return;
     }
 
     traceNodeGeometry = {};
+    const labelMap = new Map();
     const items = nodes
         .map((node) => {
             const props = node.props || {};
             const label = props.label || node.label || `${node.type} #${node.id}`;
             const key = `${node.type}:${node.id}`;
+            labelMap.set(key, label);
             if (props.geometry) {
                 traceNodeGeometry[key] = props.geometry;
             }
@@ -2683,8 +2687,125 @@ function renderTraceResult(trace) {
         })
         .join("");
 
+    if (graph?.nodes?.length) {
+        graph.nodes.forEach((node) => {
+            const props = node.props || {};
+            const label = props.label || node.label || `${node.type} #${node.id}`;
+            const key = `${node.type}:${node.id}`;
+            if (!labelMap.has(key)) {
+                labelMap.set(key, label);
+            }
+            if (props.geometry && !traceNodeGeometry[key]) {
+                traceNodeGeometry[key] = props.geometry;
+            }
+        });
+    }
+
+    const edgeLabels = {
+        patch: "Patch",
+        splice: "Splice",
+        split: "Split",
+        cable_end: "Cable",
+        terminate: "Terminate",
+    };
+    const formatEdgeMeta = (edge) => {
+        const kindLabel = edgeLabels[edge.kind] || "Link";
+        let percent = null;
+        if (Number.isFinite(edge.percent)) {
+            percent = edge.percent;
+        } else if (edge.note) {
+            const match = String(edge.note).match(/(\d+(?:\.\d+)?)\s*%/);
+            if (match) {
+                percent = Number(match[1]);
+            }
+        }
+        const note = edge.note ? escapeHtml(edge.note) : "";
+        const percentChip = Number.isFinite(percent)
+            ? `<span class="chip chip--accent">${percent}%</span>`
+            : "";
+        const noteText = note
+            ? `<span class="trace-edge__note">${note}</span>`
+            : "";
+        return `
+          <span class="chip">${escapeHtml(kindLabel)}</span>
+          ${percentChip}
+          ${noteText}
+        `;
+    };
+
+    let treeHtml = "";
+    if (graph?.nodes?.length && graph?.edges?.length) {
+        const adjacency = new Map();
+        graph.edges.forEach((edge) => {
+            const aKey = `${edge.a.type}:${edge.a.id}`;
+            const bKey = `${edge.b.type}:${edge.b.id}`;
+            if (!adjacency.has(aKey)) adjacency.set(aKey, []);
+            if (!adjacency.has(bKey)) adjacency.set(bKey, []);
+            adjacency.get(aKey).push({ key: bKey, edge });
+            adjacency.get(bKey).push({ key: aKey, edge });
+        });
+        const start = trace?.start
+            ? `${trace.start.type}:${trace.start.id}`
+            : `${nodes[0].type}:${nodes[0].id}`;
+        const visited = new Set();
+        const renderNode = (key, parentKey, parentEdge, depth) => {
+            if (!key || visited.has(key) || depth > 40) {
+                return "";
+            }
+            visited.add(key);
+            const label = labelMap.get(key) || key;
+            const metaHtml = parentEdge ? formatEdgeMeta(parentEdge) : "";
+            const children = (adjacency.get(key) || [])
+                .filter((item) => item.key !== parentKey)
+                .map((item) =>
+                    renderNode(item.key, key, item.edge, depth + 1),
+                )
+                .filter(Boolean)
+                .join("");
+            return `
+              <li>
+                <div class="trace-tree__node">
+                  <div class="trace-tree__label">${escapeHtml(label)}</div>
+                  ${metaHtml ? `<div class="trace-tree__meta">${metaHtml}</div>` : ""}
+                </div>
+                ${children ? `<ul>${children}</ul>` : ""}
+              </li>
+            `;
+        };
+        treeHtml = `<div class="trace-tree"><ul>${renderNode(
+            start,
+            null,
+            null,
+            0,
+        )}</ul></div>`;
+    }
+
+    const edgeRows = edges
+        .map((edge) => {
+            const aKey = `${edge.a.type}:${edge.a.id}`;
+            const bKey = `${edge.b.type}:${edge.b.id}`;
+            const aLabel = labelMap.get(aKey) || `${edge.a.type} #${edge.a.id}`;
+            const bLabel = labelMap.get(bKey) || `${edge.b.type} #${edge.b.id}`;
+            return `
+              <div class="trace-edge">
+                <div class="trace-edge__line">
+                  <span class="trace-edge__node">${escapeHtml(aLabel)}</span>
+                  <span class="trace-edge__arrow">→</span>
+                  <span class="trace-edge__node">${escapeHtml(bLabel)}</span>
+                </div>
+                <div class="trace-edge__meta">
+                  ${formatEdgeMeta(edge)}
+                </div>
+              </div>
+            `;
+        })
+        .join("");
+
     traceEl.innerHTML = `
-      <h4 class="section-title">Trace from selected node</h4>
+      <h4 class="section-title">Trace story</h4>
+      ${treeHtml || ""}
+      ${edgeRows ? `<div class="trace-edges">${edgeRows}</div>` : ""}
+      <h4 class="section-title" style="margin-top:10px;">Trace path</h4>
       <ol class="trace-list">${items}</ol>
     `;
 
@@ -6365,7 +6486,7 @@ function renderPlannerTubeRow(group, assetOptions) {
               </select>
             </div>
           </div>
-          <div class="planner-note">Choose where each splitter output should go.</div>
+          <div class="planner-note">Choose where each splitter output should go. Percents must total 100%.</div>
           <div class="planner-grid" data-output-list></div>
         </div>
       </div>
@@ -6636,6 +6757,7 @@ async function buildDistributionPlanFromUI({ tubeEls, fibers, cable, closureId }
                 tubeEl.querySelectorAll("[data-output-list] .planner-output"),
             );
             const outputs = [];
+            let percentSum = 0;
             for (const row of outputRows) {
                 const outDestValue = row.querySelector("[data-output-dest]")?.value;
                 const outDest = parseAssetValue(outDestValue);
@@ -6652,14 +6774,32 @@ async function buildDistributionPlanFromUI({ tubeEls, fibers, cable, closureId }
                 const tubeNumber = Number.isFinite(tubeValue) && tubeValue > 0
                     ? tubeValue
                     : 1;
-                const powerValue = row
-                    .querySelector("[data-output-power]")
-                    ?.value?.trim();
+                const percentValue = Number(
+                    row.querySelector("[data-output-percent]")?.value || "",
+                );
+                if (!Number.isFinite(percentValue) || percentValue < 0 || percentValue > 100) {
+                    await showAlert("Each splitter output must have a percent between 0 and 100.", {
+                        title: "Invalid percent",
+                        tone: "danger",
+                    });
+                    return null;
+                }
+                percentSum += percentValue;
                 outputs.push({
                     dest: outDest,
                     tubeNo: tubeNumber,
-                    power: powerValue || null,
+                    percent: percentValue,
                 });
+            }
+            if (Math.abs(percentSum - 100) > 0.01) {
+                await showAlert(
+                    `Splitter output percents must equal 100%. Current total: ${percentSum}%.`,
+                    {
+                        title: "Percent total mismatch",
+                        tone: "danger",
+                    },
+                );
+                return null;
             }
             dropPlan = {
                 fiberId: dropFiber.id,
@@ -7203,7 +7343,11 @@ async function openDropFiberWizard(cableId) {
     }
 }
 
-function renderPlannerOutputRow(outputNo, assetOptions) {
+function renderPlannerOutputRow(outputNo, assetOptions, defaultPercent) {
+    const valueAttr =
+        Number.isFinite(defaultPercent) && defaultPercent >= 0
+            ? ` value="${defaultPercent}"`
+            : "";
     return `
       <div class="planner-output" data-output-no="${outputNo}">
         <div class="planner-output__label">Out ${outputNo}</div>
@@ -7211,7 +7355,7 @@ function renderPlannerOutputRow(outputNo, assetOptions) {
           ${assetOptions}
         </select>
         <input data-output-tube type="number" min="1" placeholder="Tube #" />
-        <input data-output-power type="text" placeholder="Power (dBm)" />
+        <input data-output-percent type="number" min="0" max="100" step="1" placeholder="Percent %"${valueAttr} />
       </div>
     `;
 }
@@ -7226,8 +7370,11 @@ function renderPlannerOutputs(container, count, assetOptions) {
         return;
     }
     const rows = [];
+    const base = Math.floor(100 / total);
+    const remainder = 100 - base * total;
     for (let i = 1; i <= total; i += 1) {
-        rows.push(renderPlannerOutputRow(i, assetOptions));
+        const percent = base + (i === 1 ? remainder : 0);
+        rows.push(renderPlannerOutputRow(i, assetOptions, percent));
     }
     container.innerHTML = rows.join("");
 }
@@ -7711,10 +7858,8 @@ async function applyDistributionConnections(state) {
                 continue;
             }
             let note = null;
-            if (output.power) {
-                const trimmed = output.power.trim();
-                const suffix = /dbm/i.test(trimmed) ? trimmed : `${trimmed} dBm`;
-                note = `Power: ${suffix}`;
+            if (Number.isFinite(output.percent)) {
+                note = `Power: ${output.percent}%`;
             }
             try {
                 await connectEndpoints(
