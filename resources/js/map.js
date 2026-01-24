@@ -1313,23 +1313,12 @@ function syncClusterSources(radius, data = mapFeatureData) {
 }
 
 function applyPinLayerVisibility() {
-    const clustersReady = CLUSTER_TYPES.some(({ key }) => {
-        return (
-            map.getLayer(`${key}-clusters`) ||
-            map.getLayer(`${key}-cluster-count`)
-        );
-    });
-    const zoom = map?.getZoom ? map.getZoom() : null;
-    const zoomAllowsPins =
-        Number.isFinite(zoom) &&
-        resolveClusterRadiusForZoom(zoom) === 0;
-    const showPins = zoomAllowsPins || !isClusteringEnabled() || !clustersReady;
     CLUSTER_TYPES.forEach(({ key }) => {
         const layerId = key;
         if (!map.getLayer(layerId)) {
             return;
         }
-        const shouldShow = layerVisibility[key] && showPins;
+        const shouldShow = layerVisibility[key];
         map.setLayoutProperty(
             layerId,
             "visibility",
@@ -1639,6 +1628,20 @@ const SIDEBAR_COLLAPSE_STORAGE_KEY = "fiber-sidebar-collapsed";
 const PANEL_COLLAPSE_STORAGE_KEY = "fiber-panel-collapsed";
 const SIMPLE_TOOLS_COLLAPSE_STORAGE_KEY = "fiber-simple-tools-collapsed";
 const PIN_SIZE_STORAGE_KEY = "fiber-pin-size";
+let pendingMapResize = null;
+
+function scheduleMapResize() {
+    if (!map || typeof map.resize !== "function") {
+        return;
+    }
+    if (pendingMapResize) {
+        cancelAnimationFrame(pendingMapResize);
+    }
+    pendingMapResize = requestAnimationFrame(() => {
+        pendingMapResize = null;
+        map.resize();
+    });
+}
 
 function applySimpleMode(enabled) {
     const active = !!enabled;
@@ -1647,6 +1650,7 @@ function applySimpleMode(enabled) {
     if (toggle) {
         toggle.checked = active;
     }
+    scheduleMapResize();
 }
 
 function applyTheme(theme) {
@@ -1661,11 +1665,13 @@ function applyTheme(theme) {
 function applySidebarCollapsed(collapsed) {
     document.body.classList.toggle("sidebar-collapsed", !!collapsed);
     updateLayoutToggleUi();
+    scheduleMapResize();
 }
 
 function applyPanelCollapsed(collapsed) {
     document.body.classList.toggle("panel-collapsed", !!collapsed);
     updateLayoutToggleUi();
+    scheduleMapResize();
 }
 
 function applySimpleToolsCollapsed(collapsed) {
@@ -10184,6 +10190,7 @@ map.on("load", async () => {
     bindHoverPopups();
     setTool(null);
     clearDetails();
+    scheduleMapResize();
     if (isCabinetStandalone && cabinetAssetId > 0) {
         if (cabinetAssetType === "tower") {
             await loadTowerCabinet(cabinetAssetId);

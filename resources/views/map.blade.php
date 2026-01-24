@@ -1145,12 +1145,14 @@
     .layer-toggle {
       display: flex;
       align-items: center;
+      justify-content: flex-start;
       gap: 10px;
       font-size: 12px;
       color: var(--text);
     }
     .layer-toggle input {
       accent-color: var(--accent-2);
+      margin: 0;
     }
     .section-title {
       margin: 10px 0 6px;
@@ -1649,7 +1651,7 @@
     }
     .panel-search {
       position: relative;
-      padding: 12px;
+      padding: 8px 10px;
       border-radius: var(--radius);
       border: 1px solid var(--border);
       background: var(--card-bg);
@@ -1660,7 +1662,7 @@
       text-transform: uppercase;
       letter-spacing: 0.5px;
       color: var(--muted);
-      margin-bottom: 6px;
+      margin-bottom: 4px;
     }
     .panel-search__field {
       display: flex;
@@ -1669,8 +1671,8 @@
     }
     .panel-search__field input {
       flex: 1;
-      height: 38px;
-      border-radius: 12px;
+      height: 32px;
+      border-radius: 10px;
       border: 1px solid var(--input-border);
       padding: 0 12px;
       font-size: 12px;
@@ -3088,16 +3090,16 @@
         </div>
         <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
           <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
-            <use href="#icon-chevron-up"></use>
+            <use href="#icon-chevron-down"></use>
           </svg>
           <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
-            <use href="#icon-chevron-down"></use>
+            <use href="#icon-chevron-up"></use>
           </svg>
         </button>
       </div>
       <div class="map-bottom-bar" aria-label="Map controls">
         <div class="map-legend-dock" aria-label="Pin legend">
-          <details class="map-legend" open>
+          <details class="map-legend">
             <summary class="map-legend__summary">
               <span class="map-legend__title">Pins</span>
               <svg class="map-legend__chevron" viewBox="0 0 24 24" aria-hidden="true">
