@@ -1611,6 +1611,39 @@
     }
     .cabinet-modal .panel-strip { cursor: grab; }
     .cabinet-card--cable .cabinet-card__head { cursor: grab; }
+    .cabinet-card--cable.is-collapsed .cabinet-card__body { display: none; }
+    .cabinet-fiber-group.is-collapsed .panel-ports { display: none; }
+    .panel-strip__actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .cabinet-toggle {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.12);
+      color: #e2e8f0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.2s ease, background 0.2s ease;
+    }
+    .cabinet-toggle svg {
+      width: 16px;
+      height: 16px;
+      transition: transform 0.2s ease;
+    }
+    .cabinet-toggle--mini {
+      width: 26px;
+      height: 26px;
+    }
+    .cabinet-card--cable.is-collapsed .cabinet-toggle svg,
+    .cabinet-fiber-group.is-collapsed .cabinet-toggle svg {
+      transform: rotate(-90deg);
+    }
     .cabinet-modal [data-sort-type].is-sort-dragging {
       opacity: 0.6;
       border-style: dashed;

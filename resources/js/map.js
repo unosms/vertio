@@ -4795,6 +4795,42 @@ function bindCabinetPanelActions(container, site) {
 
 }
 
+function bindCabinetCollapseActions(container) {
+    if (!container || container.dataset.cabinetCollapseBound) {
+        return;
+    }
+    container.dataset.cabinetCollapseBound = "true";
+    container.addEventListener("click", (event) => {
+        const cableBtn = event.target.closest("[data-cable-toggle]");
+        if (cableBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            const card = cableBtn.closest(".cabinet-card--cable");
+            if (!card) {
+                return;
+            }
+            card.classList.toggle("is-collapsed");
+            const expanded = !card.classList.contains("is-collapsed");
+            cableBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+            schedulePortWireRender();
+            return;
+        }
+        const tubeBtn = event.target.closest("[data-tube-toggle]");
+        if (tubeBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            const group = tubeBtn.closest(".cabinet-fiber-group");
+            if (!group) {
+                return;
+            }
+            group.classList.toggle("is-collapsed");
+            const expanded = !group.classList.contains("is-collapsed");
+            tubeBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+            schedulePortWireRender();
+        }
+    });
+}
+
 async function loadClosureFiberOptions(closureId, selectEl) {
     if (!selectEl || !closureId) {
         return;
@@ -5261,7 +5297,14 @@ function renderFiberGroup(group, closureId, options = {}) {
       <div class="${wrapperClasses}"${sortAttrs}>
         <div class="panel-strip panel-strip--fiber">
           <div class="panel-strip__title">${escapeHtml(titleText)}</div>
-          <div class="panel-strip__meta">${escapeHtml(metaText)}</div>
+          <div class="panel-strip__actions">
+            <div class="panel-strip__meta">${escapeHtml(metaText)}</div>
+            <button class="cabinet-toggle cabinet-toggle--mini" type="button" data-tube-toggle aria-expanded="true" title="Collapse tube">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-chevron-down"></use>
+              </svg>
+            </button>
+          </div>
         </div>
         <div class="panel-ports">
           <div class="odf-grid fiber-grid">${portsHtml}</div>
@@ -5317,6 +5360,11 @@ function renderCableCabinetCard(cable, options = {}) {
             <div class="cabinet-card__stats">Tubes: ${tubeCount} | Fibers: ${fibers.length}</div>
             ${dropButton}
             ${planButton}
+            <button class="cabinet-toggle" type="button" data-cable-toggle aria-expanded="true" title="Collapse cable">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-chevron-down"></use>
+              </svg>
+            </button>
           </div>
         </div>
         <div class="cabinet-card__body">
@@ -5708,6 +5756,7 @@ function renderCabinetModal(site) {
     bindCabinetSortHandlers(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetPanelActions(contentEl, site);
+    bindCabinetCollapseActions(contentEl);
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -5780,6 +5829,7 @@ function renderCableOdfCabinetModal(site) {
     bindCabinetSortHandlers(contentEl);
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetPanelActions(contentEl, site);
+    bindCabinetCollapseActions(contentEl);
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -5886,6 +5936,7 @@ function renderTowerCabinetModal(tower) {
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "tower", id: tower.id });
     bindCabinetCableActions(contentEl, { type: "tower", id: tower.id });
+    bindCabinetCollapseActions(contentEl);
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -5975,6 +6026,7 @@ function renderManholeCabinetModal(manhole) {
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "manhole", id: manhole.id });
     bindCabinetCableActions(contentEl, { type: "manhole", id: manhole.id });
+    bindCabinetCollapseActions(contentEl);
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -6065,6 +6117,7 @@ function renderBuildingCabinetModal(building) {
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "building", id: building.id });
     bindCabinetCableActions(contentEl, { type: "building", id: building.id });
+    bindCabinetCollapseActions(contentEl);
     updatePortDragState();
     schedulePortWireRender();
 }
