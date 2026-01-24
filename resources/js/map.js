@@ -95,13 +95,16 @@ let activeSidebarTool = "info";
 let clusterEventsBound = false;
 
 const MAX_MAP_ZOOM = 24;
-const mergeThresholds = [
+const DEFAULT_MERGE_THRESHOLDS = [
     { zoomMin: 0, zoomMax: 6, clusterRadiusPx: 90 },
     { zoomMin: 6, zoomMax: 10, clusterRadiusPx: 60 },
     { zoomMin: 10, zoomMax: 14, clusterRadiusPx: 35 },
     { zoomMin: 14, zoomMax: 24, clusterRadiusPx: 0 },
 ];
-const zoomDisableClustering = 14;
+const DEFAULT_CLUSTER_DISABLE_ZOOM = 14;
+const CLUSTER_THRESHOLDS_STORAGE_KEY = "fiber-cluster-thresholds";
+const CLUSTER_DISABLE_ZOOM_STORAGE_KEY = "fiber-cluster-disable-zoom";
+let zoomDisableClustering = DEFAULT_CLUSTER_DISABLE_ZOOM;
 const PIN_SIZE_DEFAULT = 1;
 const PIN_SIZE_MIN = 0.7;
 const PIN_SIZE_MAX = 1.4;
@@ -197,7 +200,7 @@ function validateMergeThresholds(thresholds) {
     return normalized;
 }
 
-const validatedMergeThresholds = validateMergeThresholds(mergeThresholds);
+let validatedMergeThresholds = validateMergeThresholds(DEFAULT_MERGE_THRESHOLDS);
 
 function getClusterRadiusForZoom(zoom, thresholds = validatedMergeThresholds) {
     const safeZoom = Math.max(0, Math.min(MAX_MAP_ZOOM, Number(zoom)));
@@ -228,7 +231,7 @@ function resolveClusterMaxZoom(
     return Math.min(MAX_MAP_ZOOM, Math.min(maxZoom, stop));
 }
 
-const CLUSTER_MAX_ZOOM = resolveClusterMaxZoom(
+let currentClusterMaxZoom = resolveClusterMaxZoom(
     validatedMergeThresholds,
     zoomDisableClustering,
 );
@@ -244,6 +247,88 @@ function resolveClusterRadiusForZoom(zoom) {
 function isClusteringEnabled(radius = currentClusterRadius) {
     return Number.isFinite(radius) && radius > 0;
 }
+
+function clampZoomValue(value, fallback = DEFAULT_CLUSTER_DISABLE_ZOOM) {
+    if (!Number.isFinite(value)) {
+        return fallback;
+    }
+    return Math.min(MAX_MAP_ZOOM, Math.max(0, value));
+}
+
+function setClusterSettingsState(thresholds, disableZoom) {
+    validatedMergeThresholds = validateMergeThresholds(thresholds);
+    zoomDisableClustering = clampZoomValue(disableZoom, DEFAULT_CLUSTER_DISABLE_ZOOM);
+    currentClusterMaxZoom = resolveClusterMaxZoom(
+        validatedMergeThresholds,
+        zoomDisableClustering,
+    );
+}
+
+function persistClusterSettings() {
+    try {
+        window.localStorage.setItem(
+            CLUSTER_THRESHOLDS_STORAGE_KEY,
+            JSON.stringify(validatedMergeThresholds),
+        );
+        window.localStorage.setItem(
+            CLUSTER_DISABLE_ZOOM_STORAGE_KEY,
+            String(zoomDisableClustering),
+        );
+    } catch (err) {
+        console.warn("Unable to persist cluster settings", err);
+    }
+}
+
+function loadClusterSettingsFromStorage() {
+    let thresholds = DEFAULT_MERGE_THRESHOLDS;
+    let disableZoom = DEFAULT_CLUSTER_DISABLE_ZOOM;
+    try {
+        const stored = window.localStorage.getItem(
+            CLUSTER_THRESHOLDS_STORAGE_KEY,
+        );
+        if (stored) {
+            thresholds = JSON.parse(stored);
+        }
+    } catch (err) {
+        console.warn("Invalid cluster thresholds in storage, using defaults.", err);
+    }
+    try {
+        const storedDisable = Number(
+            window.localStorage.getItem(CLUSTER_DISABLE_ZOOM_STORAGE_KEY),
+        );
+        if (Number.isFinite(storedDisable)) {
+            disableZoom = storedDisable;
+        }
+    } catch (err) {
+        console.warn("Unable to read cluster disable zoom from storage.", err);
+    }
+    try {
+        setClusterSettingsState(thresholds, disableZoom);
+    } catch (err) {
+        console.warn("Cluster thresholds invalid, resetting to defaults.", err);
+        setClusterSettingsState(
+            DEFAULT_MERGE_THRESHOLDS,
+            DEFAULT_CLUSTER_DISABLE_ZOOM,
+        );
+    }
+}
+
+function applyClusterSettings({ thresholds, disableZoom, persist = true } = {}) {
+    const nextThresholds = thresholds || validatedMergeThresholds;
+    const nextDisable = Number.isFinite(disableZoom)
+        ? disableZoom
+        : zoomDisableClustering;
+    setClusterSettingsState(nextThresholds, nextDisable);
+    if (persist) {
+        persistClusterSettings();
+    }
+    if (map && map.getZoom) {
+        syncClusterRadiusForZoom(map.getZoom(), { force: true });
+        bindHoverPopups();
+    }
+}
+
+loadClusterSettingsFromStorage();
 
 function clampPinSize(value) {
     if (!Number.isFinite(value)) {
@@ -270,6 +355,10 @@ function applyPinSize(scale) {
         const layerId = key;
         if (map.getLayer(layerId)) {
             map.setLayoutProperty(layerId, "icon-size", iconSize);
+        }
+        const unclusteredLayerId = `${key}-unclustered`;
+        if (map.getLayer(unclusteredLayerId)) {
+            map.setLayoutProperty(unclusteredLayerId, "icon-size", iconSize);
         }
         const countLayerId = `${key}-cluster-count`;
         if (map.getLayer(countLayerId)) {
@@ -1420,7 +1509,10 @@ function handleHoverLeave() {
 }
 
 function bindHoverPopups() {
-    const layers = ["sites", "manholes", "towers", "buildings", "cables"];
+    const layers = [
+        ...getAllAssetQueryLayers(),
+        "cables",
+    ];
     layers.forEach((layerId) => {
         if (!map.getLayer(layerId)) return;
         map.off("mouseenter", layerId, handleHoverEnter);
@@ -1555,6 +1647,7 @@ function addClusterLayers(key, pinId, color) {
     const sourceId = `src-${key}-cluster`;
     const circleLayerId = `${key}-clusters`;
     const countLayerId = `${key}-cluster-count`;
+    const unclusteredLayerId = `${key}-unclustered`;
     if (map.getSource(sourceId) && !map.getLayer(circleLayerId)) {
         map.addLayer({
             id: circleLayerId,
@@ -1621,6 +1714,25 @@ function addClusterLayers(key, pinId, color) {
             },
         });
     }
+    if (map.getSource(sourceId) && !map.getLayer(unclusteredLayerId)) {
+        map.addLayer({
+            id: unclusteredLayerId,
+            type: "symbol",
+            source: sourceId,
+            filter: ["!", ["has", "point_count"]],
+            layout: {
+                "icon-image": pinId,
+                "icon-size": getPinIconSizeExpression(currentPinSize),
+                "icon-anchor": "bottom",
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+            },
+            paint: {
+                "icon-opacity": 1,
+                "icon-opacity-transition": { duration: 180, delay: 0 },
+            },
+        });
+    }
 }
 
 function ensureClusterLayers() {
@@ -1635,6 +1747,10 @@ function ensureClusterLayers() {
 function removeClusterLayers(key) {
     const circleLayerId = `${key}-clusters`;
     const countLayerId = `${key}-cluster-count`;
+    const unclusteredLayerId = `${key}-unclustered`;
+    if (map.getLayer(unclusteredLayerId)) {
+        map.removeLayer(unclusteredLayerId);
+    }
     if (map.getLayer(countLayerId)) {
         map.removeLayer(countLayerId);
     }
@@ -1668,7 +1784,7 @@ function ensureClusterSources(radius, data = mapFeatureData) {
                 data: clusterData,
                 cluster: true,
                 clusterRadius: radius,
-                clusterMaxZoom: CLUSTER_MAX_ZOOM,
+                clusterMaxZoom: currentClusterMaxZoom,
             });
         }
     });
@@ -1683,19 +1799,59 @@ function syncClusterSources(radius, data = mapFeatureData) {
 }
 
 function applyPinLayerVisibility() {
+    const clustering = isClusteringEnabled();
     CLUSTER_TYPES.forEach(({ key }) => {
         const layerId = key;
+        const unclusteredLayerId = `${key}-unclustered`;
         if (!map.getLayer(layerId)) {
             return;
         }
         const shouldShow = layerVisibility[key];
-        map.setLayoutProperty(
+        const baseVisibility =
+            shouldShow && !clustering ? "visible" : "none";
+        map.setLayoutProperty(layerId, "visibility", baseVisibility);
+        map.setPaintProperty(
             layerId,
-            "visibility",
-            layerVisibility[key] ? "visible" : "none",
+            "icon-opacity",
+            baseVisibility === "visible" ? 1 : 0,
         );
-        map.setPaintProperty(layerId, "icon-opacity", shouldShow ? 1 : 0);
+        if (map.getLayer(unclusteredLayerId)) {
+            const clusteredVisibility =
+                shouldShow && clustering ? "visible" : "none";
+            map.setLayoutProperty(
+                unclusteredLayerId,
+                "visibility",
+                clusteredVisibility,
+            );
+            map.setPaintProperty(
+                unclusteredLayerId,
+                "icon-opacity",
+                clusteredVisibility === "visible" ? 1 : 0,
+            );
+        }
     });
+}
+
+function getAssetLayersForQuery(kind) {
+    const base = ASSET_LAYER_KEYS[kind];
+    if (!base || !map || !map.getLayer) {
+        return [];
+    }
+    const layers = [];
+    const unclustered = `${base}-unclustered`;
+    if (map.getLayer(unclustered)) {
+        layers.push(unclustered);
+    }
+    if (map.getLayer(base)) {
+        layers.push(base);
+    }
+    return layers;
+}
+
+const ALL_ASSET_TYPES = ["site", "manhole", "tower", "building"];
+
+function getAllAssetQueryLayers(types = ALL_ASSET_TYPES) {
+    return types.flatMap((type) => getAssetLayersForQuery(type));
 }
 
 function updateClusterVisibility() {
@@ -1889,6 +2045,9 @@ function updatePortDragState() {
         if (!data || !isConnectableType(data.type)) {
             return;
         }
+        if (!node.dataset.portTitle) {
+            node.dataset.portTitle = node.getAttribute("title") || "";
+        }
         const connected = isPortConnected(data.type, data.id);
         if (connected) {
             const color = getPortConnectionColor(data.type, data.id);
@@ -1902,6 +2061,20 @@ function updatePortDragState() {
             node.style.removeProperty("--port-conn-glow");
         }
         node.classList.toggle("port-connected", connected);
+        const baseTitle = node.dataset.portTitle || "";
+        let nextTitle = baseTitle;
+        if (connected) {
+            if (!baseTitle || /^free$/i.test(baseTitle) || /^available$/i.test(baseTitle)) {
+                nextTitle = "Connected";
+            } else {
+                nextTitle = `Connected • ${baseTitle}`;
+            }
+        }
+        if (nextTitle) {
+            node.setAttribute("title", nextTitle);
+        } else {
+            node.removeAttribute("title");
+        }
         const inModal = node.closest("#cabinet-modal");
         const canDrag = canSelectEndpoint(data.type, data.id);
         if (modalOpen && inModal) {
@@ -2161,6 +2334,125 @@ function initPinSizeControl() {
         valueEl.textContent = formatPinSizeLabel(initial);
     }
     applyPinSize(initial);
+}
+
+function renderClusterThresholdRows(thresholds, container) {
+    if (!container) return;
+    const rows = thresholds
+        .map(
+            (entry, index) => `
+        <div class="cluster-row" data-index="${index}">
+          <input type="number" data-field="zoomMin" min="0" max="${MAX_MAP_ZOOM}" step="0.5" value="${entry.zoomMin}" />
+          <input type="number" data-field="zoomMax" min="0" max="${MAX_MAP_ZOOM}" step="0.5" value="${entry.zoomMax}" />
+          <input type="number" data-field="clusterRadiusPx" min="0" max="200" step="1" value="${entry.clusterRadiusPx}" />
+        </div>
+      `,
+        )
+        .join("");
+    container.innerHTML = `
+      <div class="cluster-row cluster-row--head">
+        <span>Zoom min</span>
+        <span>Zoom max</span>
+        <span>Radius (px)</span>
+      </div>
+      ${rows}
+    `;
+}
+
+function readClusterThresholdRows(container) {
+    if (!container) return [];
+    const rows = [...container.querySelectorAll(".cluster-row[data-index]")];
+    return rows.map((row) => {
+        const zoomMin = Number(
+            row.querySelector('[data-field="zoomMin"]')?.value,
+        );
+        const zoomMax = Number(
+            row.querySelector('[data-field="zoomMax"]')?.value,
+        );
+        const clusterRadiusPx = Number(
+            row.querySelector('[data-field="clusterRadiusPx"]')?.value,
+        );
+        return { zoomMin, zoomMax, clusterRadiusPx };
+    });
+}
+
+function setClusterThresholdMessage(el, message) {
+    if (!el) return;
+    el.textContent = message || "";
+    el.classList.toggle("is-visible", !!message);
+}
+
+function initClusterThresholdControls() {
+    const tableEl = document.getElementById("cluster-thresholds");
+    if (!tableEl) {
+        return;
+    }
+    const disableInput = document.getElementById("cluster-disable-zoom");
+    const saveBtn = document.getElementById("cluster-thresholds-save");
+    const resetBtn = document.getElementById("cluster-thresholds-reset");
+    const errorEl = document.getElementById("cluster-thresholds-error");
+    const hintEl = document.getElementById("cluster-thresholds-hint");
+
+    renderClusterThresholdRows(validatedMergeThresholds, tableEl);
+    if (disableInput) {
+        disableInput.value = String(zoomDisableClustering);
+    }
+    if (hintEl) {
+        hintEl.textContent =
+            "Ranges must cover zoom 0-24 without gaps. Radius 0 disables clustering.";
+    }
+
+    if (saveBtn) {
+        saveBtn.onclick = () => {
+            setClusterThresholdMessage(errorEl, "");
+            const rows = readClusterThresholdRows(tableEl);
+            const disableValue = Number(disableInput?.value);
+            const nextDisable = Number.isFinite(disableValue)
+                ? disableValue
+                : DEFAULT_CLUSTER_DISABLE_ZOOM;
+            try {
+                applyClusterSettings({
+                    thresholds: rows,
+                    disableZoom: nextDisable,
+                    persist: true,
+                });
+                renderClusterThresholdRows(validatedMergeThresholds, tableEl);
+                if (disableInput) {
+                    disableInput.value = String(zoomDisableClustering);
+                }
+                if (hintEl) {
+                    hintEl.textContent = "Cluster settings saved.";
+                }
+            } catch (err) {
+                setClusterThresholdMessage(
+                    errorEl,
+                    err?.message || "Invalid cluster thresholds.",
+                );
+                if (hintEl) {
+                    hintEl.textContent =
+                        "Ranges must cover zoom 0-24 without gaps.";
+                }
+            }
+        };
+    }
+
+    if (resetBtn) {
+        resetBtn.onclick = () => {
+            setClusterThresholdMessage(errorEl, "");
+            applyClusterSettings({
+                thresholds: DEFAULT_MERGE_THRESHOLDS,
+                disableZoom: DEFAULT_CLUSTER_DISABLE_ZOOM,
+                persist: true,
+            });
+            renderClusterThresholdRows(validatedMergeThresholds, tableEl);
+            if (disableInput) {
+                disableInput.value = String(zoomDisableClustering);
+            }
+            if (hintEl) {
+                hintEl.textContent = "Cluster settings reset to defaults.";
+            }
+        };
+    }
 }
 
 function initSimpleTools() {
@@ -6387,9 +6679,10 @@ function getAssetFromPoint(point) {
     if (!map) {
         return null;
     }
-    const layers = ASSET_OPTION_TYPES
-        .map((type) => ASSET_LAYER_KEYS[type])
-        .filter(Boolean);
+    const layers = getAllAssetQueryLayers(ASSET_OPTION_TYPES);
+    if (!layers.length) {
+        return null;
+    }
     const features = map.queryRenderedFeatures(point, { layers });
     if (!features.length) {
         return null;
@@ -8929,6 +9222,7 @@ if (toolCancelBtn) {
 initSimpleModeToggle();
 initThemeToggle();
 initPinSizeControl();
+initClusterThresholdControls();
 initSimpleTools();
 initLayoutToggles();
 initSidebar();
@@ -10410,7 +10704,8 @@ function beginCableFromAsset(kind, id) {
 }
 
 function pickAssetFromClick(e) {
-    const layers = ["sites", "manholes", "towers", "buildings"];
+    const layers = getAllAssetQueryLayers();
+    if (!layers.length) return null;
     const features = map.queryRenderedFeatures(e.point, { layers });
     if (!features.length) return null;
     const f = features[0];
@@ -10421,7 +10716,8 @@ function pickAssetFromClick(e) {
 }
 
 function pickAssetFromClickForSelection(e) {
-    const layers = ["sites", "manholes", "towers", "buildings"];
+    const layers = getAllAssetQueryLayers();
+    if (!layers.length) return null;
     const features = map.queryRenderedFeatures(e.point, { layers });
     if (features.length) {
         const f = features[0];
@@ -10517,28 +10813,44 @@ async function endAssetMove() {
 }
 
 function pickSiteFromClick(e) {
-    const features = map.queryRenderedFeatures(e.point, { layers: ["sites"] });
+    const layers = getAssetLayersForQuery("site");
+    if (!layers.length) {
+        return null;
+    }
+    const features = map.queryRenderedFeatures(e.point, { layers });
     if (!features.length) return null;
     const f = features[0];
     return { id: Number(f.properties.id) };
 }
 
 function pickManholeFromClick(e) {
-    const features = map.queryRenderedFeatures(e.point, { layers: ["manholes"] });
+    const layers = getAssetLayersForQuery("manhole");
+    if (!layers.length) {
+        return null;
+    }
+    const features = map.queryRenderedFeatures(e.point, { layers });
     if (!features.length) return null;
     const f = features[0];
     return { id: Number(f.properties.id) };
 }
 
 function pickTowerFromClick(e) {
-    const features = map.queryRenderedFeatures(e.point, { layers: ["towers"] });
+    const layers = getAssetLayersForQuery("tower");
+    if (!layers.length) {
+        return null;
+    }
+    const features = map.queryRenderedFeatures(e.point, { layers });
     if (!features.length) return null;
     const f = features[0];
     return { id: Number(f.properties.id) };
 }
 
 function pickBuildingFromClick(e) {
-    const features = map.queryRenderedFeatures(e.point, { layers: ["buildings"] });
+    const layers = getAssetLayersForQuery("building");
+    if (!layers.length) {
+        return null;
+    }
+    const features = map.queryRenderedFeatures(e.point, { layers });
     if (!features.length) return null;
     const f = features[0];
     return { id: Number(f.properties.id) };
