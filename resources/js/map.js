@@ -1632,6 +1632,9 @@ function updatePortDragState() {
 
 function setActiveSidebarTool(toolKey) {
     activeSidebarTool = toolKey;
+    if (document.body.classList.contains("panel-collapsed")) {
+        applyPanelCollapsed(false);
+    }
     if (panelTitleEl) {
         panelTitleEl.textContent = SIDEBAR_TOOL_LABELS[toolKey] || "Tool";
     }
