@@ -2166,6 +2166,7 @@ function initPinSizeControl() {
 function initSimpleTools() {
     const addToggle = document.getElementById("simple-add-toggle");
     const addMenu = document.getElementById("simple-add-menu");
+    const bulkAddMenuBtn = document.getElementById("bulk-add-assets-menu");
     const cancelBtn = document.getElementById("simple-cancel-btn");
     const toolButtons = document.querySelectorAll(".simple-tool-btn[data-tool]");
     const panelButtons = document.querySelectorAll(
@@ -2209,6 +2210,13 @@ function initSimpleTools() {
             }
             closeMenu();
         });
+    }
+
+    if (bulkAddMenuBtn) {
+        bulkAddMenuBtn.onclick = () => {
+            closeMenu();
+            openBulkAddModal();
+        };
     }
 
     toolButtons.forEach((btn) => {
@@ -2324,6 +2332,11 @@ function initSidebar() {
             setLayerVisibility(key, input.checked);
         };
     });
+
+    const bulkAddBtn = document.getElementById("bulk-add-assets-btn");
+    if (bulkAddBtn) {
+        bulkAddBtn.onclick = () => openBulkAddModal();
+    }
 
     setActiveSidebarTool(activeSidebarTool);
 }
