@@ -237,6 +237,7 @@ class TowerController extends Controller
 
     public function destroy(Tower $tower)
     {
+        Cable::deleteAttachedTo('TOWER', $tower->id);
         $portIds = DB::table('splitter_ports')
             ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
             ->join('closures', 'closures.id', '=', 'splitters.closure_id')

@@ -264,6 +264,7 @@ class SiteController extends Controller
 
     public function destroy(Site $site)
     {
+        Cable::deleteAttachedTo('SITE', $site->id);
         $portIds = DB::table('odf_ports')
             ->join('odf_trays', 'odf_trays.id', '=', 'odf_ports.tray_id')
             ->join('odfs', 'odfs.id', '=', 'odf_trays.odf_id')

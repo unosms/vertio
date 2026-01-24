@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Models\Connection;
 
 class Cable extends Model
 {
@@ -24,5 +25,24 @@ class Cable extends Model
     public function fibers(): HasMany
     {
         return $this->hasMany(Fiber::class);
+    }
+
+    public static function deleteAttachedTo(string $type, int $id): void
+    {
+        $assetType = strtoupper($type);
+        $cables = self::query()
+            ->where(function ($query) use ($assetType, $id) {
+                $query->where('a_type', $assetType)->where('a_id', $id);
+            })
+            ->orWhere(function ($query) use ($assetType, $id) {
+                $query->where('b_type', $assetType)->where('b_id', $id);
+            })
+            ->get();
+
+        foreach ($cables as $cable) {
+            $fiberIds = $cable->fibers()->pluck('id')->all();
+            Connection::deleteForTypeIds('FIBER', $fiberIds);
+            $cable->delete();
+        }
     }
 }

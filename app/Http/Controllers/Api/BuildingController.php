@@ -240,6 +240,7 @@ class BuildingController extends Controller
 
     public function destroy(Building $building)
     {
+        Cable::deleteAttachedTo('BUILDING', $building->id);
         $portIds = DB::table('splitter_ports')
             ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
             ->join('closures', 'closures.id', '=', 'splitters.closure_id')
