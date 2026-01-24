@@ -10116,6 +10116,29 @@ function pickAssetFromClick(e) {
     };
 }
 
+function pickAssetFromClickForSelection(e) {
+    const layers = ["sites", "manholes", "towers", "buildings"];
+    const features = map.queryRenderedFeatures(e.point, { layers });
+    if (features.length) {
+        const f = features[0];
+        return {
+            kind: f.properties.kind.toLowerCase(),
+            id: Number(f.properties.id),
+        };
+    }
+    const buffer = 6;
+    const min = [e.point.x - buffer, e.point.y - buffer];
+    const max = [e.point.x + buffer, e.point.y + buffer];
+    const box = [min, max];
+    const buffered = map.queryRenderedFeatures(box, { layers });
+    if (!buffered.length) return null;
+    const f = buffered[0];
+    return {
+        kind: f.properties.kind.toLowerCase(),
+        id: Number(f.properties.id),
+    };
+}
+
 function startAssetMove(e) {
     if (tool !== "move") {
         return;
@@ -10226,7 +10249,7 @@ function pickCableFromClick(e) {
 
 map.on("click", async (e) => {
     if (tool === "bulk-delete") {
-        const picked = pickAssetFromClick(e);
+        const picked = pickAssetFromClickForSelection(e);
         if (picked) {
             toggleBulkSelection(picked.kind, picked.id);
         }
