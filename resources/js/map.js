@@ -107,10 +107,10 @@ const PIN_SIZE_MIN = 0.7;
 const PIN_SIZE_MAX = 1.4;
 const PIN_SIZE_STEP = 0.05;
 const BULK_DELETE_TYPES = [
-    { kind: "site", key: "sites", label: "Site", api: "/api/sites" },
-    { kind: "manhole", key: "manholes", label: "Manhole", api: "/api/manholes" },
-    { kind: "tower", key: "towers", label: "Tower", api: "/api/towers" },
-    { kind: "building", key: "buildings", label: "Building", api: "/api/buildings" },
+    { kind: "site", key: "sites", label: "Site", endpoint: "/api/sites" },
+    { kind: "manhole", key: "manholes", label: "Manhole", endpoint: "/api/manholes" },
+    { kind: "tower", key: "towers", label: "Tower", endpoint: "/api/towers" },
+    { kind: "building", key: "buildings", label: "Building", endpoint: "/api/buildings" },
 ];
 const CLUSTER_TYPES = [
     { key: "sites", kind: "site", pin: "pin-site", color: PIN_COLORS.site },
@@ -8523,10 +8523,10 @@ async function bulkDeleteSelectedAssets() {
     if (!confirmed) {
         return;
     }
-    for (const { kind, api } of BULK_DELETE_TYPES) {
+    for (const { kind, endpoint } of BULK_DELETE_TYPES) {
         const ids = Array.from(bulkSelection[kind] || []);
         for (const id of ids) {
-            await api(`${api}/${id}`, "DELETE");
+            await api(`${endpoint}/${id}`, "DELETE");
         }
     }
     clearBulkSelection();
