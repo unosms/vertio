@@ -7025,12 +7025,12 @@ function renderDistributionPlannerMarkup(options = {}) {
 
 function renderDistributionMapPanelMarkup(options = {}) {
     const showBack = !!options.showBack;
-    const planner = renderDistributionPlannerMarkup({
-        ...options,
-        compact: true,
-    });
+    const closureOptions = options.closureOptions || "";
+    const tubeCardsHtml = options.tubeCardsHtml || "";
+    const tubeDetailsHtml = options.tubeDetailsHtml || "";
+    const cableName = options.cableName || "Cable";
     return `
-      <div class="map-planner__panel">
+      <div class="map-planner__panel map-planner__panel--inline">
         <div class="map-planner__head">
           <div>
             <div class="map-planner__eyebrow">Map planner</div>
@@ -7041,10 +7041,38 @@ function renderDistributionMapPanelMarkup(options = {}) {
             <button class="btn btn-ghost" id="planner-close" type="button">Close</button>
           </div>
         </div>
-        <div class="map-planner__hint" id="planner-drop-hint">
-          Drag a tube chip onto a tower, manhole, or building.
+        <div class="odf-meta">
+          <div>Source cable: ${escapeHtml(cableName)}</div>
+          <div>Drag tubes and outputs directly on the map.</div>
         </div>
-        ${planner}
+        <div class="form-field">
+          <label class="form-label">Box (splice point)</label>
+          <select id="planner-closure">
+            ${closureOptions}
+          </select>
+        </div>
+        <div class="map-planner__hint" id="planner-drop-hint">
+          Drag a tube chip onto a tower, manhole, or building. Drag outputs to set split routes.
+        </div>
+        <div class="map-planner__dock">
+          <div class="map-planner__tray">
+            <div class="map-planner__section-title">Tubes</div>
+            <div class="planner-board__list" id="planner-tube-list">
+              ${tubeCardsHtml}
+            </div>
+          </div>
+          <div class="map-planner__detail">
+            <div class="map-planner__section-title">Details</div>
+            <div class="planner-detail" id="planner-tubes">
+              <div class="planner-detail__empty">Select a tube to configure routing and split outputs.</div>
+              ${tubeDetailsHtml}
+            </div>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="btn" id="planner-apply" type="button">Start Routing</button>
+          <button class="btn btn-ghost" id="planner-cancel" type="button">Cancel</button>
+        </div>
       </div>
     `;
 }
@@ -7132,6 +7160,54 @@ function updatePlannerTubeAssignment(tubeEl, dest) {
     tubeEl.classList.add("is-assigned");
 }
 
+function bindOutputDragHandlers(tubeEl) {
+    if (!tubeEl) {
+        return;
+    }
+    const tubeNo = Number(tubeEl.getAttribute("data-tube-no"));
+    const rows = tubeEl.querySelectorAll(".planner-output[data-output-no]");
+    rows.forEach((row) => {
+        row.addEventListener("dragstart", (event) => {
+            if (!Number.isFinite(tubeNo)) {
+                return;
+            }
+            const outputNo = Number(row.getAttribute("data-output-no"));
+            if (!Number.isFinite(outputNo)) {
+                return;
+            }
+            distributionMapDrag = {
+                tubeNo,
+                outputNo,
+                hoverAsset: null,
+                type: "output",
+            };
+            if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = "copy";
+                event.dataTransfer.setData("text/output", String(outputNo));
+                event.dataTransfer.setData("text/plain", String(outputNo));
+            }
+            map?.dragPan?.disable();
+            const canvas = map?.getCanvas?.();
+            if (canvas) {
+                canvas.style.cursor = "copy";
+            }
+            updateDistributionDropHint(
+                `Drag output ${outputNo} to assign destination.`,
+                "active",
+            );
+        });
+        row.addEventListener("dragend", () => {
+            distributionMapDrag = null;
+            map?.dragPan?.enable();
+            const canvas = map?.getCanvas?.();
+            if (canvas) {
+                canvas.style.cursor = "";
+            }
+            updateDistributionDropHint();
+        });
+    });
+}
+
 function bindDistributionPlannerFields(container, assetOptions, options = {}) {
     const tubeEls = Array.from(
         container.querySelectorAll("#planner-tubes .planner-tube"),
@@ -7178,6 +7254,7 @@ function bindDistributionPlannerFields(container, assetOptions, options = {}) {
                 const count = Number(value.split(":")[1] || 0);
                 renderPlannerOutputs(outputList, count, assetOptions);
                 syncOutputDestinations();
+                bindOutputDragHandlers(tubeEl);
             };
         }
         if (destSelect) {
@@ -7193,6 +7270,7 @@ function bindDistributionPlannerFields(container, assetOptions, options = {}) {
             renderPlannerOutputs(outputList, count, assetOptions);
             syncOutputDestinations();
         }
+        bindOutputDragHandlers(tubeEl);
         syncAssigned();
     });
     return tubeEls;
@@ -7341,8 +7419,31 @@ function bindPlannerBoardInteractions(container) {
             if (!tubeNo || !event.dataTransfer) {
                 return;
             }
+            distributionMapDrag = {
+                tubeNo: Number(tubeNo),
+                hoverAsset: null,
+                type: "tube",
+            };
             event.dataTransfer.setData("text/tube", tubeNo);
             event.dataTransfer.setData("text/plain", tubeNo);
+            map?.dragPan?.disable();
+            const canvas = map?.getCanvas?.();
+            if (canvas) {
+                canvas.style.cursor = "copy";
+            }
+            updateDistributionDropHint(
+                `Drag tube ${tubeNo} onto a destination asset.`,
+                "active",
+            );
+        });
+        card.addEventListener("dragend", () => {
+            distributionMapDrag = null;
+            map?.dragPan?.enable();
+            const canvas = map?.getCanvas?.();
+            if (canvas) {
+                canvas.style.cursor = "";
+            }
+            updateDistributionDropHint();
         });
     });
 
@@ -7772,10 +7873,21 @@ function activateDistributionMapDropZone() {
             return;
         }
         distributionMapDrag.hoverAsset = asset;
-        updateDistributionDropHint(
-            `Drop to assign ${formatAssetLabel(asset.kind, asset.id)}.`,
-            "active",
-        );
+        const outputNo = distributionMapDrag.outputNo;
+        if (outputNo) {
+            updateDistributionDropHint(
+                `Drop to assign output ${outputNo} to ${formatAssetLabel(
+                    asset.kind,
+                    asset.id,
+                )}.`,
+                "active",
+            );
+        } else {
+            updateDistributionDropHint(
+                `Drop to assign ${formatAssetLabel(asset.kind, asset.id)}.`,
+                "active",
+            );
+        }
     };
     const onDrop = (event) => {
         if (!distributionMapPlan || !distributionMapDrag) {
@@ -7795,6 +7907,28 @@ function activateDistributionMapDropZone() {
             return;
         }
         const tubeNo = distributionMapDrag.tubeNo;
+        if (distributionMapDrag.outputNo) {
+            const outputNo = distributionMapDrag.outputNo;
+            const tubeEl = distributionMapPanel?.querySelector(
+                `.planner-tube[data-tube-no="${tubeNo}"]`,
+            );
+            const outputRow = tubeEl?.querySelector(
+                `.planner-output[data-output-no="${outputNo}"]`,
+            );
+            const outputSelect = outputRow?.querySelector("[data-output-dest]");
+            if (outputSelect) {
+                outputSelect.value = `${asset.kind.toUpperCase()}:${asset.id}`;
+                outputSelect.dispatchEvent(new Event("change"));
+                updateDistributionDropHint(
+                    `Assigned output ${outputNo} to ${formatAssetLabel(
+                        asset.kind,
+                        asset.id,
+                    )}.`,
+                    "success",
+                );
+                return;
+            }
+        }
         const tubeEl = distributionMapPanel?.querySelector(
             `.planner-tube[data-tube-no="${tubeNo}"]`,
         );
@@ -8184,8 +8318,8 @@ function renderPlannerOutputRow(outputNo, assetOptions, defaultPercent) {
             ? ` value="${defaultPercent}"`
             : "";
     return `
-      <div class="planner-output" data-output-no="${outputNo}">
-        <div class="planner-output__label">Out ${outputNo}</div>
+      <div class="planner-output" data-output-no="${outputNo}" draggable="true" data-output-drag="${outputNo}">
+        <div class="planner-output__label">Out ${outputNo}<span class="planner-output__hint">drag</span></div>
         <select data-output-dest>
           ${assetOptions}
         </select>

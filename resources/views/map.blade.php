@@ -2818,10 +2818,24 @@
       align-items: center;
       font-size: 11px;
       color: var(--text);
+      cursor: grab;
     }
+    .planner-output:active { cursor: grabbing; }
     .planner-output__label {
       font-weight: 600;
       color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .planner-output__hint {
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      padding: 2px 6px;
+      border-radius: 999px;
+      border: 1px dashed var(--border);
     }
     .planner-output input,
     .planner-output select {
@@ -3029,6 +3043,26 @@
     .map-planner__hint[data-tone="active"] { color: #0f766e; }
     .map-planner__hint[data-tone="success"] { color: #047857; }
     .map-planner__hint[data-tone="warn"] { color: #b45309; }
+    .map-planner__dock {
+      display: grid;
+      grid-template-columns: minmax(180px, 0.8fr) minmax(240px, 1.2fr);
+      gap: 12px;
+    }
+    .map-planner__section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .map-planner__tray .planner-board__list,
+    .map-planner__detail .planner-detail {
+      max-height: 360px;
+    }
+    .map-planner__panel--inline .planner-detail__empty {
+      margin-bottom: 8px;
+    }
     .map-planner .asset-form { margin: 0; }
     .map-planner .form-card {
       border: 0;
@@ -3165,6 +3199,9 @@
       .planner-board__list,
       .planner-detail {
         max-height: none;
+      }
+      .map-planner__dock {
+        grid-template-columns: minmax(0, 1fr);
       }
     }
 
