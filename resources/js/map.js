@@ -76,6 +76,7 @@ let distributionMapPlan = null;
 let distributionMapPanel = null;
 let distributionMapDrag = null;
 let distributionMapDropHandlers = null;
+let distributionHoverAsset = null;
 let currentSite = null;
 let currentTower = null;
 let currentManhole = null;
@@ -392,6 +393,14 @@ function getSelectionHaloRadius() {
     return 16 * currentPinSize;
 }
 
+function getHoverHaloRadius() {
+    return 26 * currentPinSize;
+}
+
+function getHoverIconSize() {
+    return 1.35 * currentPinSize;
+}
+
 function applyPinSize(scale) {
     currentPinSize = clampPinSize(scale);
     if (!map || !map.getLayer) {
@@ -418,6 +427,20 @@ function applyPinSize(scale) {
             map.setPaintProperty(haloId, "circle-radius", getSelectionHaloRadius());
         }
     });
+    if (map.getLayer("distribute-hover-halo")) {
+        map.setPaintProperty(
+            "distribute-hover-halo",
+            "circle-radius",
+            getHoverHaloRadius(),
+        );
+    }
+    if (map.getLayer("distribute-hover-icon")) {
+        map.setLayoutProperty(
+            "distribute-hover-icon",
+            "icon-size",
+            getHoverIconSize(),
+        );
+    }
 }
 
 const layerVisibility = {
@@ -1754,6 +1777,54 @@ function ensureSelectionLayers() {
     });
 }
 
+function ensureDistributionHoverLayers() {
+    const sourceId = "src-distribute-hover";
+    if (!map.getSource(sourceId)) {
+        map.addSource(sourceId, {
+            type: "geojson",
+            data: emptyFeatureCollection(),
+        });
+    }
+    if (!map.getLayer("distribute-hover-halo")) {
+        map.addLayer(
+            {
+                id: "distribute-hover-halo",
+                type: "circle",
+                source: sourceId,
+                paint: {
+                    "circle-color": ["get", "color"],
+                    "circle-opacity": 0.25,
+                    "circle-radius": getHoverHaloRadius(),
+                    "circle-stroke-color": ["get", "color"],
+                    "circle-stroke-width": 2,
+                    "circle-blur": 0.2,
+                    "circle-radius-transition": { duration: 160, delay: 0 },
+                    "circle-opacity-transition": { duration: 160, delay: 0 },
+                },
+            },
+            "sites",
+        );
+    }
+    if (!map.getLayer("distribute-hover-icon")) {
+        map.addLayer({
+            id: "distribute-hover-icon",
+            type: "symbol",
+            source: sourceId,
+            layout: {
+                "icon-image": ["get", "icon"],
+                "icon-size": getHoverIconSize(),
+                "icon-anchor": "bottom",
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+            },
+            paint: {
+                "icon-opacity": 1,
+                "icon-opacity-transition": { duration: 160, delay: 0 },
+            },
+        });
+    }
+}
+
 function updateSelectionSources() {
     if (!mapFeatureData) {
         return;
@@ -1765,6 +1836,46 @@ function updateSelectionSources() {
         }
         const data = buildSelectedFeatureCollection(mapFeatureData, key, kind);
         map.getSource(sourceId).setData(data);
+    });
+}
+
+function updateDistributionHover(asset) {
+    distributionHoverAsset = asset && asset.kind && Number.isFinite(asset.id)
+        ? { kind: asset.kind, id: asset.id }
+        : null;
+    const source = map?.getSource?.("src-distribute-hover");
+    if (!source) {
+        return;
+    }
+    if (!distributionHoverAsset) {
+        source.setData(emptyFeatureCollection());
+        return;
+    }
+    const feature = getAssetFeature(
+        distributionHoverAsset.kind,
+        distributionHoverAsset.id,
+    );
+    const geometry = feature?.geometry;
+    if (!geometry) {
+        source.setData(emptyFeatureCollection());
+        return;
+    }
+    const kind = distributionHoverAsset.kind;
+    const color = PIN_COLORS[kind] || "#2563eb";
+    const icon = `pin-${kind}`;
+    source.setData({
+        type: "FeatureCollection",
+        features: [
+            {
+                type: "Feature",
+                geometry,
+                properties: {
+                    kind,
+                    color,
+                    icon,
+                },
+            },
+        ],
     });
 }
 
@@ -7204,6 +7315,7 @@ function bindOutputDragHandlers(tubeEl) {
         });
         row.addEventListener("dragend", () => {
             distributionMapDrag = null;
+            updateDistributionHover(null);
             map?.dragPan?.enable();
             const canvas = map?.getCanvas?.();
             if (canvas) {
@@ -7444,6 +7556,7 @@ function bindPlannerBoardInteractions(container) {
         });
         card.addEventListener("dragend", () => {
             distributionMapDrag = null;
+            updateDistributionHover(null);
             map?.dragPan?.enable();
             const canvas = map?.getCanvas?.();
             if (canvas) {
@@ -7881,16 +7994,19 @@ function activateDistributionMapDropZone() {
         const point = getMapPointFromEvent(event);
         if (!point) {
             distributionMapDrag.hoverAsset = null;
+            updateDistributionHover(null);
             updateDistributionDropHint("Drag over a visible asset to assign.");
             return;
         }
         const asset = getAssetFromPoint(point);
         if (!asset) {
             distributionMapDrag.hoverAsset = null;
+            updateDistributionHover(null);
             updateDistributionDropHint("Drop on an asset pin to assign.");
             return;
         }
         distributionMapDrag.hoverAsset = asset;
+        updateDistributionHover(asset);
         const outputNo = distributionMapDrag.outputNo;
         if (outputNo) {
             updateDistributionDropHint(
@@ -7921,6 +8037,7 @@ function activateDistributionMapDropZone() {
             (point && getAssetFromPoint(point, { allowDataFallback: true })) ||
             distributionMapDrag.hoverAsset;
         if (!asset) {
+            updateDistributionHover(null);
             updateDistributionDropHint("Drop on an asset pin to assign.", "warn");
             return;
         }
@@ -7937,6 +8054,7 @@ function activateDistributionMapDropZone() {
             if (outputSelect) {
                 outputSelect.value = `${asset.kind.toUpperCase()}:${asset.id}`;
                 outputSelect.dispatchEvent(new Event("change"));
+                updateDistributionHover(null);
                 updateDistributionDropHint(
                     `Assigned output ${outputNo} to ${formatAssetLabel(
                         asset.kind,
@@ -7956,6 +8074,7 @@ function activateDistributionMapDropZone() {
         }
         destSelect.value = `${asset.kind.toUpperCase()}:${asset.id}`;
         destSelect.dispatchEvent(new Event("change"));
+        updateDistributionHover(null);
         updateDistributionDropHint(
             `Assigned Tube ${tubeNo} to ${formatAssetLabel(asset.kind, asset.id)}.`,
             "success",
@@ -7965,6 +8084,7 @@ function activateDistributionMapDropZone() {
         if (!distributionMapPlan) {
             return;
         }
+        updateDistributionHover(null);
         updateDistributionDropHint();
     };
     canvas.addEventListener("dragover", onDragOver);
@@ -7990,6 +8110,7 @@ function closeDistributionMapPlanner(options = {}) {
     const keepMap = !!options.keepMap;
     distributionMapPlan = null;
     distributionMapDrag = null;
+    updateDistributionHover(null);
     deactivateDistributionMapDropZone();
     map?.dragPan?.enable();
     const canvas = map?.getCanvas?.();
@@ -8042,6 +8163,7 @@ function bindDistributionMapDragHandles(container) {
         });
         handle.addEventListener("dragend", () => {
             distributionMapDrag = null;
+            updateDistributionHover(null);
             map?.dragPan?.enable();
             const canvas = map?.getCanvas?.();
             if (canvas) {
@@ -10164,6 +10286,7 @@ async function ensureLayers() {
     addSymbol("buildings", "src-buildings", "pin-building");
     ensureSelectionSources();
     ensureSelectionLayers();
+    ensureDistributionHoverLayers();
 
     if (!map.getSource("trace-line")) {
         map.addSource("trace-line", {
