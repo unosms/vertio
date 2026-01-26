@@ -2735,139 +2735,73 @@
       border-color: rgba(37, 99, 235, 0.6);
       color: #1d4ed8;
     }
-    .trace-map-label {
-      background: rgba(255, 255, 255, 0.96);
-      color: #0f172a;
-      border: 1px solid rgba(148, 163, 184, 0.55);
-      border-left: 4px solid rgba(148, 163, 184, 0.9);
-      border-radius: 10px;
-      padding: 8px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      box-shadow: 0 14px 30px rgba(15, 23, 42, 0.2);
-      min-width: 180px;
-      max-width: 300px;
-      pointer-events: none;
-      position: relative;
-      z-index: 4;
-    }
-    .trace-map-label::after {
-      content: "";
-      position: absolute;
-      left: 18px;
-      bottom: -6px;
-      border-width: 6px 6px 0 6px;
-      border-style: solid;
-      border-color: rgba(255, 255, 255, 0.96) transparent transparent transparent;
-    }
-    .trace-map-label__title {
-      font-size: 12px;
-      font-weight: 700;
-      color: #0f172a;
-      word-break: break-word;
-    }
-    .trace-map-label__meta {
-      font-size: 11px;
-      font-weight: 600;
-      color: #475569;
-      margin-top: 4px;
-      line-height: 1.25;
-    }
-    .trace-map-label--split { border-left-color: #f59e0b; }
-    .trace-map-label--splice { border-left-color: #2563eb; }
-    .trace-map-label--patch { border-left-color: #10b981; }
-    .trace-map-label--terminate { border-left-color: #ef4444; }
-    .trace-map-label--cable_end { border-left-color: #6366f1; }
-    .trace-map-label--start { border-left-color: #0f172a; }
-    .trace-modal {
+    .trace-studio {
       position: fixed;
-      inset: 0;
-      z-index: 70;
+      right: 20px;
+      bottom: 20px;
+      width: min(440px, 92vw);
+      max-height: 72vh;
+      z-index: 65;
       display: none;
     }
-    .trace-modal.is-open { display: block; }
-    .trace-modal__backdrop {
-      position: absolute;
-      inset: 0;
-      background: rgba(15, 23, 42, 0.4);
-      backdrop-filter: blur(3px);
-    }
-    .trace-modal__panel {
-      position: absolute;
-      inset: 40px;
-      margin: auto;
-      width: min(1200px, 92vw);
-      height: min(860px, 88vh);
+    .trace-studio.is-open { display: block; }
+    .trace-studio__panel {
       border-radius: 18px;
       background: linear-gradient(180deg, var(--panel-bg), var(--surface));
       border: 1px solid var(--border);
       box-shadow: var(--shadow-strong);
       display: flex;
       flex-direction: column;
+      max-height: 72vh;
       overflow: hidden;
     }
-    .trace-modal__header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 16px 18px;
+    .trace-studio__header {
+      padding: 14px 16px;
       border-bottom: 1px solid var(--border);
-      background: var(--panel-bg);
+      display: grid;
+      gap: 8px;
     }
-    .trace-modal__eyebrow {
+    .trace-studio__eyebrow {
       font-size: 11px;
-      text-transform: uppercase;
       letter-spacing: 0.4px;
+      text-transform: uppercase;
       color: var(--muted);
       font-weight: 600;
     }
-    .trace-modal__title {
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--text);
-      margin-top: 4px;
-    }
-    .trace-modal__body {
-      padding: 18px;
-      overflow: auto;
-    }
-    .trace-timeline-page {
-      display: grid;
-      gap: 16px;
-    }
-    .trace-timeline-head {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .trace-timeline-title {
+    .trace-studio__title {
       font-size: 16px;
       font-weight: 700;
       color: var(--text);
     }
-    .trace-timeline-subtitle {
+    .trace-studio__subtitle {
       font-size: 12px;
       color: var(--muted);
-      margin-top: 4px;
     }
-    .trace-timeline-list {
-      position: relative;
+    .trace-studio__actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .trace-studio .btn.btn-sm {
+      padding: 6px 10px;
+      font-size: 11px;
+      line-height: 1.1;
+    }
+    .trace-studio__summary {
+      padding: 0 16px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .trace-studio__body {
+      padding: 0 16px 16px;
+      overflow: auto;
+    }
+    .trace-studio__timeline {
       display: grid;
       gap: 12px;
-      padding-left: 18px;
     }
-    .trace-timeline-list::before {
-      content: "";
-      position: absolute;
-      left: 14px;
-      top: 8px;
-      bottom: 8px;
-      width: 2px;
-      background: var(--border);
-    }
-    .trace-step {
+    .trace-studio__step {
       display: grid;
       grid-template-columns: 26px minmax(0, 1fr);
       gap: 12px;
@@ -2879,7 +2813,7 @@
       border-left: 4px solid transparent;
       cursor: pointer;
     }
-    .trace-step__badge {
+    .trace-studio__index {
       width: 26px;
       height: 26px;
       border-radius: 999px;
@@ -2891,39 +2825,32 @@
       font-size: 11px;
       font-weight: 700;
     }
-    .trace-step__title {
+    .trace-studio__step-title {
       font-size: 13px;
       font-weight: 700;
       color: var(--text);
     }
-    .trace-step__meta {
+    .trace-studio__action {
       font-size: 12px;
       color: var(--muted);
       margin-top: 4px;
     }
-    .trace-step__from {
+    .trace-studio__from {
       font-size: 11px;
       color: var(--muted);
       margin-top: 6px;
     }
-    .trace-step--split { border-left-color: #f59e0b; }
-    .trace-step--splice { border-left-color: #2563eb; }
-    .trace-step--patch { border-left-color: #10b981; }
-    .trace-step--terminate { border-left-color: #ef4444; }
-    .trace-step--cable_end { border-left-color: #6366f1; }
-    .trace-step--start { border-left-color: #0f172a; }
-    .btn.btn-sm {
-      padding: 6px 10px;
-      font-size: 11px;
-      line-height: 1.1;
-    }
+    .trace-studio__step--split { border-left-color: #f59e0b; }
+    .trace-studio__step--splice { border-left-color: #2563eb; }
+    .trace-studio__step--patch { border-left-color: #10b981; }
+    .trace-studio__step--terminate { border-left-color: #ef4444; }
+    .trace-studio__step--cable_end { border-left-color: #6366f1; }
+    .trace-studio__step--start { border-left-color: #0f172a; }
     @media (max-width: 980px) {
-      .trace-panel__grid {
-        grid-template-columns: minmax(0, 1fr);
-      }
-      .trace-modal__panel {
-        inset: 20px;
-        height: min(92vh, 820px);
+      .trace-studio {
+        right: 12px;
+        bottom: 12px;
+        max-height: 78vh;
       }
     }
     .splitter-output-list {
@@ -4303,19 +4230,20 @@
         <div class="form-modal__body" id="form-modal-body"></div>
       </div>
     </div>
-    <div id="trace-modal" class="trace-modal" aria-hidden="true">
-      <div class="trace-modal__backdrop" data-trace-dismiss></div>
-      <div class="trace-modal__panel" role="dialog" aria-modal="true" aria-labelledby="trace-modal-title">
-        <header class="trace-modal__header">
-          <div>
-            <div class="trace-modal__eyebrow">Trace view</div>
-            <h2 class="trace-modal__title" id="trace-modal-title">Fiber Timeline</h2>
+    <div id="trace-studio" class="trace-studio" aria-hidden="true">
+      <div class="trace-studio__panel">
+        <div class="trace-studio__header">
+          <div class="trace-studio__eyebrow">Trace studio</div>
+          <div class="trace-studio__title" id="trace-studio-title">Trace</div>
+          <div class="trace-studio__subtitle" id="trace-studio-subtitle">Select a fiber or port to trace.</div>
+          <div class="trace-studio__actions">
+            <button class="btn btn-ghost btn-sm" type="button" id="trace-studio-fit">Fit to map</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="trace-studio-clear">Clear</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="trace-studio-close">Close</button>
           </div>
-          <div class="trace-modal__actions">
-            <button class="btn btn-ghost" type="button" data-trace-dismiss>Close</button>
-          </div>
-        </header>
-        <div class="trace-modal__body" id="trace-modal-body"></div>
+        </div>
+        <div class="trace-studio__summary" id="trace-studio-summary"></div>
+        <div class="trace-studio__body" id="trace-studio-body"></div>
       </div>
     </div>
     <div id="action-modal" class="action-modal action-modal--info" aria-hidden="true">
