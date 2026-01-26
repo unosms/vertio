@@ -2730,6 +2730,50 @@
       border-color: rgba(37, 99, 235, 0.6);
       color: #1d4ed8;
     }
+    .trace-map-label {
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      border-left: 3px solid rgba(148, 163, 184, 0.7);
+      border-radius: 10px;
+      padding: 6px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.35);
+      min-width: 140px;
+      max-width: 240px;
+      pointer-events: none;
+      position: relative;
+      z-index: 4;
+    }
+    .trace-map-label::after {
+      content: "";
+      position: absolute;
+      left: 18px;
+      bottom: -6px;
+      border-width: 6px 6px 0 6px;
+      border-style: solid;
+      border-color: rgba(15, 23, 42, 0.92) transparent transparent transparent;
+    }
+    .trace-map-label__title {
+      font-size: 11px;
+      font-weight: 700;
+      color: #f8fafc;
+      word-break: break-word;
+    }
+    .trace-map-label__meta {
+      font-size: 10px;
+      font-weight: 500;
+      color: #cbd5f5;
+      margin-top: 2px;
+      line-height: 1.2;
+    }
+    .trace-map-label--split { border-left-color: #f59e0b; }
+    .trace-map-label--splice { border-left-color: #2563eb; }
+    .trace-map-label--patch { border-left-color: #10b981; }
+    .trace-map-label--terminate { border-left-color: #ef4444; }
+    .trace-map-label--cable_end { border-left-color: #6366f1; }
+    .trace-map-label--start { border-left-color: #0f172a; }
     @media (max-width: 980px) {
       .trace-panel__grid {
         grid-template-columns: minmax(0, 1fr);

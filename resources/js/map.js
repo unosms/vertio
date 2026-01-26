@@ -87,6 +87,7 @@ let closureSearchPromise = null;
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
+let traceAnnotationMarkers = [];
 let currentTraceHighlight = null;
 let actionModalState = null;
 let formModalState = null;
@@ -1698,6 +1699,20 @@ function setTraceHighlight(highlight) {
     }
 }
 
+function clearTraceAnnotationMarkers() {
+    traceAnnotationMarkers.forEach((marker) => marker.remove());
+    traceAnnotationMarkers = [];
+}
+
+function setTraceAnnotationLayerVisibility(visible) {
+    if (!map || !map.getLayer("trace-annotations")) return;
+    map.setLayoutProperty(
+        "trace-annotations",
+        "visibility",
+        visible ? "visible" : "none",
+    );
+}
+
 function geometryToPoint(geometry) {
     if (!geometry || !geometry.type) return null;
     if (geometry.type === "Point") {
@@ -1839,7 +1854,46 @@ function buildTraceAnnotationFeatures(trace) {
 function setTraceAnnotations(trace) {
     const source = map.getSource("trace-annotations");
     if (!source) return;
-    source.setData(buildTraceAnnotationFeatures(trace));
+    clearTraceAnnotationMarkers();
+    if (!trace) {
+        source.setData(emptyFeatureCollection());
+        setTraceAnnotationLayerVisibility(false);
+        return;
+    }
+
+    const collection = buildTraceAnnotationFeatures(trace);
+    source.setData(collection);
+    setTraceAnnotationLayerVisibility(false);
+
+    collection.features.forEach((feature) => {
+        const coords = feature?.geometry?.coordinates;
+        if (!Array.isArray(coords) || coords.length < 2) return;
+        const label = String(feature.properties?.label || "");
+        const kind = feature.properties?.kind || "link";
+        const lines = label.split("\n");
+        const title = lines.shift() || "Trace";
+        const meta = lines.join(" ");
+        const el = document.createElement("div");
+        el.className = `trace-map-label trace-map-label--${kind}`;
+        const titleEl = document.createElement("div");
+        titleEl.className = "trace-map-label__title";
+        titleEl.textContent = title;
+        el.appendChild(titleEl);
+        if (meta) {
+            const metaEl = document.createElement("div");
+            metaEl.className = "trace-map-label__meta";
+            metaEl.textContent = meta;
+            el.appendChild(metaEl);
+        }
+        const marker = new maplibregl.Marker({
+            element: el,
+            anchor: "bottom",
+            offset: [0, -6],
+        })
+            .setLngLat(coords)
+            .addTo(map);
+        traceAnnotationMarkers.push(marker);
+    });
 }
 
 function clearTrace() {
