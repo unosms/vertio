@@ -6887,13 +6887,19 @@ function renderPlannerTubeDetail(group, assetOptions) {
     const tubeNo = group.tubeNo ?? "-";
     const tubeSwatch = getStandardTubeSwatch(tubeNo);
     const tubeLabel = escapeHtml(tubeSwatch.label);
-    const fiberOptions = group.fibers
-        .map(
-            (fiber) =>
-                `<option value="${fiber.id}">Core ${escapeHtml(
-                    String(fiber.fiber_no),
-                )}</option>`,
-        )
+    const sortedFibers = [...(group.fibers || [])].sort(
+        (a, b) => Number(a.fiber_no) - Number(b.fiber_no),
+    );
+    const fiberOptions = sortedFibers
+        .map((fiber, index) => {
+            const localNo = index + 1;
+            const swatch = resolveSwatchColor(fiber.color);
+            const colorLabel = fiber.color ? String(fiber.color) : "Uncolored";
+            const label = `Core ${localNo} \u2022 ${colorLabel}`;
+            return `<option value="${fiber.id}" style="color:${swatch};">${escapeHtml(
+                label,
+            )}</option>`;
+        })
         .join("");
     return `
       <div class="planner-tube planner-tube--detail" data-tube-no="${escapeHtml(
@@ -7513,19 +7519,23 @@ async function buildDistributionPlanFromUI({ tubeEls, fibers, cable, closureId }
         }
         const destValue = tubeEl.querySelector("[data-tube-dest]")?.value;
         const dest = parseAssetValue(destValue);
+        const splitToggle = tubeEl.querySelector("[data-tube-split]");
+        const drop = { enabled: splitToggle?.checked || false };
         if (!dest) {
-            await showAlert("Select destinations for all tubes.", {
-                title: "Missing destination",
-                tone: "danger",
-            });
-            return null;
+            if (drop.enabled) {
+                await showAlert("Select a destination for tubes you split.", {
+                    title: "Missing destination",
+                    tone: "danger",
+                });
+                return null;
+            }
+            // Skip unassigned tubes so users can distribute only the ones they choose.
+            continue;
         }
 
         const tubeFibers = fibers.filter(
             (fiber) => Number(fiber.tube_no) === tubeNo,
         );
-        const splitToggle = tubeEl.querySelector("[data-tube-split]");
-        const drop = { enabled: splitToggle?.checked || false };
         let dropPlan = null;
         if (drop.enabled) {
             const coreValue = Number(
@@ -7601,6 +7611,14 @@ async function buildDistributionPlanFromUI({ tubeEls, fibers, cable, closureId }
             fibers: tubeFibers,
             drop: dropPlan,
         });
+    }
+
+    if (!tubePlans.length) {
+        await showAlert("Select at least one tube destination to continue.", {
+            title: "No tubes selected",
+            tone: "danger",
+        });
+        return null;
     }
 
     return {
