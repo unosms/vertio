@@ -118,6 +118,7 @@ class BuildingController extends Controller
             'id' => $building->id,
             'name' => $building->name,
             'customers_count' => $building->customers_count,
+            'description' => $building->description,
             'connections' => $connections,
             'cables' => $cables->map(function ($cable) use ($fiberClosureMap) {
                 $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
@@ -184,6 +185,7 @@ class BuildingController extends Controller
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:255'],
             'customers_count' => ['required', 'integer', 'min:1', 'max:100000'],
+            'description' => ['nullable', 'string', 'max:2000'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
         ], [
@@ -199,6 +201,7 @@ class BuildingController extends Controller
         $b = new Building();
         $b->name = $data['name'] ?? null;
         $b->customers_count = (int)$data['customers_count'];
+        $b->description = $data['description'] ?? null;
         $driver = DB::getDriverName();
         if ($driver === 'pgsql') {
             $b->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
@@ -216,6 +219,7 @@ class BuildingController extends Controller
         $data = $request->validate([
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ], [
             'lng.required' => 'lng is required',
             'lng.numeric' => 'lng must be numeric',
@@ -232,6 +236,9 @@ class BuildingController extends Controller
         } else {
             $building->lng = $lng;
             $building->lat = $lat;
+        }
+        if (array_key_exists('description', $data)) {
+            $building->description = $data['description'];
         }
 
         $building->save();

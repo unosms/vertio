@@ -117,6 +117,7 @@ class ManholeController extends Controller
         return response()->json([
             'id' => $manhole->id,
             'name' => $manhole->name,
+            'description' => $manhole->description,
             'connections' => $connections,
             'cables' => $cables->map(function ($cable) use ($fiberClosureMap) {
                 $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
@@ -182,6 +183,7 @@ class ManholeController extends Controller
     {
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
         ], [
@@ -196,6 +198,7 @@ class ManholeController extends Controller
 
         $m = new Manhole();
         $m->name = $data['name'] ?? null;
+        $m->description = $data['description'] ?? null;
         $driver = DB::getDriverName();
         if ($driver === 'pgsql') {
             $m->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
@@ -213,6 +216,7 @@ class ManholeController extends Controller
         $data = $request->validate([
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ], [
             'lng.required' => 'lng is required',
             'lng.numeric' => 'lng must be numeric',
@@ -229,6 +233,9 @@ class ManholeController extends Controller
         } else {
             $manhole->lng = $lng;
             $manhole->lat = $lat;
+        }
+        if (array_key_exists('description', $data)) {
+            $manhole->description = $data['description'];
         }
 
         $manhole->save();

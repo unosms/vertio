@@ -104,25 +104,25 @@ class MapController extends Controller
     {
         $driver = DB::getDriverName();
         if ($driver === 'pgsql') {
-            $sites = DB::select("SELECT id, name, type, ST_AsGeoJSON(geom)::json as geo FROM sites");
-            $manholes = DB::select("SELECT id, name, ST_AsGeoJSON(geom)::json as geo FROM manholes");
-            $towers = DB::select("SELECT id, name, ST_AsGeoJSON(geom)::json as geo FROM towers");
-            $buildings = DB::select("SELECT id, name, customers_count, ST_AsGeoJSON(geom)::json as geo FROM buildings");
+            $sites = DB::select("SELECT id, name, type, description, ST_AsGeoJSON(geom)::json as geo FROM sites");
+            $manholes = DB::select("SELECT id, name, description, ST_AsGeoJSON(geom)::json as geo FROM manholes");
+            $towers = DB::select("SELECT id, name, description, ST_AsGeoJSON(geom)::json as geo FROM towers");
+            $buildings = DB::select("SELECT id, name, customers_count, description, ST_AsGeoJSON(geom)::json as geo FROM buildings");
             $cables = DB::select("SELECT id, name, fiber_count, tube_count, a_type, a_id, b_type, b_id, ST_AsGeoJSON(geom)::json as geo FROM cables");
         } else {
-            $sites = DB::table('sites')->select('id', 'name', 'type', 'lng', 'lat')->get();
+            $sites = DB::table('sites')->select('id', 'name', 'type', 'description', 'lng', 'lat')->get();
             foreach ($sites as $row) {
                 $row->geo = $this->pointGeometry($row->lng, $row->lat);
             }
-            $manholes = DB::table('manholes')->select('id', 'name', 'lng', 'lat')->get();
+            $manholes = DB::table('manholes')->select('id', 'name', 'description', 'lng', 'lat')->get();
             foreach ($manholes as $row) {
                 $row->geo = $this->pointGeometry($row->lng, $row->lat);
             }
-            $towers = DB::table('towers')->select('id', 'name', 'lng', 'lat')->get();
+            $towers = DB::table('towers')->select('id', 'name', 'description', 'lng', 'lat')->get();
             foreach ($towers as $row) {
                 $row->geo = $this->pointGeometry($row->lng, $row->lat);
             }
-            $buildings = DB::table('buildings')->select('id', 'name', 'customers_count', 'lng', 'lat')->get();
+            $buildings = DB::table('buildings')->select('id', 'name', 'customers_count', 'description', 'lng', 'lat')->get();
             foreach ($buildings as $row) {
                 $row->geo = $this->pointGeometry($row->lng, $row->lat);
             }
@@ -137,22 +137,26 @@ class MapController extends Controller
                 'id' => $r->id,
                 'name' => $r->name,
                 'type' => $r->type,
+                'description' => $r->description,
                 'kind' => 'SITE',
             ]),
             'manholes' => $this->featureCollection($manholes, fn($r) => [
                 'id' => $r->id,
                 'name' => $r->name,
+                'description' => $r->description,
                 'kind' => 'MANHOLE',
             ]),
             'towers' => $this->featureCollection($towers, fn($r) => [
                 'id' => $r->id,
                 'name' => $r->name,
+                'description' => $r->description,
                 'kind' => 'TOWER',
             ]),
             'buildings' => $this->featureCollection($buildings, fn($r) => [
                 'id' => $r->id,
                 'name' => $r->name,
                 'customers_count' => $r->customers_count,
+                'description' => $r->description,
                 'kind' => 'BUILDING',
             ]),
             'cables' => $this->featureCollection($cables, fn($r) => [

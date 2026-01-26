@@ -787,6 +787,7 @@ function buildHoverPopup(feature) {
     } else {
         rows += hoverRow("ID", id);
     }
+    rows += hoverRow("Description", props.description);
 
     const kindLabel = kind
         ? kind.replace("_", " ")
@@ -5953,29 +5954,11 @@ function renderCableCabinetCard(cable, options = {}) {
 
 function renderClosureCabinetCard(closure, labels) {
     const fibers = closure.fibers || [];
-    const splitters = closure.splitters || [];
     const typeInfo = getClosureTypeInfo(closure.type);
     const fiberGroups = groupFibersByCableTube(fibers);
     const fiberGroupsHtml = fiberGroups.length
         ? fiberGroups.map((group) => renderFiberGroup(group, closure.id)).join("")
         : '<div class="small">No fibers assigned yet.</div>';
-
-    const splittersHtml = splitters.length
-        ? splitters
-              .map((splitter) => {
-                  return `
-        <div class="splitter-item">
-          <div class="splitter-title">Splitter ${escapeHtml(splitter.ratio)} | In: ${escapeHtml(splitter.in_port_label)}</div>
-          <div class="panel-actions panel-actions--mini">
-            <button class="btn btn-inline" data-splitter-config="${splitter.id}" data-closure-id="${closure.id}">Configure outputs</button>
-            <button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete Splitter</button>
-          </div>
-          ${renderSplitterPorts(splitter, { includeInput: true, closureId: closure.id })}
-        </div>
-      `;
-              })
-              .join("")
-        : '<div class="small">No splitters yet.</div>';
 
     const cardTitle = closure.name || `${labels.singular}-${closure.id}`;
     return `
@@ -5985,7 +5968,7 @@ function renderClosureCabinetCard(closure, labels) {
             <div class="cabinet-card__title">${escapeHtml(cardTitle)} ${renderClosureTypeChip(closure.type)}</div>
           </div>
           <div class="cabinet-card__actions">
-            <div class="cabinet-card__stats">Fibers: ${fibers.length} | Splitters: ${splitters.length}</div>
+            <div class="cabinet-card__stats">Fibers: ${fibers.length}</div>
             <button class="btn btn-inline" data-closure-fiber-add="${closure.id}">Manage Fibers</button>
           </div>
         </div>
@@ -5994,25 +5977,12 @@ function renderClosureCabinetCard(closure, labels) {
           <div class="odf-tray panel-frame cabinet-closure__scope">
             <div class="panel-strip panel-strip--fiber">
               <div class="panel-strip__title">${escapeHtml(labels.singular)} Layout</div>
-              <div class="panel-strip__meta">Fibers: ${fibers.length} | Splitters: ${splitters.length}</div>
+              <div class="panel-strip__meta">Fibers: ${fibers.length}</div>
             </div>
             <div class="cabinet-closure__sections">
               <div class="cabinet-closure__section">
                 <div class="section-title">Fibers</div>
                 ${fiberGroupsHtml}
-              </div>
-              <div class="cabinet-closure__section">
-                <div class="section-title">Splitters</div>
-                <div class="panel-actions panel-actions--mini">
-                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:2">Add 1:2</button>
-                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:3">Add 1:3</button>
-                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:4">Add 1:4</button>
-                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:6">Add 1:6</button>
-                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:8">Add 1:8</button>
-                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:16">Add 1:16</button>
-                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:32">Add 1:32</button>
-                </div>
-                ${splittersHtml}
               </div>
             </div>
           </div>
@@ -6475,7 +6445,6 @@ function renderTowerCabinetModal(tower) {
       <div class="cabinet-meta__item">Cables: ${cables.length}</div>
       <div class="cabinet-meta__item">Boxes: ${closures.length}</div>
       <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
-      <div class="cabinet-meta__item">Splitters: ${stats.splitters}</div>
     `;
 
     const gridClass = cables.length
@@ -6494,7 +6463,7 @@ function renderTowerCabinetModal(tower) {
         : "";
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-hint">Drag a fiber onto another fiber to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -6565,7 +6534,6 @@ function renderManholeCabinetModal(manhole) {
       <div class="cabinet-meta__item">Cables: ${cables.length}</div>
       <div class="cabinet-meta__item">Closures: ${closures.length}</div>
       <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
-      <div class="cabinet-meta__item">Splitters: ${stats.splitters}</div>
     `;
 
     const gridClass = cables.length
@@ -6584,7 +6552,7 @@ function renderManholeCabinetModal(manhole) {
         : "";
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-hint">Drag a fiber onto another fiber to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -6656,7 +6624,6 @@ function renderBuildingCabinetModal(building) {
       <div class="cabinet-meta__item">Cables: ${cables.length}</div>
       <div class="cabinet-meta__item">Boxes: ${closures.length}</div>
       <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
-      <div class="cabinet-meta__item">Splitters: ${stats.splitters}</div>
     `;
 
     const gridClass = cables.length
@@ -6675,7 +6642,7 @@ function renderBuildingCabinetModal(building) {
         : "";
 
     contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber or a splitter port to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
+      <div class="cabinet-hint">Drag a fiber onto another fiber to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -7053,6 +7020,13 @@ function renderSimpleNameFormMarkup(options = {}) {
     const value = options.value || "";
     const hint = options.hint || "";
     const required = options.required ? '<span class="form-required">*</span>' : "";
+    const showDescription = !!options.showDescription;
+    const descriptionLabel = options.descriptionLabel || "Description";
+    const descriptionPlaceholder =
+        options.descriptionPlaceholder || "Optional description";
+    const descriptionHint =
+        options.descriptionHint || "Optional details for this asset.";
+    const descriptionValue = options.descriptionValue || "";
     const saveText = options.saveText || "Save";
     const cancelText = options.cancelText || "Cancel";
     const subtitleHtml = subtitle
@@ -7060,6 +7034,19 @@ function renderSimpleNameFormMarkup(options = {}) {
         : "";
     const hintHtml = hint ? `<div class="form-hint">${escapeHtml(hint)}</div>` : "";
     const chipHtml = chip ? `<span class="form-chip">${escapeHtml(chip)}</span>` : "";
+    const descriptionHtml = showDescription
+        ? `
+            <div class="form-field">
+              <label class="form-label" for="form-modal-description">${escapeHtml(
+                  descriptionLabel,
+              )}</label>
+              <textarea id="form-modal-description" rows="3" placeholder="${escapeHtml(
+                  descriptionPlaceholder,
+              )}">${escapeHtml(descriptionValue)}</textarea>
+              <div class="form-hint">${escapeHtml(descriptionHint)}</div>
+            </div>
+        `
+        : "";
 
     return `
       <div class="asset-form asset-form--modal">
@@ -7077,6 +7064,7 @@ function renderSimpleNameFormMarkup(options = {}) {
               <input id="form-modal-name" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(value)}" />
               ${hintHtml}
             </div>
+            ${descriptionHtml}
             <div class="form-actions">
               <button class="btn" id="form-modal-save" type="button">${escapeHtml(saveText)}</button>
               <button class="btn btn-ghost" id="form-modal-cancel" type="button">${escapeHtml(cancelText)}</button>
@@ -9474,6 +9462,9 @@ function renderSiteDetails(site) {
               })
               .join("")
         : '<div class="small">No OLTs yet.</div>';
+    const siteDescription = site.description
+        ? `<div class="small">${escapeHtml(site.description)}</div>`
+        : "";
 
     detailsEl.innerHTML = `
       <div class="details-header">
@@ -9490,6 +9481,7 @@ function renderSiteDetails(site) {
         <div>ID: ${site.id}</div>
         <div>Type: ${escapeHtml(site.type)}</div>
       </div>
+      ${siteDescription}
       <div class="detail-actions">
         <div class="action-block">
           <div class="action-block__head">
@@ -9927,8 +9919,6 @@ function renderClosureList(closures, labels) {
     }
     return closures
         .map((closure) => {
-            const splitters = closure.splitters || [];
-            const splitterCount = splitters.length;
             const portCount = getClosurePortCount(closure);
             const name = closure.name || `${labels.singular}-${closure.id}`;
             const typeChip = renderClosureTypeChip(closure.type);
@@ -9936,7 +9926,7 @@ function renderClosureList(closures, labels) {
         <div class="odf-item">
           <div>
             <div><b>${escapeHtml(name)}</b> ${typeChip}</div>
-            <div class="small">Splitters: ${splitterCount} | Ports: ${portCount}</div>
+            <div class="small">Ports: ${portCount}</div>
           </div>
           <div class="row">
             <button class="btn btn-inline" data-closure-view="${closure.id}">View</button>
@@ -9952,30 +9942,11 @@ function renderClosureView(closure, labels) {
     const viewEl = document.getElementById("closure-view");
     if (!viewEl) return;
     if (!closure) {
-        viewEl.innerHTML = `<div class="small">Select a ${labels.singular.toLowerCase()} to view splitters and ports.</div>`;
+        viewEl.innerHTML = `<div class="small">Select a ${labels.singular.toLowerCase()} to view details.</div>`;
         return;
     }
 
-    const splitters = closure.splitters || [];
     const portCount = getClosurePortCount(closure);
-    const splittersHtml = splitters.length
-        ? splitters
-              .map((splitter) => {
-                  const ratio = escapeHtml(splitter.ratio);
-                  const inLabel = escapeHtml(splitter.in_port_label || "IN");
-                  return `
-        <div class="splitter-item">
-          <div class="splitter-title">Splitter ${ratio} | In: ${inLabel}</div>
-          <div class="panel-actions panel-actions--mini">
-            <button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete Splitter</button>
-          </div>
-          ${renderSplitterPorts(splitter, { includeInput: true, closureId: closure.id })}
-        </div>
-      `;
-              })
-              .join("")
-        : '<div class="small">No splitters yet.</div>';
-
     const name = closure.name || `${labels.singular}-${closure.id}`;
     const typeInfo = getClosureTypeInfo(closure.type);
     viewEl.innerHTML = `
@@ -9983,21 +9954,12 @@ function renderClosureView(closure, labels) {
       <div class="odf-meta">
         <div>ID: ${closure.id}</div>
         <div>Type: ${escapeHtml(typeInfo.label)} - ${escapeHtml(typeInfo.name)}</div>
-        <div>Splitters: ${splitters.length}</div>
         <div>Ports: ${portCount}</div>
       </div>
+      <div class="small">Splitters are managed via Drop & Split or Distribute.</div>
       <div class="panel-actions panel-actions--mini">
-        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:2">Add 1:2</button>
-        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:3">Add 1:3</button>
-        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:4">Add 1:4</button>
-        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:6">Add 1:6</button>
-        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:8">Add 1:8</button>
-        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:16">Add 1:16</button>
-        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:32">Add 1:32</button>
         <button class="btn btn-inline btn-danger" data-closure-delete="${closure.id}">Delete ${escapeHtml(labels.singular)}</button>
       </div>
-      <div class="section-title">Splitters</div>
-      ${splittersHtml}
     `;
 }
 
@@ -10093,6 +10055,9 @@ function renderManholeDetails(manhole) {
     const closuresHtml = renderClosureList(closures, labels);
 
     const manholeName = manhole.name || `Manhole-${manhole.id}`;
+    const manholeDescription = manhole.description
+        ? `<div class="small">${escapeHtml(manhole.description)}</div>`
+        : "";
     detailsEl.innerHTML = `
       <div class="details-header">
         <div>
@@ -10106,6 +10071,7 @@ function renderManholeDetails(manhole) {
       <div class="odf-meta">
         <div>ID: ${manhole.id}</div>
       </div>
+      ${manholeDescription}
       <div class="detail-actions">
         <div class="action-block">
           <div class="action-block__head">
@@ -10238,6 +10204,9 @@ function renderTowerDetails(tower) {
     const closuresHtml = renderClosureList(closures, labels);
 
     const towerName = tower.name || `Tower-${tower.id}`;
+    const towerDescription = tower.description
+        ? `<div class="small">${escapeHtml(tower.description)}</div>`
+        : "";
     detailsEl.innerHTML = `
       <div class="details-header">
         <div>
@@ -10251,6 +10220,7 @@ function renderTowerDetails(tower) {
       <div class="odf-meta">
         <div>ID: ${tower.id}</div>
       </div>
+      ${towerDescription}
       <div class="detail-actions">
         <div class="action-block">
           <div class="action-block__head">
@@ -10390,6 +10360,9 @@ function renderBuildingDetails(building) {
     const labels = { singular: "Box", plural: "Boxes" };
     const closuresHtml = renderClosureList(closures, labels);
     const name = building.name || `Building-${building.id}`;
+    const buildingDescription = building.description
+        ? `<div class="small">${escapeHtml(building.description)}</div>`
+        : "";
     detailsEl.innerHTML = `
       <div class="details-header">
         <div>
@@ -10404,6 +10377,7 @@ function renderBuildingDetails(building) {
         <div>ID: ${building.id}</div>
         <div>Customers: ${building.customers_count ?? "-"}</div>
       </div>
+      ${buildingDescription}
       <div class="detail-actions">
         <div class="action-block">
           <div class="action-block__head">
@@ -11296,6 +11270,11 @@ function assetCreateForm(kind, lngLat, options = {}) {
                     <input id="form-modal-customers" type="number" min="1" value="1" />
                     <div class="form-hint">Number of customers served by this building.</div>
                   </div>
+                  <div class="form-field">
+                    <label class="form-label" for="form-modal-description">Description</label>
+                    <textarea id="form-modal-description" rows="3" placeholder="Optional description"></textarea>
+                    <div class="form-hint">Optional details for this asset.</div>
+                  </div>
                   <div class="form-actions">
                     <button class="btn" id="form-modal-save" type="button">${escapeHtml(
                         config.saveText,
@@ -11319,12 +11298,14 @@ function assetCreateForm(kind, lngLat, options = {}) {
                 placeholder: config.placeholder,
                 hint: config.hint,
                 required: config.required,
+                showDescription: true,
                 saveText: config.saveText,
             }),
         });
     }
 
     const nameInput = document.getElementById("form-modal-name");
+    const descriptionInput = document.getElementById("form-modal-description");
     const customersInput = document.getElementById("form-modal-customers");
     const saveBtn = document.getElementById("form-modal-save");
     const cancelBtn = document.getElementById("form-modal-cancel");
@@ -11338,22 +11319,26 @@ function assetCreateForm(kind, lngLat, options = {}) {
     if (saveBtn) {
         saveBtn.onclick = async () => {
             const nameValue = nameInput?.value?.trim() || "";
+            const descriptionValue = descriptionInput?.value?.trim() || null;
             if (kind === "site") {
                 await api("/api/sites", "POST", {
                     name: nameValue || "New Site",
                     type: "SITE",
+                    description: descriptionValue,
                     lng: lngLat.lng,
                     lat: lngLat.lat,
                 });
             } else if (kind === "manhole") {
                 await api("/api/manholes", "POST", {
                     name: nameValue || null,
+                    description: descriptionValue,
                     lng: lngLat.lng,
                     lat: lngLat.lat,
                 });
             } else if (kind === "tower") {
                 await api("/api/towers", "POST", {
                     name: nameValue || null,
+                    description: descriptionValue,
                     lng: lngLat.lng,
                     lat: lngLat.lat,
                 });
@@ -11364,6 +11349,7 @@ function assetCreateForm(kind, lngLat, options = {}) {
                 );
                 await api("/api/buildings", "POST", {
                     name: nameValue || null,
+                    description: descriptionValue,
                     customers_count: Number.isFinite(customers) ? customers : 1,
                     lng: lngLat.lng,
                     lat: lngLat.lat,
@@ -12549,7 +12535,7 @@ function buildAssetSearchResults(term) {
             const props = feature?.properties || {};
             const id = Number(props.id);
             const name = props.name || `${group.label} ${id}`;
-            const extra = props.type || "";
+            const extra = [props.type, props.description].filter(Boolean).join(" ");
             const haystack = `${name} ${id} ${extra}`.toLowerCase();
             if (!haystack.includes(query)) {
                 return;

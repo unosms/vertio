@@ -17,6 +17,7 @@ class SiteController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'type' => ['nullable', 'string', 'max:50'],
+            'description' => ['nullable', 'string', 'max:2000'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
         ], [
@@ -32,6 +33,7 @@ class SiteController extends Controller
         $site = new Site();
         $site->name = $data['name'];
         $site->type = $data['type'] ?? 'SITE';
+        $site->description = $data['description'] ?? null;
 
         $driver = DB::getDriverName();
         if ($driver === 'pgsql') {
@@ -147,6 +149,7 @@ class SiteController extends Controller
             'id' => $site->id,
             'name' => $site->name,
             'type' => $site->type,
+            'description' => $site->description,
             'odfs' => $site->odfs->map(function ($odf) {
                 return [
                     'id' => $odf->id,
@@ -239,6 +242,7 @@ class SiteController extends Controller
         $data = $request->validate([
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ], [
             'lng.required' => 'lng is required',
             'lng.numeric' => 'lng must be numeric',
@@ -255,6 +259,9 @@ class SiteController extends Controller
         } else {
             $site->lng = $lng;
             $site->lat = $lat;
+        }
+        if (array_key_exists('description', $data)) {
+            $site->description = $data['description'];
         }
 
         $site->save();
