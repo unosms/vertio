@@ -1698,9 +1698,154 @@ function setTraceHighlight(highlight) {
     }
 }
 
+function geometryToPoint(geometry) {
+    if (!geometry || !geometry.type) return null;
+    if (geometry.type === "Point") {
+        return geometry;
+    }
+    if (geometry.type === "LineString") {
+        const coords = geometry.coordinates || [];
+        if (coords.length === 0) return null;
+        const mid = coords[Math.floor(coords.length / 2)];
+        return { type: "Point", coordinates: mid };
+    }
+    if (geometry.type === "MultiLineString") {
+        const line = (geometry.coordinates || [])[0] || [];
+        if (!line.length) return null;
+        const mid = line[Math.floor(line.length / 2)];
+        return { type: "Point", coordinates: mid };
+    }
+    if (geometry.type === "Polygon") {
+        const ring = (geometry.coordinates || [])[0] || [];
+        if (!ring.length) return null;
+        let sumX = 0;
+        let sumY = 0;
+        let count = 0;
+        ring.forEach((coord) => {
+            if (!Array.isArray(coord) || coord.length < 2) return;
+            sumX += Number(coord[0]);
+            sumY += Number(coord[1]);
+            count += 1;
+        });
+        if (!count) return null;
+        return { type: "Point", coordinates: [sumX / count, sumY / count] };
+    }
+    if (geometry.type === "MultiPolygon") {
+        const polygon = (geometry.coordinates || [])[0] || [];
+        const ring = polygon[0] || [];
+        if (!ring.length) return null;
+        let sumX = 0;
+        let sumY = 0;
+        let count = 0;
+        ring.forEach((coord) => {
+            if (!Array.isArray(coord) || coord.length < 2) return;
+            sumX += Number(coord[0]);
+            sumY += Number(coord[1]);
+            count += 1;
+        });
+        if (!count) return null;
+        return { type: "Point", coordinates: [sumX / count, sumY / count] };
+    }
+    return null;
+}
+
+function buildTraceAnnotationFeatures(trace) {
+    const nodes = trace?.nodes || trace?.path || [];
+    const edges = trace?.edges || [];
+    if (!nodes.length) {
+        return emptyFeatureCollection();
+    }
+
+    const labelMap = new Map();
+    const geometryMap = { ...traceNodeGeometry };
+    nodes.forEach((node) => {
+        const key = `${node.type}:${node.id}`;
+        const props = node.props || {};
+        const label = props.label || node.label || `${node.type} #${node.id}`;
+        labelMap.set(key, label);
+        if (props.geometry && !geometryMap[key]) {
+            geometryMap[key] = props.geometry;
+        }
+    });
+
+    const edgeLabels = {
+        patch: "Patch",
+        splice: "Splice",
+        split: "Split",
+        cable_end: "Cable",
+        terminate: "Terminate",
+    };
+
+    const annotations = new Map();
+    edges.forEach((edge) => {
+        const targetKey = `${edge.b.type}:${edge.b.id}`;
+        const nodeLabel =
+            labelMap.get(targetKey) || `${edge.b.type} #${edge.b.id}`;
+        const kindLabel = edgeLabels[edge.kind] || "Link";
+        let percent = null;
+        if (Number.isFinite(edge.percent)) {
+            percent = edge.percent;
+        } else if (edge.note) {
+            const match = String(edge.note).match(/(\d+(?:\.\d+)?)\s*%/);
+            if (match) {
+                percent = Number(match[1]);
+            }
+        }
+        let eventText = kindLabel;
+        if (Number.isFinite(percent)) {
+            eventText += ` ${percent}%`;
+        }
+        if (edge.note) {
+            eventText += ` - ${edge.note}`;
+        }
+        const label = `${nodeLabel}\n${eventText}`;
+        annotations.set(targetKey, {
+            label,
+            kind: edge.kind || "link",
+        });
+    });
+
+    if (trace?.start) {
+        const startKey = `${trace.start.type}:${trace.start.id}`;
+        if (!annotations.has(startKey)) {
+            const startLabel =
+                labelMap.get(startKey) ||
+                `${trace.start.type} #${trace.start.id}`;
+            annotations.set(startKey, {
+                label: `${startLabel}\nStart`,
+                kind: "start",
+            });
+        }
+    }
+
+    const features = [];
+    annotations.forEach((annotation, key) => {
+        const geometry = geometryMap[key];
+        const point = geometryToPoint(geometry);
+        if (!point) return;
+        features.push({
+            type: "Feature",
+            geometry: point,
+            properties: {
+                label: annotation.label,
+                kind: annotation.kind,
+            },
+        });
+    });
+
+    return { type: "FeatureCollection", features };
+}
+
+function setTraceAnnotations(trace) {
+    const source = map.getSource("trace-annotations");
+    if (!source) return;
+    source.setData(buildTraceAnnotationFeatures(trace));
+}
+
 function clearTrace() {
     traceNodeGeometry = {};
     setTraceHighlight(null);
+    setTraceAnnotations(null);
     const traceEl = document.getElementById("trace");
     if (traceEl) {
         traceEl.innerHTML = "";
@@ -3122,6 +3267,7 @@ async function runTrace(type, id) {
     const trace = await api(`/api/trace?type=${type}&id=${id}`);
     setTraceHighlight(trace.highlight);
     renderTraceResult(trace);
+    setTraceAnnotations(trace);
 }
 
 function bindTraceHandlers(container, options = {}) {
@@ -10393,6 +10539,50 @@ async function ensureLayers() {
                 "circle-color": "#f97316",
                 "circle-stroke-width": 2,
                 "circle-stroke-color": "#ffffff",
+            },
+        });
+    }
+
+    if (!map.getSource("trace-annotations")) {
+        map.addSource("trace-annotations", {
+            type: "geojson",
+            data: emptyFeatureCollection(),
+        });
+    }
+    if (!map.getLayer("trace-annotations")) {
+        map.addLayer({
+            id: "trace-annotations",
+            type: "symbol",
+            source: "trace-annotations",
+            layout: {
+                "text-field": ["get", "label"],
+                "text-size": 12,
+                "text-anchor": "top",
+                "text-offset": [0, 1.2],
+                "text-allow-overlap": true,
+                "text-ignore-placement": true,
+                "text-line-height": 1.2,
+            },
+            paint: {
+                "text-color": [
+                    "match",
+                    ["get", "kind"],
+                    "split",
+                    "#f59e0b",
+                    "splice",
+                    "#2563eb",
+                    "patch",
+                    "#10b981",
+                    "terminate",
+                    "#ef4444",
+                    "cable_end",
+                    "#6366f1",
+                    "start",
+                    "#0f172a",
+                    "#0f172a",
+                ],
+                "text-halo-color": "#ffffff",
+                "text-halo-width": 2,
             },
         });
     }
