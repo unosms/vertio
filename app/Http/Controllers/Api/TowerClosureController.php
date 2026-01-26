@@ -14,12 +14,17 @@ class TowerClosureController extends Controller
     public function store(Request $request, Tower $tower)
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255'],
+            'type' => ['nullable', 'in:FSB,FSSB,FCB,FCSB'],
         ]);
+
+        $type = strtoupper($data['type'] ?? 'FSB');
+        $name = ManholeClosure::nextNameForType($type);
 
         $closure = ManholeClosure::create([
             'tower_id' => $tower->id,
-            'name' => $data['name'],
+            'name' => $name,
+            'type' => $type,
         ]);
 
         return response()->json(['id' => $closure->id], 201);

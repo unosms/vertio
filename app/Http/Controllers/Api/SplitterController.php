@@ -15,13 +15,15 @@ class SplitterController extends Controller
     public function store(Request $request, ManholeClosure $closure)
     {
         $data = $request->validate([
-            'ratio' => ['required', 'in:1:2,1:4,1:8,1:16,1:32'],
+            'ratio' => ['required', 'in:1:2,1:3,1:4,1:6,1:8,1:16,1:32'],
             'in_port_label' => ['nullable', 'string', 'max:50'],
         ]);
 
         $ratioPorts = [
             '1:2' => 2,
+            '1:3' => 3,
             '1:4' => 4,
+            '1:6' => 6,
             '1:8' => 8,
             '1:16' => 16,
             '1:32' => 32,

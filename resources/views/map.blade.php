@@ -757,6 +757,11 @@
       color: #1d4ed8;
       border-color: rgba(37, 99, 235, 0.35);
     }
+    .chip--muted {
+      background: rgba(148, 163, 184, 0.15);
+      color: var(--muted);
+      border-color: rgba(148, 163, 184, 0.3);
+    }
     .panel-content {
       display: flex;
       flex-direction: column;
@@ -2294,6 +2299,11 @@
       background: var(--chip-bg);
       border: 1px solid var(--border);
       white-space: nowrap;
+    }
+    .cabinet-card__hint {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 10px;
     }
     .cabinet-card__body {
       display: flex;

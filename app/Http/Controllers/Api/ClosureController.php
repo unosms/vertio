@@ -44,6 +44,7 @@ class ClosureController extends Controller
                 SELECT
                     c.id,
                     c.name,
+                    c.type,
                     CASE
                         WHEN c.tower_id IS NOT NULL THEN 'TOWER'
                         WHEN c.manhole_id IS NOT NULL THEN 'MANHOLE'
@@ -63,6 +64,7 @@ class ClosureController extends Controller
                 return [
                     'id' => $row->id,
                     'name' => $row->name,
+                    'type' => $row->type,
                     'parent_type' => $row->parent_type,
                     'parent_id' => $row->parent_id,
                     'parent_name' => $row->parent_name,
@@ -80,6 +82,7 @@ class ClosureController extends Controller
             ->select(
                 'c.id',
                 'c.name',
+                'c.type',
                 'c.tower_id',
                 'c.manhole_id',
                 'c.building_id',
@@ -121,6 +124,7 @@ class ClosureController extends Controller
             return [
                 'id' => $row->id,
                 'name' => $row->name,
+                'type' => $row->type,
                 'parent_type' => $parentType,
                 'parent_id' => $parentId,
                 'parent_name' => $parentName,

@@ -14,12 +14,17 @@ class ManholeClosureController extends Controller
     public function store(Request $request, Manhole $manhole)
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255'],
+            'type' => ['nullable', 'in:FSB,FSSB,FCB,FCSB'],
         ]);
+
+        $type = strtoupper($data['type'] ?? 'FSB');
+        $name = ManholeClosure::nextNameForType($type);
 
         $closure = ManholeClosure::create([
             'manhole_id' => $manhole->id,
-            'name' => $data['name'],
+            'name' => $name,
+            'type' => $type,
         ]);
 
         return response()->json(['id' => $closure->id], 201);

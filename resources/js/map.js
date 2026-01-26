@@ -123,6 +123,40 @@ const BULK_DELETE_TYPES = [
     { kind: "tower", key: "towers", label: "Tower", endpoint: "/api/towers" },
     { kind: "building", key: "buildings", label: "Building", endpoint: "/api/buildings" },
 ];
+const CLOSURE_TYPES = [
+    {
+        value: "FSB",
+        label: "FSB",
+        name: "Fiber Splitter Box",
+        hint: "Split tubes only. Optional upstream to FSSB.",
+        allowSplice: false,
+        allowSplit: true,
+    },
+    {
+        value: "FSSB",
+        label: "FSSB",
+        name: "Fiber Split and Splice Box",
+        hint: "Split and splice. Can be used standalone or downstream.",
+        allowSplice: true,
+        allowSplit: true,
+    },
+    {
+        value: "FCB",
+        label: "FCB",
+        name: "Fiber Customer Box",
+        hint: "Splitter to serve customers (building).",
+        allowSplice: false,
+        allowSplit: true,
+    },
+    {
+        value: "FCSB",
+        label: "FCSB",
+        name: "Fiber Customer Splice Box",
+        hint: "Customer drops with an additional box.",
+        allowSplice: true,
+        allowSplit: true,
+    },
+];
 const CLUSTER_TYPES = [
     { key: "sites", kind: "site", pin: "pin-site", color: PIN_COLORS.site },
     {
@@ -3405,6 +3439,53 @@ function nextIncrementalName(prefix, names = [], options = {}) {
     return `${base}-${Math.max(count, 1)}`;
 }
 
+function normalizeClosureType(type) {
+    const info = getClosureTypeInfo(type);
+    return info?.value || "FSB";
+}
+
+function escapeRegex(value) {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function getNextBoxNameForType(type, closures = []) {
+    const normalized = normalizeClosureType(type);
+    const prefix = `BX-${normalized}-`;
+    const pattern = new RegExp(`^${escapeRegex(prefix)}(\\d+)$`, "i");
+    let max = 0;
+    (closures || []).forEach((item) => {
+        if (!item) {
+            return;
+        }
+        const entryType =
+            typeof item === "object" && item?.type
+                ? String(item.type).toUpperCase()
+                : null;
+        if (entryType && entryType !== normalized) {
+            return;
+        }
+        const name =
+            typeof item === "string"
+                ? item
+                : item?.name ?? item?.label ?? null;
+        if (!name) {
+            return;
+        }
+        const match = String(name).trim().match(pattern);
+        if (!match) {
+            return;
+        }
+        const num = Number.parseInt(match[1], 10);
+        if (!Number.isFinite(num)) {
+            return;
+        }
+        max = Math.max(max, num);
+    });
+    const next = max + 1;
+    const width = Math.max(3, String(next).length);
+    return `${prefix}${String(next).padStart(width, "0")}`;
+}
+
 function getExistingCableNames() {
     const features = mapFeatureData?.cables?.features || [];
     return features
@@ -3422,12 +3503,51 @@ function buildMetaLine(parts) {
         .join(" / ")}</div>`;
 }
 
+function ensureLocalFiberNumbers(fibers = []) {
+    if (!Array.isArray(fibers)) {
+        return fibers;
+    }
+    const groups = new Map();
+    fibers.forEach((fiber) => {
+        const tubeKey =
+            fiber?.tube_no ?? fiber?.tubeNo ?? fiber?.tube ?? "-";
+        if (!groups.has(tubeKey)) {
+            groups.set(tubeKey, []);
+        }
+        groups.get(tubeKey).push(fiber);
+    });
+    groups.forEach((list) => {
+        const sorted = [...list].sort((a, b) => {
+            const aNo = Number(a?.fiber_no ?? a?.fiberNo ?? 0);
+            const bNo = Number(b?.fiber_no ?? b?.fiberNo ?? 0);
+            return aNo - bNo;
+        });
+        sorted.forEach((fiber, index) => {
+            fiber.local_no = index + 1;
+        });
+    });
+    return fibers;
+}
+
+function getFiberDisplayNumber(fiber) {
+    const local = Number(fiber?.local_no ?? fiber?.localNo);
+    if (Number.isFinite(local) && local > 0) {
+        return local;
+    }
+    const raw = Number(fiber?.fiber_no ?? fiber?.fiberNo);
+    if (Number.isFinite(raw) && raw > 0) {
+        return raw;
+    }
+    return fiber?.fiber_no ?? fiber?.fiberNo ?? "-";
+}
+
 function formatFiberLabel(fiber) {
     const cableName =
         fiber.cable_name ||
         (fiber.cable_id ? `Cable ${fiber.cable_id}` : "Cable");
     const tubeLabel = fiber.tube_no ? `Tube ${fiber.tube_no}` : "Tube -";
-    return `${cableName} / ${tubeLabel} / Fiber ${fiber.fiber_no}`;
+    const coreNo = getFiberDisplayNumber(fiber);
+    return `${cableName} / ${tubeLabel} / Fiber ${coreNo}`;
 }
 
 function formatFiberOptionLabel(fiber) {
@@ -3473,6 +3593,9 @@ function groupFibersByCableTube(fibers) {
     const list = Array.from(groups.values());
     list.forEach((group) => {
         group.fibers.sort((a, b) => a.fiber_no - b.fiber_no);
+        group.fibers.forEach((fiber, index) => {
+            fiber.local_no = index + 1;
+        });
     });
     list.sort((a, b) => {
         const nameSort = a.cableName.localeCompare(b.cableName);
@@ -3774,7 +3897,7 @@ function promptClosureSelection(closures) {
         }
         const options = closures.map((closure) => ({
             value: closure.id,
-            label: closure.name || `Box-${closure.id}`,
+            label: formatClosureLabel(closure),
         }));
         openFormModal({
             eyebrow: "Splice",
@@ -3840,6 +3963,24 @@ function canAutoAssignFiber(a, b) {
 }
 
 async function ensureFiberAssignmentForConnection(a, b) {
+    if (a?.type === "FIBER" && b?.type === "FIBER") {
+        const existingClosureId = a.closureId || b.closureId || null;
+        if (existingClosureId) {
+            const rule = getClosureRuleById(existingClosureId);
+            if (!rule.allowSplice) {
+                await showAlert(
+                    `${rule.name} (${rule.label}) does not allow fiber splicing. Use FSSB or FCSB.`,
+                    {
+                        title: "Splicing blocked",
+                        tone: "danger",
+                        confirmText: "OK",
+                    },
+                );
+                return { proceed: false, skipConfirm: false, reload: false };
+            }
+        }
+    }
+
     const target = getAutoAssignFiberTarget(a, b);
     if (!target) {
         if (a?.type === "FIBER" && b?.type === "FIBER" && !a.closureId && !b.closureId) {
@@ -3852,7 +3993,18 @@ async function ensureFiberAssignmentForConnection(a, b) {
                 });
                 return { proceed: false, skipConfirm: false, reload: false };
             }
-            const closureId = await promptClosureSelection(closures);
+            const spliceClosures = closures.filter(
+                (closure) => getClosureTypeInfo(closure.type).allowSplice,
+            );
+            if (!spliceClosures.length) {
+                await showAlert("Add an FSSB or FCSB box to splice fibers.", {
+                    title: "No splice boxes",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return { proceed: false, skipConfirm: false, reload: false };
+            }
+            const closureId = await promptClosureSelection(spliceClosures);
             if (!closureId) {
                 return { proceed: false, skipConfirm: false, reload: false };
             }
@@ -5259,7 +5411,7 @@ async function loadClosureFiberOptions(closureId, selectEl) {
     selectEl.innerHTML = '<option value="">Loading...</option>';
     try {
         const data = await api(`/api/closures/${closureId}/fiber-options`);
-        const fibers = data.fibers || [];
+        const fibers = ensureLocalFiberNumbers(data.fibers || []);
         if (!fibers.length) {
             selectEl.innerHTML = '<option value="">No available fibers</option>';
             return;
@@ -5310,6 +5462,7 @@ function bindCabinetClosureActions(container, context) {
                 return;
             }
             const fibers = closure.fibers || [];
+            ensureLocalFiberNumbers(fibers);
             const detachOptions = fibers.length
                 ? fibers
                       .map((fiber) => {
@@ -5320,8 +5473,7 @@ function bindCabinetClosureActions(container, context) {
                 : '<option value="">No fibers assigned</option>';
             const fallbackName =
                 context.type === "manhole" ? "Closure" : "Box";
-            const closureName =
-                closure.name || `${fallbackName}-${closure.id}`;
+            const closureName = formatClosureLabel(closure);
 
             openFormModal({
                 eyebrow: "Manage Fibers",
@@ -5713,7 +5865,8 @@ function renderFiberGroup(group, closureId, options = {}) {
             const label = formatFiberLabel(fiber);
             const swatch = resolveSwatchColor(fiber.color);
             const status = isPortConnected("FIBER", fiber.id) ? "used" : "free";
-            return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}"><span class="port-num">${fiber.fiber_no}</span></div>`;
+            const coreNo = getFiberDisplayNumber(fiber);
+            return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}"><span class="port-num">${coreNo}</span></div>`;
         })
         .join("");
 
@@ -5801,6 +5954,7 @@ function renderCableCabinetCard(cable, options = {}) {
 function renderClosureCabinetCard(closure, labels) {
     const fibers = closure.fibers || [];
     const splitters = closure.splitters || [];
+    const typeInfo = getClosureTypeInfo(closure.type);
     const fiberGroups = groupFibersByCableTube(fibers);
     const fiberGroupsHtml = fiberGroups.length
         ? fiberGroups.map((group) => renderFiberGroup(group, closure.id)).join("")
@@ -5828,13 +5982,14 @@ function renderClosureCabinetCard(closure, labels) {
       <article class="cabinet-card cabinet-card--closure" data-closure-id="${closure.id}">
         <div class="cabinet-card__head">
           <div>
-            <div class="cabinet-card__title">${escapeHtml(cardTitle)}</div>
+            <div class="cabinet-card__title">${escapeHtml(cardTitle)} ${renderClosureTypeChip(closure.type)}</div>
           </div>
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Fibers: ${fibers.length} | Splitters: ${splitters.length}</div>
             <button class="btn btn-inline" data-closure-fiber-add="${closure.id}">Manage Fibers</button>
           </div>
         </div>
+        <div class="cabinet-card__hint">Type: ${escapeHtml(typeInfo.label)} - ${escapeHtml(typeInfo.hint)}</div>
         <div class="cabinet-card__body">
           <div class="odf-tray panel-frame cabinet-closure__scope">
             <div class="panel-strip panel-strip--fiber">
@@ -5850,7 +6005,9 @@ function renderClosureCabinetCard(closure, labels) {
                 <div class="section-title">Splitters</div>
                 <div class="panel-actions panel-actions--mini">
                   <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:2">Add 1:2</button>
+                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:3">Add 1:3</button>
                   <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:4">Add 1:4</button>
+                  <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:6">Add 1:6</button>
                   <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:8">Add 1:8</button>
                   <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:16">Add 1:16</button>
                   <button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="1:32">Add 1:32</button>
@@ -5865,7 +6022,7 @@ function renderClosureCabinetCard(closure, labels) {
 }
 
 function buildClosureFiberOptions(closure, selectedId) {
-    const fibers = closure?.fibers || [];
+    const fibers = ensureLocalFiberNumbers(closure?.fibers || []);
     if (!fibers.length) {
         return '<option value="">No fibers</option>';
     }
@@ -5985,7 +6142,7 @@ async function openSplitterOutputConfig(closureId, splitterId) {
         eyebrow: "Splitter outputs",
         title: "Configure outputs",
         content: renderSplitterOutputConfigMarkup({
-            closureName: closure.name || `Box-${closure.id}`,
+            closureName: formatClosureLabel(closure),
             splitter,
             outputs,
         }),
@@ -7268,7 +7425,9 @@ function renderPlannerTubeDetail(group, assetOptions) {
               <label class="form-label">Splitter ratio</label>
               <select data-tube-ratio>
                 <option value="1:2">1:2</option>
+                <option value="1:3">1:3</option>
                 <option value="1:4">1:4</option>
+                <option value="1:6">1:6</option>
                 <option value="1:8">1:8</option>
                 <option value="1:16">1:16</option>
                 <option value="1:32">1:32</option>
@@ -7435,7 +7594,7 @@ async function getDistributionPlannerData(cableId) {
     );
     const closureOptions = closures
         .map((closure) => {
-            const label = closure.name || `Box-${closure.id}`;
+            const label = formatClosureLabel(closure);
             return `<option value="${closure.id}">${escapeHtml(label)}</option>`;
         })
         .join("");
@@ -8461,13 +8620,13 @@ async function openDropFiberWizard(cableId) {
 
     const closureOptions = closures
         .map((closure) => {
-            const label = closure.name || `Box-${closure.id}`;
+            const label = formatClosureLabel(closure);
             return `<option value="${closure.id}">${escapeHtml(label)}</option>`;
         })
         .join("");
 
     const fiberOptions = buildFiberSelectOptions(fibers);
-    const ratioOptions = ["1:2", "1:4", "1:8", "1:16", "1:32"]
+    const ratioOptions = ["1:2", "1:3", "1:4", "1:6", "1:8", "1:16", "1:32"]
         .map((ratio) => `<option value="${ratio}">${ratio}</option>`)
         .join("");
     const colorOptions = FIBER_COLORS.map((color) => {
@@ -9654,6 +9813,114 @@ function getClosurePortCount(closure) {
     }, 0);
 }
 
+function renderClosureFormMarkup(options = {}) {
+    const title = options.title || "Create Box";
+    const subtitle = options.subtitle || "";
+    const nameValue = options.value || "";
+    const nameReadonly = options.nameReadonly ? " readonly" : "";
+    const nameRequired =
+        options.nameRequired === false
+            ? ""
+            : '<span class="form-required">*</span>';
+    const nameHint =
+        options.nameHint || "Use a short label for trace and inventory.";
+    const typeValue = options.typeValue || "FSB";
+    const chip = options.chip || "Box";
+    const subtitleHtml = subtitle
+        ? `<div class="form-subtitle">${escapeHtml(subtitle)}</div>`
+        : "";
+    const typeOptions = CLOSURE_TYPES.map((type) => {
+        const selected =
+            String(type.value) === String(typeValue) ? " selected" : "";
+        return `<option value="${type.value}"${selected}>${escapeHtml(
+            `${type.label} - ${type.name}`,
+        )}</option>`;
+    }).join("");
+    const hintInfo = getClosureTypeInfo(typeValue);
+
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">${escapeHtml(title)}</div>
+              ${subtitleHtml}
+            </div>
+            <span class="form-chip">${escapeHtml(chip)}</span>
+          </div>
+            <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="form-modal-name">Name${nameRequired}</label>
+              <input id="form-modal-name" placeholder="Box name"${nameReadonly} value="${escapeHtml(
+                  nameValue,
+              )}" />
+              <div class="form-hint">${escapeHtml(nameHint)}</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="form-modal-type">Box type</label>
+              <select id="form-modal-type">
+                ${typeOptions}
+              </select>
+              <div class="form-hint" id="closure-type-hint">${escapeHtml(
+                  `${hintInfo.label}: ${hintInfo.hint}`,
+              )}</div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="form-modal-save" type="button">Save Box</button>
+              <button class="btn btn-ghost" id="form-modal-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function bindClosureTypeHint(selectEl) {
+    if (!selectEl) return;
+    const hintEl = document.getElementById("closure-type-hint");
+    const update = () => {
+        if (!hintEl) return;
+        const info = getClosureTypeInfo(selectEl.value);
+        hintEl.textContent = `${info.label}: ${info.hint}`;
+    };
+    selectEl.addEventListener("change", update);
+    update();
+}
+
+function getClosureTypeInfo(type) {
+    const match = CLOSURE_TYPES.find(
+        (item) => item.value === String(type || "FSB"),
+    );
+    if (match) {
+        return match;
+    }
+    return CLOSURE_TYPES[0];
+}
+
+function formatClosureLabel(closure) {
+    if (!closure) return "Box";
+    const name = closure.name || `Box-${closure.id}`;
+    const type = closure.type || "FSB";
+    return `${name} (${type})`;
+}
+
+function renderClosureTypeChip(type) {
+    const info = getClosureTypeInfo(type);
+    return `<span class="chip chip--muted">${escapeHtml(
+        info.label,
+    )}</span>`;
+}
+
+function getClosureRuleById(closureId) {
+    if (!closureId) {
+        return getClosureTypeInfo("FSB");
+    }
+    const closure = getCabinetClosures().find(
+        (item) => Number(item.id) === Number(closureId),
+    );
+    return getClosureTypeInfo(closure?.type || "FSB");
+}
+
 function renderClosureList(closures, labels) {
     if (!closures.length) {
         return `<div class="small">No ${labels.plural.toLowerCase()} yet.</div>`;
@@ -9664,10 +9931,11 @@ function renderClosureList(closures, labels) {
             const splitterCount = splitters.length;
             const portCount = getClosurePortCount(closure);
             const name = closure.name || `${labels.singular}-${closure.id}`;
+            const typeChip = renderClosureTypeChip(closure.type);
             return `
         <div class="odf-item">
           <div>
-            <div><b>${escapeHtml(name)}</b></div>
+            <div><b>${escapeHtml(name)}</b> ${typeChip}</div>
             <div class="small">Splitters: ${splitterCount} | Ports: ${portCount}</div>
           </div>
           <div class="row">
@@ -9709,16 +9977,20 @@ function renderClosureView(closure, labels) {
         : '<div class="small">No splitters yet.</div>';
 
     const name = closure.name || `${labels.singular}-${closure.id}`;
+    const typeInfo = getClosureTypeInfo(closure.type);
     viewEl.innerHTML = `
-      <h4 class="section-title">${escapeHtml(name)}</h4>
+      <h4 class="section-title">${escapeHtml(name)} <span class="chip chip--muted">${escapeHtml(typeInfo.label)}</span></h4>
       <div class="odf-meta">
         <div>ID: ${closure.id}</div>
+        <div>Type: ${escapeHtml(typeInfo.label)} - ${escapeHtml(typeInfo.name)}</div>
         <div>Splitters: ${splitters.length}</div>
         <div>Ports: ${portCount}</div>
       </div>
       <div class="panel-actions panel-actions--mini">
         <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:2">Add 1:2</button>
+        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:3">Add 1:3</button>
         <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:4">Add 1:4</button>
+        <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:6">Add 1:6</button>
         <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:8">Add 1:8</button>
         <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:16">Add 1:16</button>
         <button class="btn btn-inline" data-closure-splitter="${closure.id}" data-ratio="1:32">Add 1:32</button>
@@ -9819,11 +10091,6 @@ function renderManholeDetails(manhole) {
     const closures = manhole.closures || [];
     const labels = { singular: "Closure", plural: "Closures" };
     const closuresHtml = renderClosureList(closures, labels);
-    const closureNameDefault = nextIncrementalName(
-        "Closure",
-        closures.map((closure) => closure.name),
-        { maxDigits: 5 },
-    );
 
     const manholeName = manhole.name || `Manhole-${manhole.id}`;
     detailsEl.innerHTML = `
@@ -9868,40 +10135,63 @@ function renderManholeDetails(manhole) {
 
     const addBtn = document.getElementById("closure-add-btn");
     if (addBtn) {
-        addBtn.onclick = () => {
+        addBtn.onclick = async () => {
+            const closureIndex = await ensureClosureSearchIndex();
+            const namePool =
+                Array.isArray(closureIndex) && closureIndex.length
+                    ? closureIndex
+                    : closures;
+            const defaultType = "FSB";
+            const defaultName = getNextBoxNameForType(defaultType, namePool);
             openFormModal({
                 eyebrow: "Create",
                 title: "Create Closure",
-                content: renderSimpleNameFormMarkup({
+                content: renderClosureFormMarkup({
                     title: "Create Closure",
                     subtitle: "Add a splice enclosure to this manhole.",
                     chip: "Closure",
-                    label: "Name",
-                    placeholder: "Closure name",
-                    value: closureNameDefault,
-                    hint: "Use a short label for trace and inventory.",
-                    required: true,
-                    saveText: "Save Closure",
+                    value: defaultName,
+                    typeValue: defaultType,
+                    nameReadonly: true,
+                    nameRequired: false,
+                    nameHint:
+                        "Auto-generated as BX-<TYPE>-###. Updates with the box type.",
                 }),
             });
 
             const nameInput = document.getElementById("form-modal-name");
+            const typeSelect = document.getElementById("form-modal-type");
             const saveBtn = document.getElementById("form-modal-save");
             const cancelBtn = document.getElementById("form-modal-cancel");
+            const updateName = () => {
+                const type = typeSelect?.value || defaultType;
+                if (nameInput) {
+                    nameInput.value = getNextBoxNameForType(type, namePool);
+                }
+            };
             if (nameInput) {
-                nameInput.focus();
-                nameInput.select();
+                nameInput.readOnly = true;
+                updateName();
+            }
+            bindClosureTypeHint(typeSelect);
+            if (typeSelect) {
+                typeSelect.addEventListener("change", updateName);
             }
             if (cancelBtn) {
                 cancelBtn.onclick = () => closeFormModal();
             }
             if (saveBtn) {
                 saveBtn.onclick = async () => {
+                    const type = typeSelect?.value || defaultType;
                     const name =
-                        nameInput?.value?.trim() || "Closure";
+                        nameInput?.value?.trim() ||
+                        getNextBoxNameForType(type, namePool);
                     await api(`/api/manholes/${manhole.id}/closures`, "POST", {
                         name,
+                        type,
                     });
+                    closureSearchIndex = null;
+                    closureSearchPromise = null;
                     await loadManholeDetails(manhole.id);
                     closeFormModal({ skipOnClose: true });
                 };
@@ -9946,11 +10236,6 @@ function renderTowerDetails(tower) {
     const closures = tower.closures || [];
     const labels = { singular: "Box", plural: "Boxes" };
     const closuresHtml = renderClosureList(closures, labels);
-    const boxNameDefault = nextIncrementalName(
-        "Box",
-        closures.map((closure) => closure.name),
-        { maxDigits: 5 },
-    );
 
     const towerName = tower.name || `Tower-${tower.id}`;
     detailsEl.innerHTML = `
@@ -9996,39 +10281,63 @@ function renderTowerDetails(tower) {
 
     const addBtn = document.getElementById("tower-closure-add-btn");
     if (addBtn) {
-        addBtn.onclick = () => {
+        addBtn.onclick = async () => {
+            const closureIndex = await ensureClosureSearchIndex();
+            const namePool =
+                Array.isArray(closureIndex) && closureIndex.length
+                    ? closureIndex
+                    : closures;
+            const defaultType = "FSB";
+            const defaultName = getNextBoxNameForType(defaultType, namePool);
             openFormModal({
                 eyebrow: "Create",
                 title: "Create Box",
-                content: renderSimpleNameFormMarkup({
+                content: renderClosureFormMarkup({
                     title: "Create Box",
                     subtitle: "Add a fiber box mounted on this tower.",
                     chip: "Box",
-                    label: "Name",
-                    placeholder: "Box name",
-                    value: boxNameDefault,
-                    hint: "Use a short label for trace and inventory.",
-                    required: true,
-                    saveText: "Save Box",
+                    value: defaultName,
+                    typeValue: defaultType,
+                    nameReadonly: true,
+                    nameRequired: false,
+                    nameHint:
+                        "Auto-generated as BX-<TYPE>-###. Updates with the box type.",
                 }),
             });
 
             const nameInput = document.getElementById("form-modal-name");
+            const typeSelect = document.getElementById("form-modal-type");
             const saveBtn = document.getElementById("form-modal-save");
             const cancelBtn = document.getElementById("form-modal-cancel");
+            const updateName = () => {
+                const type = typeSelect?.value || defaultType;
+                if (nameInput) {
+                    nameInput.value = getNextBoxNameForType(type, namePool);
+                }
+            };
             if (nameInput) {
-                nameInput.focus();
-                nameInput.select();
+                nameInput.readOnly = true;
+                updateName();
+            }
+            bindClosureTypeHint(typeSelect);
+            if (typeSelect) {
+                typeSelect.addEventListener("change", updateName);
             }
             if (cancelBtn) {
                 cancelBtn.onclick = () => closeFormModal();
             }
             if (saveBtn) {
                 saveBtn.onclick = async () => {
-                    const name = nameInput?.value?.trim() || "Box";
+                    const type = typeSelect?.value || defaultType;
+                    const name =
+                        nameInput?.value?.trim() ||
+                        getNextBoxNameForType(type, namePool);
                     await api(`/api/towers/${tower.id}/closures`, "POST", {
                         name,
+                        type,
                     });
+                    closureSearchIndex = null;
+                    closureSearchPromise = null;
                     await loadTowerDetails(tower.id);
                     closeFormModal({ skipOnClose: true });
                 };
@@ -10080,11 +10389,6 @@ function renderBuildingDetails(building) {
     const closures = building.closures || [];
     const labels = { singular: "Box", plural: "Boxes" };
     const closuresHtml = renderClosureList(closures, labels);
-    const boxNameDefault = nextIncrementalName(
-        "Box",
-        closures.map((closure) => closure.name),
-        { maxDigits: 5 },
-    );
     const name = building.name || `Building-${building.id}`;
     detailsEl.innerHTML = `
       <div class="details-header">
@@ -10129,39 +10433,63 @@ function renderBuildingDetails(building) {
 
     const addBtn = document.getElementById("building-closure-add-btn");
     if (addBtn) {
-        addBtn.onclick = () => {
+        addBtn.onclick = async () => {
+            const closureIndex = await ensureClosureSearchIndex();
+            const namePool =
+                Array.isArray(closureIndex) && closureIndex.length
+                    ? closureIndex
+                    : closures;
+            const defaultType = "FCB";
+            const defaultName = getNextBoxNameForType(defaultType, namePool);
             openFormModal({
                 eyebrow: "Create",
                 title: "Create Box",
-                content: renderSimpleNameFormMarkup({
+                content: renderClosureFormMarkup({
                     title: "Create Box",
                     subtitle: "Add a fiber box inside this building.",
                     chip: "Box",
-                    label: "Name",
-                    placeholder: "Box name",
-                    value: boxNameDefault,
-                    hint: "Use a short label for trace and inventory.",
-                    required: true,
-                    saveText: "Save Box",
+                    value: defaultName,
+                    typeValue: defaultType,
+                    nameReadonly: true,
+                    nameRequired: false,
+                    nameHint:
+                        "Auto-generated as BX-<TYPE>-###. Updates with the box type.",
                 }),
             });
 
             const nameInput = document.getElementById("form-modal-name");
+            const typeSelect = document.getElementById("form-modal-type");
             const saveBtn = document.getElementById("form-modal-save");
             const cancelBtn = document.getElementById("form-modal-cancel");
+            const updateName = () => {
+                const type = typeSelect?.value || defaultType;
+                if (nameInput) {
+                    nameInput.value = getNextBoxNameForType(type, namePool);
+                }
+            };
             if (nameInput) {
-                nameInput.focus();
-                nameInput.select();
+                nameInput.readOnly = true;
+                updateName();
+            }
+            bindClosureTypeHint(typeSelect);
+            if (typeSelect) {
+                typeSelect.addEventListener("change", updateName);
             }
             if (cancelBtn) {
                 cancelBtn.onclick = () => closeFormModal();
             }
             if (saveBtn) {
                 saveBtn.onclick = async () => {
-                    const name = nameInput?.value?.trim() || "Box";
+                    const type = typeSelect?.value || defaultType;
+                    const name =
+                        nameInput?.value?.trim() ||
+                        getNextBoxNameForType(type, namePool);
                     await api(`/api/buildings/${building.id}/closures`, "POST", {
                         name,
+                        type,
                     });
+                    closureSearchIndex = null;
+                    closureSearchPromise = null;
                     await loadBuildingDetails(building.id);
                     closeFormModal({ skipOnClose: true });
                 };
@@ -10214,7 +10542,7 @@ function renderCableDetails(cable) {
         return;
     }
 
-    const fibers = cable.fibers || [];
+    const fibers = ensureLocalFiberNumbers(cable.fibers || []);
     const tubes = cable.tubes || [];
     const fiberOptions = fibers.length
         ? fibers
@@ -10223,7 +10551,8 @@ function renderCableDetails(cable) {
                   const tubeLabel = fiber.tube_no
                       ? `Tube ${fiber.tube_no} / `
                       : "";
-                  return `<option value="${fiber.id}">${tubeLabel}Fiber ${fiber.fiber_no}${color}</option>`;
+                  const coreNo = getFiberDisplayNumber(fiber);
+                  return `<option value="${fiber.id}">${tubeLabel}Fiber ${coreNo}${color}</option>`;
               })
               .join("")
         : "";
@@ -10239,7 +10568,9 @@ function renderCableDetails(cable) {
     const tubesHtml = tubes.length
         ? tubes
               .map((tube) => {
-                  const fibersList = tube.fibers || [];
+                  const fibersList = ensureLocalFiberNumbers(
+                      tube.fibers || [],
+                  );
                   const tubeSwatch = getStandardTubeSwatch(tube.tube_no);
                   const swatch = tubeSwatch.value;
                   const tubeLabel = tube.tube_no ?? "-";
@@ -10250,10 +10581,11 @@ function renderCableDetails(cable) {
                                 const fiberSwatch = resolveSwatchColor(
                                     fiber.color,
                                 );
-                                const title = `Trace Fiber ${fiber.fiber_no}${
+                                const coreNo = getFiberDisplayNumber(fiber);
+                                const title = `Trace Fiber ${coreNo}${
                                     fiber.color ? ` (${fiber.color})` : ""
                                 }`;
-                                return `<button class="fiber-chip" data-fiber-trace="${fiber.id}" style="--swatch: ${fiberSwatch}" title="${escapeHtml(title)}">F${fiber.fiber_no}</button>`;
+                                return `<button class="fiber-chip" data-fiber-trace="${fiber.id}" style="--swatch: ${fiberSwatch}" title="${escapeHtml(title)}">F${coreNo}</button>`;
                             })
                             .join("")
                       : '<div class="small">No cores in this tube.</div>';
@@ -11401,6 +11733,23 @@ async function handleConnectClick(type, id, label, closureId = null) {
         updateConnectStatus("Connection cancelled.");
         return;
     }
+    if (a.type === "FIBER" && b.type === "FIBER") {
+        const closureId = a.closureId || b.closureId;
+        const rule = getClosureRuleById(closureId);
+        if (!rule.allowSplice) {
+            await showAlert(
+                `${rule.name} (${rule.label}) does not allow fiber splicing. Use FSSB or FCSB for splicing.`,
+                {
+                    title: "Splicing blocked",
+                    tone: "danger",
+                    confirmText: "OK",
+                },
+            );
+            clearPendingConnection();
+            updateConnectStatus("Connection cancelled.");
+            return;
+        }
+    }
     if (!canAcceptConnection(a.type, a.id, b.type)) {
         await showAlert("This port already has a connection.", {
             title: "Port busy",
@@ -12239,7 +12588,7 @@ async function getLocalSearchResults(query) {
             if (!id) {
                 return;
             }
-            const name = closure.name || `Box ${id}`;
+            const name = formatClosureLabel(closure);
             const parentType = closure.parent_type
                 ? String(closure.parent_type).toLowerCase()
                 : "";

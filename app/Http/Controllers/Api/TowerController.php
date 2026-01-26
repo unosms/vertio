@@ -149,6 +149,7 @@ class TowerController extends Controller
                 return [
                     'id' => $closure->id,
                     'name' => $closure->name,
+                    'type' => $closure->type,
                     'fibers' => $closure->fibers->map(function ($fiber) {
                         return [
                             'id' => $fiber->id,
