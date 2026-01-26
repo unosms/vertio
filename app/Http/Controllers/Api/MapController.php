@@ -103,6 +103,22 @@ class MapController extends Controller
     public function features()
     {
         $driver = DB::getDriverName();
+        $closures = DB::table('closures')
+            ->select('id', 'name', 'tower_id', 'manhole_id', 'building_id')
+            ->get();
+        $towerBoxes = [];
+        $manholeBoxes = [];
+        $buildingBoxes = [];
+        foreach ($closures as $closure) {
+            $label = $closure->name ?: 'Box-' . $closure->id;
+            if ($closure->tower_id) {
+                $towerBoxes[$closure->tower_id][] = $label;
+            } elseif ($closure->manhole_id) {
+                $manholeBoxes[$closure->manhole_id][] = $label;
+            } elseif ($closure->building_id) {
+                $buildingBoxes[$closure->building_id][] = $label;
+            }
+        }
         if ($driver === 'pgsql') {
             $sites = DB::select("SELECT id, name, type, description, ST_AsGeoJSON(geom)::json as geo FROM sites");
             $manholes = DB::select("SELECT id, name, description, ST_AsGeoJSON(geom)::json as geo FROM manholes");
@@ -144,12 +160,16 @@ class MapController extends Controller
                 'id' => $r->id,
                 'name' => $r->name,
                 'description' => $r->description,
+                'closures_count' => count($manholeBoxes[$r->id] ?? []),
+                'closures_names' => $manholeBoxes[$r->id] ?? [],
                 'kind' => 'MANHOLE',
             ]),
             'towers' => $this->featureCollection($towers, fn($r) => [
                 'id' => $r->id,
                 'name' => $r->name,
                 'description' => $r->description,
+                'closures_count' => count($towerBoxes[$r->id] ?? []),
+                'closures_names' => $towerBoxes[$r->id] ?? [],
                 'kind' => 'TOWER',
             ]),
             'buildings' => $this->featureCollection($buildings, fn($r) => [
@@ -157,6 +177,8 @@ class MapController extends Controller
                 'name' => $r->name,
                 'customers_count' => $r->customers_count,
                 'description' => $r->description,
+                'closures_count' => count($buildingBoxes[$r->id] ?? []),
+                'closures_names' => $buildingBoxes[$r->id] ?? [],
                 'kind' => 'BUILDING',
             ]),
             'cables' => $this->featureCollection($cables, fn($r) => [

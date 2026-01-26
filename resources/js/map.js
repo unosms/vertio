@@ -744,6 +744,22 @@ function hoverRow(label, value) {
     `;
 }
 
+function formatNameList(list, limit = 5) {
+    if (!Array.isArray(list) || !list.length) {
+        return "";
+    }
+    const names = list.filter(Boolean).map((item) => String(item));
+    if (!names.length) {
+        return "";
+    }
+    const shown = names.slice(0, limit);
+    const extra = names.length - shown.length;
+    if (extra > 0) {
+        return `${shown.join(", ")} +${extra} more`;
+    }
+    return shown.join(", ");
+}
+
 function buildHoverPopup(feature) {
     const props = feature?.properties || {};
     const kind = String(props.kind || "").toUpperCase();
@@ -769,11 +785,26 @@ function buildHoverPopup(feature) {
         rows += hoverRow("Type", props.type);
     } else if (kind === "MANHOLE") {
         rows += hoverRow("ID", id);
+        rows += hoverRow("Boxes", props.closures_count);
+        const list = formatNameList(props.closures_names);
+        if (list) {
+            rows += hoverRow("Box list", list);
+        }
     } else if (kind === "TOWER") {
         rows += hoverRow("ID", id);
+        rows += hoverRow("Boxes", props.closures_count);
+        const list = formatNameList(props.closures_names);
+        if (list) {
+            rows += hoverRow("Box list", list);
+        }
     } else if (kind === "BUILDING") {
         rows += hoverRow("ID", id);
         rows += hoverRow("Customers", props.customers_count);
+        rows += hoverRow("Boxes", props.closures_count);
+        const list = formatNameList(props.closures_names);
+        if (list) {
+            rows += hoverRow("Box list", list);
+        }
     } else if (kind === "CABLE") {
         rows += hoverRow("ID", id);
         rows += hoverRow("Fibers", props.fiber_count);
@@ -7394,11 +7425,11 @@ function renderPlannerTubeDetail(group, assetOptions) {
           </div>
         </div>
         <div class="form-field">
-          <label class="form-label">Continue to</label>
+          <label class="form-label">Continue to (optional)</label>
           <select data-tube-dest>
             ${assetOptions}
           </select>
-          <div class="form-hint">Remaining cores will continue to this destination.</div>
+          <div class="form-hint">Leave empty to split only. Remaining cores will continue to this destination.</div>
           <div class="planner-tube__assigned" data-tube-assigned>Select destination or drop on the map.</div>
         </div>
         <div class="planner-tube__split" data-tube-split-fields>
@@ -7623,7 +7654,7 @@ async function getDistributionPlannerData(cableId) {
     };
 }
 
-function updatePlannerTubeAssignment(tubeEl, dest) {
+function updatePlannerTubeAssignment(tubeEl, dest, options = {}) {
     if (!tubeEl) {
         return;
     }
@@ -7631,9 +7662,12 @@ function updatePlannerTubeAssignment(tubeEl, dest) {
     if (!assignedEl) {
         return;
     }
+    const splitOnly = options.splitOnly === true;
     if (!dest) {
-        assignedEl.textContent = "Select destination or drop on the map.";
-        tubeEl.classList.remove("is-assigned");
+        assignedEl.textContent = splitOnly
+            ? "Split only (no tube route)."
+            : "Select destination or drop on the map.";
+        tubeEl.classList.toggle("is-assigned", splitOnly);
         return;
     }
     const label = formatAssetLabel(dest.type.toLowerCase(), dest.id);
@@ -7721,14 +7755,18 @@ function bindDistributionPlannerFields(container, assetOptions, options = {}) {
         };
         const syncAssigned = () => {
             const dest = parseAssetValue(destSelect?.value || "");
-            updatePlannerTubeAssignment(tubeEl, dest);
+            const splitOnly = !dest && !!splitToggle?.checked;
+            updatePlannerTubeAssignment(tubeEl, dest, { splitOnly });
             if (onAssignmentChange) {
                 onAssignmentChange();
             }
         };
 
         if (splitToggle) {
-            splitToggle.onchange = () => updateSplitVisibility();
+            splitToggle.onchange = () => {
+                updateSplitVisibility();
+                syncAssigned();
+            };
         }
         if (ratioSelect && outputList) {
             ratioSelect.onchange = () => {
@@ -7811,6 +7849,7 @@ function updatePlannerLaneAssignments(container) {
         const tubeNo = detail.getAttribute("data-tube-no");
         const destSelect = detail.querySelector("[data-tube-dest]");
         const dest = parseAssetValue(destSelect?.value || "");
+        const splitToggle = detail.querySelector("[data-tube-split]");
         let laneType = dest?.type ? dest.type.toLowerCase() : null;
         if (!laneType) {
             laneType = detail.dataset.lane || null;
@@ -7830,6 +7869,8 @@ function updatePlannerLaneAssignments(container) {
             } else {
                 hintText = `${dest.type} #${dest.id}`;
             }
+        } else if (splitToggle?.checked) {
+            hintText = "Split only";
         } else if (laneType) {
             hintText = `Choose ${laneType.charAt(0).toUpperCase()}${laneType.slice(1)}`;
         }
@@ -7999,15 +8040,11 @@ async function buildDistributionPlanFromUI({ tubeEls, fibers, cable, closureId }
         const splitToggle = tubeEl.querySelector("[data-tube-split]");
         const drop = { enabled: splitToggle?.checked || false };
         if (!dest) {
-            if (drop.enabled) {
-                await showAlert("Select a destination for tubes you split.", {
-                    title: "Missing destination",
-                    tone: "danger",
-                });
-                return null;
+            if (!drop.enabled) {
+                // Skip unassigned tubes so users can distribute only the ones they choose.
+                continue;
             }
-            // Skip unassigned tubes so users can distribute only the ones they choose.
-            continue;
+            // Allow split-only routing with no tube destination.
         }
 
         const tubeFibers = fibers.filter(
@@ -8084,14 +8121,14 @@ async function buildDistributionPlanFromUI({ tubeEls, fibers, cable, closureId }
 
         tubePlans.push({
             tubeNo,
-            dest,
+            dest: dest || null,
             fibers: tubeFibers,
             drop: dropPlan,
         });
     }
 
     if (!tubePlans.length) {
-        await showAlert("Select at least one tube destination to continue.", {
+        await showAlert("Select at least one tube destination or split a core.", {
             title: "No tubes selected",
             tone: "danger",
         });
@@ -9053,29 +9090,31 @@ async function startDistributionPlan(plan) {
     };
 
     for (const [index, tubePlan] of plan.tubePlans.entries()) {
-        if (
-            tubePlan.dest.type === start.type &&
-            Number(tubePlan.dest.id) === Number(start.id)
-        ) {
-            await showAlert(
-                "Destination cannot be the same as the current asset.",
-                {
-                    title: "Planner",
-                    tone: "danger",
-                },
+        if (tubePlan.dest) {
+            if (
+                tubePlan.dest.type === start.type &&
+                Number(tubePlan.dest.id) === Number(start.id)
+            ) {
+                await showAlert(
+                    "Destination cannot be the same as the current asset.",
+                    {
+                        title: "Planner",
+                        tone: "danger",
+                    },
+                );
+                return;
+            }
+            const dropFiberId = tubePlan.drop?.fiberId || null;
+            const remainingFibers = tubePlan.fibers.filter(
+                (fiber) => fiber.id !== dropFiberId,
             );
-            return;
-        }
-        const dropFiberId = tubePlan.drop?.fiberId || null;
-        const remainingFibers = tubePlan.fibers.filter(
-            (fiber) => fiber.id !== dropFiberId,
-        );
-        remainingFibers.forEach((fiber) => {
-            addDestRequest(tubePlan.dest, tubePlan.tubeNo, {
-                kind: "splice",
-                sourceFiberId: fiber.id,
+            remainingFibers.forEach((fiber) => {
+                addDestRequest(tubePlan.dest, tubePlan.tubeNo, {
+                    kind: "splice",
+                    sourceFiberId: fiber.id,
+                });
             });
-        });
+        }
 
         if (tubePlan.drop) {
             const splitKey = `split-${index}-${tubePlan.drop.fiberId}`;
