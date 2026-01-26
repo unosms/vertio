@@ -2624,6 +2624,11 @@
       gap: 12px;
       flex-wrap: wrap;
     }
+    .trace-panel__actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
     .trace-panel__title {
       font-size: 14px;
       font-weight: 700;
@@ -2731,17 +2736,17 @@
       color: #1d4ed8;
     }
     .trace-map-label {
-      background: rgba(15, 23, 42, 0.92);
-      color: #f8fafc;
-      border: 1px solid rgba(148, 163, 184, 0.4);
-      border-left: 3px solid rgba(148, 163, 184, 0.7);
+      background: rgba(255, 255, 255, 0.96);
+      color: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.55);
+      border-left: 4px solid rgba(148, 163, 184, 0.9);
       border-radius: 10px;
-      padding: 6px 8px;
-      font-size: 11px;
+      padding: 8px 10px;
+      font-size: 12px;
       font-weight: 600;
-      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.35);
-      min-width: 140px;
-      max-width: 240px;
+      box-shadow: 0 14px 30px rgba(15, 23, 42, 0.2);
+      min-width: 180px;
+      max-width: 300px;
       pointer-events: none;
       position: relative;
       z-index: 4;
@@ -2753,20 +2758,20 @@
       bottom: -6px;
       border-width: 6px 6px 0 6px;
       border-style: solid;
-      border-color: rgba(15, 23, 42, 0.92) transparent transparent transparent;
+      border-color: rgba(255, 255, 255, 0.96) transparent transparent transparent;
     }
     .trace-map-label__title {
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 700;
-      color: #f8fafc;
+      color: #0f172a;
       word-break: break-word;
     }
     .trace-map-label__meta {
-      font-size: 10px;
-      font-weight: 500;
-      color: #cbd5f5;
-      margin-top: 2px;
-      line-height: 1.2;
+      font-size: 11px;
+      font-weight: 600;
+      color: #475569;
+      margin-top: 4px;
+      line-height: 1.25;
     }
     .trace-map-label--split { border-left-color: #f59e0b; }
     .trace-map-label--splice { border-left-color: #2563eb; }
@@ -2774,9 +2779,151 @@
     .trace-map-label--terminate { border-left-color: #ef4444; }
     .trace-map-label--cable_end { border-left-color: #6366f1; }
     .trace-map-label--start { border-left-color: #0f172a; }
+    .trace-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      display: none;
+    }
+    .trace-modal.is-open { display: block; }
+    .trace-modal__backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.4);
+      backdrop-filter: blur(3px);
+    }
+    .trace-modal__panel {
+      position: absolute;
+      inset: 40px;
+      margin: auto;
+      width: min(1200px, 92vw);
+      height: min(860px, 88vh);
+      border-radius: 18px;
+      background: linear-gradient(180deg, var(--panel-bg), var(--surface));
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-strong);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .trace-modal__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-bg);
+    }
+    .trace-modal__eyebrow {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .trace-modal__title {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 4px;
+    }
+    .trace-modal__body {
+      padding: 18px;
+      overflow: auto;
+    }
+    .trace-timeline-page {
+      display: grid;
+      gap: 16px;
+    }
+    .trace-timeline-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .trace-timeline-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .trace-timeline-subtitle {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .trace-timeline-list {
+      position: relative;
+      display: grid;
+      gap: 12px;
+      padding-left: 18px;
+    }
+    .trace-timeline-list::before {
+      content: "";
+      position: absolute;
+      left: 14px;
+      top: 8px;
+      bottom: 8px;
+      width: 2px;
+      background: var(--border);
+    }
+    .trace-step {
+      display: grid;
+      grid-template-columns: 26px minmax(0, 1fr);
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      box-shadow: var(--shadow-soft);
+      border-left: 4px solid transparent;
+      cursor: pointer;
+    }
+    .trace-step__badge {
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      background: var(--chip-bg);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .trace-step__title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .trace-step__meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .trace-step__from {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .trace-step--split { border-left-color: #f59e0b; }
+    .trace-step--splice { border-left-color: #2563eb; }
+    .trace-step--patch { border-left-color: #10b981; }
+    .trace-step--terminate { border-left-color: #ef4444; }
+    .trace-step--cable_end { border-left-color: #6366f1; }
+    .trace-step--start { border-left-color: #0f172a; }
+    .btn.btn-sm {
+      padding: 6px 10px;
+      font-size: 11px;
+      line-height: 1.1;
+    }
     @media (max-width: 980px) {
       .trace-panel__grid {
         grid-template-columns: minmax(0, 1fr);
+      }
+      .trace-modal__panel {
+        inset: 20px;
+        height: min(92vh, 820px);
       }
     }
     .splitter-output-list {
@@ -4154,6 +4301,21 @@
           </div>
         </header>
         <div class="form-modal__body" id="form-modal-body"></div>
+      </div>
+    </div>
+    <div id="trace-modal" class="trace-modal" aria-hidden="true">
+      <div class="trace-modal__backdrop" data-trace-dismiss></div>
+      <div class="trace-modal__panel" role="dialog" aria-modal="true" aria-labelledby="trace-modal-title">
+        <header class="trace-modal__header">
+          <div>
+            <div class="trace-modal__eyebrow">Trace view</div>
+            <h2 class="trace-modal__title" id="trace-modal-title">Fiber Timeline</h2>
+          </div>
+          <div class="trace-modal__actions">
+            <button class="btn btn-ghost" type="button" data-trace-dismiss>Close</button>
+          </div>
+        </header>
+        <div class="trace-modal__body" id="trace-modal-body"></div>
       </div>
     </div>
     <div id="action-modal" class="action-modal action-modal--info" aria-hidden="true">

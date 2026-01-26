@@ -38,6 +38,9 @@ export const formModal = document.getElementById("form-modal");
 export const formModalTitle = document.getElementById("form-modal-title");
 export const formModalEyebrow = document.getElementById("form-modal-eyebrow");
 export const formModalBody = document.getElementById("form-modal-body");
+export const traceModal = document.getElementById("trace-modal");
+export const traceModalTitle = document.getElementById("trace-modal-title");
+export const traceModalBody = document.getElementById("trace-modal-body");
 export const layerToggles = {
     sites: document.getElementById("layer-sites"),
     manholes: document.getElementById("layer-manholes"),

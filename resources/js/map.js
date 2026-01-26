@@ -22,6 +22,9 @@ import {
     formModalBody,
     formModalEyebrow,
     formModalTitle,
+    traceModal,
+    traceModalBody,
+    traceModalTitle,
     isCabinetStandalone,
     layerToggles,
     panelCreateView,
@@ -89,6 +92,7 @@ let traceCableIds = [];
 let traceNodeGeometry = {};
 let traceAnnotationMarkers = [];
 let currentTraceHighlight = null;
+let currentTraceData = null;
 let actionModalState = null;
 let formModalState = null;
 let bulkAddType = null;
@@ -780,9 +784,11 @@ function updateModalLock() {
     const actionOpen =
         actionModal && actionModal.classList.contains("is-open");
     const formOpen = formModal && formModal.classList.contains("is-open");
+    const traceOpen = traceModal && traceModal.classList.contains("is-open");
     const lockBody =
         !!actionOpen ||
         !!formOpen ||
+        !!traceOpen ||
         (!!cabinetOpen && !isCabinetStandalone);
     document.body.classList.toggle("modal-open", lockBody);
 }
@@ -1888,7 +1894,7 @@ function setTraceAnnotations(trace) {
         const marker = new maplibregl.Marker({
             element: el,
             anchor: "bottom",
-            offset: [0, -6],
+            offset: [0, -14],
         })
             .setLngLat(coords)
             .addTo(map);
@@ -1896,10 +1902,64 @@ function setTraceAnnotations(trace) {
     });
 }
 
+function setTraceModalOpen(open) {
+    if (!traceModal) return;
+    traceModal.classList.toggle("is-open", open);
+    traceModal.setAttribute("aria-hidden", open ? "false" : "true");
+    updateModalLock();
+}
+
+function closeTraceModal() {
+    if (!traceModal || !traceModalBody) return;
+    traceModalBody.innerHTML = "";
+    setTraceModalOpen(false);
+}
+
+function openTraceModal(trace) {
+    if (!traceModal || !traceModalBody) return;
+    if (traceModalTitle) {
+        let startLabel = null;
+        if (trace?.start) {
+            const nodes = trace?.nodes || [];
+            const startNode = nodes.find(
+                (node) =>
+                    node.type === trace.start.type &&
+                    Number(node.id) === Number(trace.start.id),
+            );
+            startLabel =
+                startNode?.props?.label || startNode?.label || null;
+        }
+        traceModalTitle.textContent = startLabel
+            ? `Trace: ${startLabel}`
+            : "Trace timeline";
+    }
+    renderTraceTimeline(trace || currentTraceData, traceModalBody);
+    setTraceModalOpen(true);
+}
+
+function initTraceModal() {
+    if (!traceModal) return;
+    const closeEls = traceModal.querySelectorAll("[data-trace-dismiss]");
+    closeEls.forEach((el) => {
+        el.onclick = () => closeTraceModal();
+    });
+    document.addEventListener("keydown", (event) => {
+        if (!traceModal.classList.contains("is-open")) {
+            return;
+        }
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeTraceModal();
+        }
+    });
+}
+
 function clearTrace() {
     traceNodeGeometry = {};
+    currentTraceData = null;
     setTraceHighlight(null);
     setTraceAnnotations(null);
+    closeTraceModal();
     const traceEl = document.getElementById("trace");
     if (traceEl) {
         traceEl.innerHTML = "";
@@ -3242,6 +3302,9 @@ function renderTraceResult(trace) {
             <div class="trace-panel__title">Trace navigator</div>
             <div class="trace-panel__subtitle">Follow how this fiber travels, splits, and splices.</div>
           </div>
+          <div class="trace-panel__actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-trace-open-timeline>Open timeline</button>
+          </div>
           <div class="trace-summary">
             ${summaryChips}
           </div>
@@ -3273,6 +3336,167 @@ function renderTraceResult(trace) {
 
     const nodeButtons = traceEl.querySelectorAll("[data-trace-node]");
     nodeButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const key = btn.getAttribute("data-trace-node");
+            focusTraceNode(key);
+        };
+    });
+
+    const openTimelineBtn = traceEl.querySelector(
+        "[data-trace-open-timeline]",
+    );
+    if (openTimelineBtn) {
+        openTimelineBtn.onclick = () => openTraceModal(trace);
+    }
+}
+
+function renderTraceTimeline(trace, targetEl) {
+    const container = targetEl || document.getElementById("trace-modal-body");
+    if (!container) return;
+
+    const nodes = trace?.nodes || trace?.path || [];
+    const edges = trace?.edges || [];
+    if (!nodes.length) {
+        container.innerHTML =
+            '<div class="empty-state">No trace data available.</div>';
+        return;
+    }
+
+    const labelMap = new Map();
+    nodes.forEach((node) => {
+        const props = node.props || {};
+        const label = props.label || node.label || `${node.type} #${node.id}`;
+        labelMap.set(`${node.type}:${node.id}`, label);
+    });
+
+    const edgeLabels = {
+        patch: "Patch",
+        splice: "Splice",
+        split: "Split",
+        cable_end: "Cable",
+        terminate: "Terminate",
+    };
+
+    const steps = [];
+    const startKey = trace?.start
+        ? `${trace.start.type}:${trace.start.id}`
+        : `${nodes[0].type}:${nodes[0].id}`;
+    const startLabel = labelMap.get(startKey) || startKey;
+    steps.push({
+        key: startKey,
+        title: startLabel,
+        meta: "Start",
+        kind: "start",
+        from: null,
+    });
+
+    edges.forEach((edge) => {
+        const fromKey = `${edge.a.type}:${edge.a.id}`;
+        const toKey = `${edge.b.type}:${edge.b.id}`;
+        const fromLabel =
+            labelMap.get(fromKey) || `${edge.a.type} #${edge.a.id}`;
+        const toLabel =
+            labelMap.get(toKey) || `${edge.b.type} #${edge.b.id}`;
+        let percent = null;
+        if (Number.isFinite(edge.percent)) {
+            percent = edge.percent;
+        } else if (edge.note) {
+            const match = String(edge.note).match(/(\d+(?:\.\d+)?)\s*%/);
+            if (match) {
+                percent = Number(match[1]);
+            }
+        }
+        const kindLabel = edgeLabels[edge.kind] || "Link";
+        const metaParts = [kindLabel];
+        if (Number.isFinite(percent)) {
+            metaParts.push(`${percent}%`);
+        }
+        if (edge.note) {
+            metaParts.push(edge.note);
+        }
+        steps.push({
+            key: toKey,
+            title: toLabel,
+            meta: metaParts.join(" - "),
+            kind: edge.kind || "link",
+            from: fromLabel,
+        });
+    });
+
+    const counts = edges.reduce(
+        (acc, edge) => {
+            acc.total += 1;
+            if (edge.kind === "split") acc.splits += 1;
+            if (edge.kind === "splice") acc.splices += 1;
+            if (edge.kind === "patch") acc.patches += 1;
+            return acc;
+        },
+        { total: 0, splits: 0, splices: 0, patches: 0 },
+    );
+
+    const chips = [
+        `<span class="trace-summary__chip">Nodes: ${nodes.length}</span>`,
+        `<span class="trace-summary__chip">Links: ${counts.total}</span>`,
+        counts.splits
+            ? `<span class="trace-summary__chip">Splits: ${counts.splits}</span>`
+            : "",
+        counts.splices
+            ? `<span class="trace-summary__chip">Splices: ${counts.splices}</span>`
+            : "",
+        counts.patches
+            ? `<span class="trace-summary__chip">Patches: ${counts.patches}</span>`
+            : "",
+    ]
+        .filter(Boolean)
+        .join("");
+
+    const stepHtml = steps
+        .map((step, index) => {
+            const fromLine = step.from
+                ? `<div class="trace-step__from">From ${escapeHtml(
+                      step.from,
+                  )}</div>`
+                : "";
+            return `
+              <div class="trace-step trace-step--${escapeHtml(
+                  String(step.kind),
+              )}" data-trace-node="${escapeHtml(step.key)}">
+                <div class="trace-step__badge">${index + 1}</div>
+                <div class="trace-step__body">
+                  <div class="trace-step__title">${escapeHtml(
+                      step.title,
+                  )}</div>
+                  <div class="trace-step__meta">${escapeHtml(
+                      step.meta,
+                  )}</div>
+                  ${fromLine}
+                </div>
+              </div>
+            `;
+        })
+        .join("");
+
+    container.innerHTML = `
+      <div class="trace-timeline-page">
+        <div class="trace-timeline-head">
+          <div>
+            <div class="trace-timeline-title">Trace timeline</div>
+            <div class="trace-timeline-subtitle">
+              Follow each event in order with clear actions at every location.
+            </div>
+          </div>
+          <div class="trace-summary">
+            ${chips}
+          </div>
+        </div>
+        <div class="trace-timeline-list">
+          ${stepHtml}
+        </div>
+      </div>
+    `;
+
+    const stepButtons = container.querySelectorAll("[data-trace-node]");
+    stepButtons.forEach((btn) => {
         btn.onclick = () => {
             const key = btn.getAttribute("data-trace-node");
             focusTraceNode(key);
@@ -3319,9 +3543,13 @@ function focusTraceNode(key) {
 
 async function runTrace(type, id) {
     const trace = await api(`/api/trace?type=${type}&id=${id}`);
+    currentTraceData = trace;
     setTraceHighlight(trace.highlight);
     renderTraceResult(trace);
     setTraceAnnotations(trace);
+    if (traceModal && traceModal.classList.contains("is-open")) {
+        renderTraceTimeline(trace, traceModalBody);
+    }
 }
 
 function bindTraceHandlers(container, options = {}) {
@@ -10888,6 +11116,7 @@ initSidebar();
 initCabinetModal();
 initActionModal();
 initFormModal();
+initTraceModal();
 initAssetSearch({
     map,
     maplibregl,
