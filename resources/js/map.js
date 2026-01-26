@@ -1870,6 +1870,7 @@ function setTraceSteps(trace) {
 
 function renderTraceStudio(trace) {
     if (!traceStudio || !traceStudioBody) return;
+    mountTraceStudio();
     if (!trace || !(trace?.nodes || []).length) {
         traceStudioBody.innerHTML =
             '<div class="empty-state">No trace data available.</div>';
@@ -1948,8 +1949,43 @@ function renderTraceStudio(trace) {
 
 function setTraceStudioOpen(open) {
     if (!traceStudio) return;
+    if (open) {
+        mountTraceStudio();
+    }
     traceStudio.classList.toggle("is-open", open);
     traceStudio.setAttribute("aria-hidden", open ? "false" : "true");
+    if (open) {
+        traceStudio.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+}
+
+function getVisibleTraceHost() {
+    const candidates = Array.from(
+        document.querySelectorAll("#details #trace, #trace"),
+    );
+    return (
+        candidates.find((el) => el.offsetParent !== null) ||
+        candidates[0] ||
+        null
+    );
+}
+
+function mountTraceStudio() {
+    if (!traceStudio) return;
+    if (detailsEl) {
+        if (traceStudio.parentElement !== detailsEl) {
+            detailsEl.prepend(traceStudio);
+        }
+        traceStudio.classList.add("trace-studio--docked");
+        return;
+    }
+    const host = getVisibleTraceHost();
+    if (!host) return;
+    if (traceStudio.parentElement !== host) {
+        host.innerHTML = "";
+        host.appendChild(traceStudio);
+    }
+    traceStudio.classList.add("trace-studio--docked");
 }
 
 function fitTraceToMap() {
@@ -2021,6 +2057,7 @@ function clearTrace() {
     setTraceHighlight(null);
     setTraceSteps(null);
     setTraceStudioOpen(false);
+    traceStudio?.classList.remove("trace-studio--docked");
     if (traceStudioSummary) {
         traceStudioSummary.innerHTML = "";
     }
@@ -3185,11 +3222,6 @@ function initSidebar() {
 
 function renderTraceResult(trace) {
     renderTraceStudio(trace);
-    const traceEl = document.getElementById("trace");
-    if (traceEl) {
-        traceEl.innerHTML =
-            '<div class="small">Trace opened in Trace Studio.</div>';
-    }
 }
 function focusTraceNode(key) {
     const geometry = traceNodeGeometry[key];

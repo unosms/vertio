@@ -2745,6 +2745,16 @@
       display: none;
     }
     .trace-studio.is-open { display: block; }
+    .trace-studio.trace-studio--docked {
+      position: static;
+      right: auto;
+      bottom: auto;
+      width: 100%;
+      max-height: none;
+      z-index: auto;
+      display: block;
+      margin-bottom: 12px;
+    }
     .trace-studio__panel {
       border-radius: 18px;
       background: linear-gradient(180deg, var(--panel-bg), var(--surface));
@@ -2754,6 +2764,9 @@
       flex-direction: column;
       max-height: 72vh;
       overflow: hidden;
+    }
+    .trace-studio.trace-studio--docked .trace-studio__panel {
+      max-height: none;
     }
     .trace-studio__header {
       padding: 14px 16px;
