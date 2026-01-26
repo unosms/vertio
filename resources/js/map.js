@@ -1869,10 +1869,12 @@ function buildTraceSteps(trace) {
         steps.push({
             key,
             label,
+            type: node.type,
             kind: edge?.kind || "start",
             action: actionParts.join(" - "),
             from: fromLabel,
             geometry: props.geometry || null,
+            edge,
         });
     });
 
@@ -1906,6 +1908,7 @@ function buildTraceSteps(trace) {
 
     return {
         steps,
+        edges,
         counts,
         startLabel: steps[0]?.label || null,
         endLabel: steps[steps.length - 1]?.label || null,
@@ -1934,6 +1937,73 @@ function setTraceSteps(trace) {
     return currentTraceSteps;
 }
 
+function formatTraceNodeType(type) {
+    const value = String(type || "").toUpperCase();
+    if (value === "SITE") return "Site";
+    if (value === "TOWER") return "Tower";
+    if (value === "MANHOLE") return "Manhole";
+    if (value === "BUILDING") return "Building";
+    if (value === "CLOSURE") return "Box";
+    if (value === "ODF_PORT") return "ODF Port";
+    if (value === "OLT_PORT") return "OLT Port";
+    if (value === "ODF") return "ODF";
+    if (value === "SPLITTER") return "Splitter";
+    if (value === "SPLITTER_PORT") return "Splitter Port";
+    if (value === "CABLE") return "Cable";
+    if (value === "FIBER") return "Fiber";
+    return value || "Node";
+}
+
+function traceNodeGlyph(type) {
+    const value = String(type || "").toUpperCase();
+    if (value === "CLOSURE") return "BX";
+    if (value === "ODF_PORT") return "ODF";
+    if (value === "OLT_PORT") return "OLT";
+    if (value === "SPLITTER_PORT") return "SP";
+    if (value === "SPLITTER") return "SP";
+    if (value === "CABLE") return "CB";
+    if (value === "FIBER") return "F";
+    if (value === "MANHOLE") return "MH";
+    return value ? value.charAt(0) : "?";
+}
+
+function formatTraceLinkKind(kind) {
+    const value = String(kind || "").toLowerCase();
+    if (value === "split") return "Split";
+    if (value === "splice") return "Splice";
+    if (value === "patch") return "Patch";
+    if (value === "terminate") return "Terminate";
+    if (value === "cable_end") return "Cable";
+    return "Link";
+}
+
+function renderTraceLink(edge) {
+    if (!edge) return "";
+    const kind = String(edge.kind || "").toLowerCase();
+    const label = formatTraceLinkKind(kind);
+    const noteParts = [];
+    if (Number.isFinite(edge.percent)) {
+        noteParts.push(`${edge.percent}%`);
+    }
+    if (edge.note) {
+        noteParts.push(edge.note);
+    }
+    const note = noteParts.join(" • ");
+    const swatch = edge.color || "";
+    const swatchStyle = swatch ? ` style="--link-color:${escapeHtml(swatch)}"` : "";
+    return `
+      <div class="trace-journey__link trace-journey__link--${escapeHtml(
+          kind || "link",
+      )}">
+        <span class="trace-journey__link-dot"${swatchStyle}></span>
+        <div class="trace-journey__link-body">
+          <div class="trace-journey__link-title">${escapeHtml(label)}</div>
+          ${note ? `<div class="trace-journey__link-note">${escapeHtml(note)}</div>` : ""}
+        </div>
+      </div>
+    `;
+}
+
 function renderTraceStudio(trace) {
     if (!traceStudio || !traceStudioBody) return;
     mountTraceStudio();
@@ -1960,7 +2030,7 @@ function renderTraceStudio(trace) {
     }
     if (traceStudioSummary) {
         const chips = [
-            `<span class="trace-summary__chip">Nodes: ${steps.length}</span>`,
+            `<span class="trace-summary__chip">Stops: ${steps.length}</span>`,
             `<span class="trace-summary__chip">Links: ${built.counts.total}</span>`,
             built.counts.splits
                 ? `<span class="trace-summary__chip">Splits: ${built.counts.splits}</span>`
@@ -1977,29 +2047,37 @@ function renderTraceStudio(trace) {
         traceStudioSummary.innerHTML = chips;
     }
 
+    const edges = built.edges || trace.edges || [];
     traceStudioBody.innerHTML = `
-      <div class="trace-studio__timeline">
+      <div class="trace-journey">
         ${steps
-            .map(
-                (step, index) => `
-              <div class="trace-studio__step trace-studio__step--${escapeHtml(
-                  String(step.kind),
-              )}" data-trace-node="${escapeHtml(step.key)}">
-            <div class="trace-studio__index">${index + 1}</div>
-            <div class="trace-studio__content">
-              <div class="trace-studio__step-title">${escapeHtml(step.label)}</div>
-              <div class="trace-studio__action">${escapeHtml(step.action)}</div>
-              ${
-                  step.from
-                      ? `<div class="trace-studio__from">From ${escapeHtml(
-                            step.from,
-                        )}</div>`
-                      : ""
-              }
-            </div>
-          </div>
-        `,
-            )
+            .map((step, index) => {
+                const typeLabel = formatTraceNodeType(step.type);
+                const glyph = traceNodeGlyph(step.type);
+                const link = index < edges.length ? renderTraceLink(edges[index]) : "";
+                return `
+                  <div class="trace-journey__node trace-journey__node--${escapeHtml(
+                      String(step.kind || "start"),
+                  )}" data-trace-node="${escapeHtml(step.key)}">
+                    <div class="trace-journey__icon">${escapeHtml(glyph)}</div>
+                    <div class="trace-journey__content">
+                      <div class="trace-journey__title">${escapeHtml(step.label)}</div>
+                      <div class="trace-journey__meta">${escapeHtml(typeLabel)}</div>
+                      ${
+                          step.action
+                              ? `<div class="trace-journey__action">${escapeHtml(
+                                    step.action,
+                                )}</div>`
+                              : ""
+                      }
+                    </div>
+                    <div class="trace-journey__chip">${escapeHtml(
+                        typeLabel,
+                    )}</div>
+                  </div>
+                  ${link}
+                `;
+            })
             .join("")}
       </div>
     `;

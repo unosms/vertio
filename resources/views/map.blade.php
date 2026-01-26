@@ -965,7 +965,7 @@
       position: absolute;
       top: 16px;
       left: 16px;
-      z-index: 12;
+      z-index: 18;
       display: flex;
       flex-direction: column;
       gap: 12px;
@@ -2869,6 +2869,97 @@
     .trace-studio__step--terminate { border-left-color: #ef4444; }
     .trace-studio__step--cable_end { border-left-color: #6366f1; }
     .trace-studio__step--start { border-left-color: #0f172a; }
+    .trace-journey {
+      display: grid;
+      gap: 12px;
+    }
+    .trace-journey__node {
+      display: grid;
+      grid-template-columns: 42px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      box-shadow: var(--shadow-soft);
+      border-left: 4px solid transparent;
+      cursor: pointer;
+    }
+    .trace-journey__node--split { border-left-color: #f59e0b; }
+    .trace-journey__node--splice { border-left-color: #2563eb; }
+    .trace-journey__node--patch { border-left-color: #10b981; }
+    .trace-journey__node--terminate { border-left-color: #ef4444; }
+    .trace-journey__node--cable_end { border-left-color: #6366f1; }
+    .trace-journey__node--start { border-left-color: #0f172a; }
+    .trace-journey__icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--chip-bg);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+    .trace-journey__title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .trace-journey__meta {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .trace-journey__action {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .trace-journey__chip {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: var(--chip-bg);
+      white-space: nowrap;
+    }
+    .trace-journey__link {
+      display: grid;
+      grid-template-columns: 16px minmax(0, 1fr);
+      gap: 10px;
+      align-items: center;
+      padding: 0 10px 0 52px;
+    }
+    .trace-journey__link-body {
+      display: grid;
+      gap: 2px;
+    }
+    .trace-journey__link-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      background: var(--link-color, #94a3b8);
+      box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.18);
+    }
+    .trace-journey__link-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .trace-journey__link-note {
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
     @media (max-width: 980px) {
       .trace-studio {
         right: 12px;
@@ -4256,7 +4347,7 @@
     <div id="trace-studio" class="trace-studio" aria-hidden="true">
       <div class="trace-studio__panel">
         <div class="trace-studio__header">
-          <div class="trace-studio__eyebrow">Trace studio</div>
+        <div class="trace-studio__eyebrow">Fiber journey</div>
           <div class="trace-studio__title" id="trace-studio-title">Trace</div>
           <div class="trace-studio__subtitle" id="trace-studio-subtitle">Select a fiber or port to trace.</div>
           <div class="trace-studio__actions">
