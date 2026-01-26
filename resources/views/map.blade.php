@@ -2608,6 +2608,133 @@
       flex-wrap: wrap;
       align-items: center;
     }
+    .trace-panel {
+      display: grid;
+      gap: 12px;
+      padding: 12px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--card-bg);
+      box-shadow: var(--shadow-soft);
+    }
+    .trace-panel__head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .trace-panel__title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .trace-panel__subtitle {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .trace-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .trace-summary__chip {
+      font-size: 10px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--chip-bg);
+      color: var(--text);
+      font-weight: 600;
+    }
+    .trace-panel__grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+      gap: 12px;
+      align-items: start;
+    }
+    .trace-section {
+      display: grid;
+      gap: 8px;
+    }
+    .trace-section__title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .trace-timeline {
+      display: grid;
+      gap: 10px;
+    }
+    .trace-card {
+      border: 1px solid var(--border);
+      border-left: 3px solid transparent;
+      border-radius: 12px;
+      padding: 10px 12px;
+      background: var(--surface);
+      box-shadow: var(--shadow-soft);
+      display: grid;
+      gap: 6px;
+    }
+    .trace-card--link { border-left-color: #94a3b8; }
+    .trace-card--split { border-left-color: #f59e0b; }
+    .trace-card--splice { border-left-color: #2563eb; }
+    .trace-card--patch { border-left-color: #10b981; }
+    .trace-card--terminate { border-left-color: #ef4444; }
+    .trace-card--cable_end { border-left-color: #6366f1; }
+    .trace-card__line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+    }
+    .trace-card__node { font-weight: 600; color: var(--text); }
+    .trace-card__arrow { color: var(--muted); font-weight: 600; }
+    .trace-card__meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .trace-meter {
+      height: 6px;
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .trace-meter__fill {
+      height: 100%;
+      width: calc(var(--trace-percent, 0) * 1%);
+      background: linear-gradient(90deg, #2563eb, #22c55e);
+    }
+    .trace-nodes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .trace-node-chip {
+      border: 1px solid var(--border);
+      background: var(--chip-bg);
+      color: var(--text);
+      font-size: 11px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .trace-node-chip:hover {
+      border-color: rgba(37, 99, 235, 0.6);
+      color: #1d4ed8;
+    }
+    @media (max-width: 980px) {
+      .trace-panel__grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
     .splitter-output-list {
       display: grid;
       gap: 8px;

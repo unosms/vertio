@@ -2874,7 +2874,9 @@ function renderTraceResult(trace) {
             if (props.geometry) {
                 traceNodeGeometry[key] = props.geometry;
             }
-            return `<li class="trace-item"><button class="trace-link" data-trace-node="${key}">${escapeHtml(label)}</button></li>`;
+            return `<button class="trace-node-chip" data-trace-node="${key}">${escapeHtml(
+                label,
+            )}</button>`;
         })
         .join("");
 
@@ -2923,6 +2925,33 @@ function renderTraceResult(trace) {
           ${noteText}
         `;
     };
+
+    const edgeCounts = edges.reduce(
+        (acc, edge) => {
+            acc.total += 1;
+            if (edge.kind === "split") acc.splits += 1;
+            if (edge.kind === "splice") acc.splices += 1;
+            if (edge.kind === "patch") acc.patches += 1;
+            if (edge.kind === "terminate") acc.terminations += 1;
+            return acc;
+        },
+        { total: 0, splits: 0, splices: 0, patches: 0, terminations: 0 },
+    );
+    const summaryChips = [
+        `<span class="trace-summary__chip">Nodes: ${nodes.length}</span>`,
+        `<span class="trace-summary__chip">Links: ${edgeCounts.total}</span>`,
+        edgeCounts.splits
+            ? `<span class="trace-summary__chip">Splits: ${edgeCounts.splits}</span>`
+            : "",
+        edgeCounts.splices
+            ? `<span class="trace-summary__chip">Splices: ${edgeCounts.splices}</span>`
+            : "",
+        edgeCounts.patches
+            ? `<span class="trace-summary__chip">Patches: ${edgeCounts.patches}</span>`
+            : "",
+    ]
+        .filter(Boolean)
+        .join("");
 
     let treeHtml = "";
     if (graph?.nodes?.length && graph?.edges?.length) {
@@ -2977,27 +3006,70 @@ function renderTraceResult(trace) {
             const bKey = `${edge.b.type}:${edge.b.id}`;
             const aLabel = labelMap.get(aKey) || `${edge.a.type} #${edge.a.id}`;
             const bLabel = labelMap.get(bKey) || `${edge.b.type} #${edge.b.id}`;
+            const kind = edge.kind || "link";
+            let percent = null;
+            if (Number.isFinite(edge.percent)) {
+                percent = edge.percent;
+            } else if (edge.note) {
+                const match = String(edge.note).match(/(\d+(?:\.\d+)?)\s*%/);
+                if (match) {
+                    percent = Number(match[1]);
+                }
+            }
+            const meter =
+                Number.isFinite(percent) && percent >= 0
+                    ? `<div class="trace-meter"><div class="trace-meter__fill" style="--trace-percent:${percent}"></div></div>`
+                    : "";
             return `
-              <div class="trace-edge">
-                <div class="trace-edge__line">
-                  <span class="trace-edge__node">${escapeHtml(aLabel)}</span>
-                  <span class="trace-edge__arrow">→</span>
-                  <span class="trace-edge__node">${escapeHtml(bLabel)}</span>
+              <div class="trace-card trace-card--${escapeHtml(String(kind))}">
+                <div class="trace-card__line">
+                  <span class="trace-card__node">${escapeHtml(aLabel)}</span>
+                  <span class="trace-card__arrow">-&gt;</span>
+                  <span class="trace-card__node">${escapeHtml(bLabel)}</span>
                 </div>
-                <div class="trace-edge__meta">
+                <div class="trace-card__meta">
                   ${formatEdgeMeta(edge)}
                 </div>
+                ${meter}
               </div>
             `;
         })
         .join("");
 
     traceEl.innerHTML = `
-      <h4 class="section-title">Trace story</h4>
-      ${treeHtml || ""}
-      ${edgeRows ? `<div class="trace-edges">${edgeRows}</div>` : ""}
-      <h4 class="section-title" style="margin-top:10px;">Trace path</h4>
-      <ol class="trace-list">${items}</ol>
+      <div class="trace-panel">
+        <div class="trace-panel__head">
+          <div>
+            <div class="trace-panel__title">Trace navigator</div>
+            <div class="trace-panel__subtitle">Follow how this fiber travels, splits, and splices.</div>
+          </div>
+          <div class="trace-summary">
+            ${summaryChips}
+          </div>
+        </div>
+        <div class="trace-panel__grid">
+          <div class="trace-panel__col">
+            <div class="trace-section">
+              <div class="trace-section__title">Route story</div>
+              <div class="trace-timeline">
+                ${edgeRows || '<div class="small">No links found.</div>'}
+              </div>
+            </div>
+            <div class="trace-section">
+              <div class="trace-section__title">Path nodes</div>
+              <div class="trace-nodes">
+                ${items}
+              </div>
+            </div>
+          </div>
+          <div class="trace-panel__col">
+            <div class="trace-section">
+              <div class="trace-section__title">Network tree</div>
+              ${treeHtml || '<div class="small">No graph available.</div>'}
+            </div>
+          </div>
+        </div>
+      </div>
     `;
 
     const nodeButtons = traceEl.querySelectorAll("[data-trace-node]");
@@ -3008,7 +3080,6 @@ function renderTraceResult(trace) {
         };
     });
 }
-
 function focusTraceNode(key) {
     const geometry = traceNodeGeometry[key];
     if (!geometry) return;
