@@ -279,12 +279,29 @@
       gap: 6px;
     }
     .simple-tools__stack {
+      display: grid;
+      grid-template-columns: auto auto;
+      align-items: end;
+      column-gap: 12px;
+      row-gap: 12px;
+    }
+    .simple-tools__primary {
       display: flex;
       flex-direction: column;
       gap: 12px;
     }
+    .simple-tools__secondary {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      max-width: 240px;
+      padding-left: 12px;
+      border-left: 1px solid var(--border);
+      align-self: end;
+    }
     .simple-tools__toggle {
-      align-self: center;
+      align-self: flex-start;
     }
     .simple-tools__toggle .icon-collapsed {
       display: none;
@@ -306,6 +323,17 @@
     }
     body.cabinet-standalone .simple-tools {
       display: none;
+    }
+    @media (max-width: 900px) {
+      .simple-tools__stack {
+        grid-template-columns: 1fr;
+      }
+      .simple-tools__secondary {
+        max-width: none;
+        padding-left: 0;
+        border-left: none;
+        justify-content: center;
+      }
     }
     .simple-tools__group {
       position: relative;
@@ -3762,88 +3790,91 @@
       </div>
       <div class="simple-tools" id="simple-tools" aria-label="Quick tools">
         <div class="simple-tools__stack">
-          <div class="simple-tools__group">
-            <button class="simple-fab simple-fab--primary" id="simple-add-toggle" type="button" data-tooltip="Add asset" aria-label="Add asset" aria-expanded="false" aria-controls="simple-add-menu">
+          <div class="simple-tools__primary">
+            <div class="simple-tools__group">
+              <button class="simple-fab simple-fab--primary" id="simple-add-toggle" type="button" data-tooltip="Add asset" aria-label="Add asset" aria-expanded="false" aria-controls="simple-add-menu">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-plus"></use>
+                </svg>
+              </button>
+              <div class="simple-menu" id="simple-add-menu" role="menu" aria-hidden="true">
+                <div class="simple-menu__title">Add asset</div>
+                <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="site">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-map-pin"></use>
+                  </svg>
+                  Add Site
+                </button>
+                <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="manhole">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-circle-stack"></use>
+                  </svg>
+                  Add Manhole
+                </button>
+                <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="tower">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-signal"></use>
+                  </svg>
+                  Add Tower
+                </button>
+                <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="building">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-building-office-2"></use>
+                  </svg>
+                  Add Building
+                </button>
+                <button class="simple-menu__item" type="button" id="bulk-add-assets-menu">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-squares-2x2"></use>
+                  </svg>
+                  Bulk Add
+                </button>
+              </div>
+            </div>
+            <div class="simple-tools__divider"></div>
+            <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="move" data-tooltip="Move asset" aria-label="Move asset">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-plus"></use>
+                <use href="#icon-arrows-pointing-out"></use>
               </svg>
             </button>
-            <div class="simple-menu" id="simple-add-menu" role="menu" aria-hidden="true">
-              <div class="simple-menu__title">Add asset</div>
-              <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="site">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <use href="#icon-map-pin"></use>
-                </svg>
-                Add Site
-              </button>
-              <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="manhole">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <use href="#icon-circle-stack"></use>
-                </svg>
-                Add Manhole
-              </button>
-              <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="tower">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <use href="#icon-signal"></use>
-                </svg>
-                Add Tower
-              </button>
-              <button class="simple-menu__item simple-tool-btn panel-tool-btn" type="button" data-tool="building">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <use href="#icon-building-office-2"></use>
-                </svg>
-                Add Building
-              </button>
-              <button class="simple-menu__item" type="button" id="bulk-add-assets-menu">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <use href="#icon-squares-2x2"></use>
-                </svg>
-                Bulk Add
-              </button>
-            </div>
+            <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="cable" data-tooltip="Draw cable" aria-label="Draw cable">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-route"></use>
+              </svg>
+            </button>
+            <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports" data-tooltip="Connect ports" aria-label="Connect ports">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-link"></use>
+              </svg>
+            </button>
+            <button class="simple-fab simple-fab--ghost" id="simple-cancel-btn" type="button" data-tooltip="Cancel tool" aria-label="Cancel tool">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-x-mark"></use>
+              </svg>
+            </button>
           </div>
-          <div class="simple-tools__divider"></div>
-          <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="move" data-tooltip="Move asset" aria-label="Move asset">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-arrows-pointing-out"></use>
-            </svg>
-          </button>
-          <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="cable" data-tooltip="Draw cable" aria-label="Draw cable">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-route"></use>
-            </svg>
-          </button>
-          <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports" data-tooltip="Connect ports" aria-label="Connect ports">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-link"></use>
-            </svg>
-          </button>
-          <button class="simple-fab simple-fab--ghost simple-tool-btn panel-tool-btn" type="button" data-tool="bulk-delete" data-tooltip="Bulk delete" aria-label="Bulk delete">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-trash"></use>
-            </svg>
-          </button>
-          <button class="simple-fab simple-fab--ghost" id="simple-cancel-btn" type="button" data-tooltip="Cancel tool" aria-label="Cancel tool">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-x-mark"></use>
-            </svg>
-          </button>
-          <div class="simple-tools__divider"></div>
-          <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" data-tooltip="Info panel" aria-label="Show info panel">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-information-circle"></use>
-            </svg>
-          </button>
-          <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="shortcuts" data-tooltip="Shortcuts" aria-label="Open shortcuts">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-keyboard"></use>
-            </svg>
-          </button>
-          <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" data-tooltip="Settings" aria-label="Open settings">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <use href="#icon-cog-6-tooth"></use>
-            </svg>
-          </button>
+          <div class="simple-tools__secondary">
+            <button class="simple-fab simple-fab--ghost simple-tool-btn panel-tool-btn" type="button" data-tool="bulk-delete" data-tooltip="Bulk delete" aria-label="Bulk delete">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-trash"></use>
+              </svg>
+            </button>
+            <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" data-tooltip="Info panel" aria-label="Show info panel">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-information-circle"></use>
+              </svg>
+            </button>
+            <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="shortcuts" data-tooltip="Shortcuts" aria-label="Open shortcuts">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-keyboard"></use>
+              </svg>
+            </button>
+            <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" data-tooltip="Settings" aria-label="Open settings">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-cog-6-tooth"></use>
+              </svg>
+            </button>
+          </div>
         </div>
         <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
           <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
