@@ -6776,7 +6776,7 @@ function renderClosureCabinetCard(closure, labels) {
               </div>
               <div class="panel-ports">${portsHtml}</div>
               <div class="panel-actions panel-actions--mini">
-                <button class="btn btn-inline" data-splitter-route="${splitter.id}" data-closure-id="${closure.id}">Route outputs</button>
+                <button class="btn btn-inline" data-splitter-route="${splitter.id}" data-closure-id="${closure.id}" onclick="window.routeSplitterOutputs && window.routeSplitterOutputs(event, ${closure.id}, ${splitter.id})">Route outputs</button>
                 <button class="btn btn-inline" data-splitter-config="${splitter.id}" data-closure-id="${closure.id}">Configure outputs</button>
                 <button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete</button>
               </div>
@@ -12101,8 +12101,38 @@ document.addEventListener("click", (event) => {
     if (!splitterId || !closureId) {
         return;
     }
-    splitterRouting.openSplitterOutputRouting(closureId, splitterId);
-});
+    void splitterRouting
+        .openSplitterOutputRouting(closureId, splitterId)
+        .catch((err) => {
+            console.error(err);
+            showAlert("Failed to start output routing.", {
+                title: "Routing error",
+                tone: "danger",
+                confirmText: "OK",
+            });
+        });
+}, true);
+
+window.routeSplitterOutputs = (event, closureId, splitterId) => {
+    if (event?.preventDefault) {
+        event.preventDefault();
+    }
+    const cid = Number(closureId);
+    const sid = Number(splitterId);
+    if (!cid || !sid) {
+        return;
+    }
+    void splitterRouting
+        .openSplitterOutputRouting(cid, sid)
+        .catch((err) => {
+            console.error(err);
+            showAlert("Failed to start output routing.", {
+                title: "Routing error",
+                tone: "danger",
+                confirmText: "OK",
+            });
+        });
+};
 document.addEventListener(
     "pointerdown",
     (event) => {
