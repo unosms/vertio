@@ -336,6 +336,11 @@ export function createSplitterRouting(ctx) {
 
         const mapEl = document.getElementById("map");
         if (!mapEl) {
+            await ctx.showAlert("Map view is not available here.", {
+                title: "Map not visible",
+                tone: "info",
+                confirmText: "OK",
+            });
             return;
         }
         if (splitterRoutePanel) {
@@ -351,7 +356,17 @@ export function createSplitterRouting(ctx) {
             showBack: wasCabinetOpen && !!reopenData,
         });
         mapEl.appendChild(splitterRoutePanel);
-        ctx.map.resize();
+        const mapRect = mapEl.getBoundingClientRect();
+        if (!mapRect.width || !mapRect.height) {
+            await ctx.showAlert("Map is hidden. Close the cabinet to route outputs.", {
+                title: "Map not visible",
+                tone: "info",
+                confirmText: "OK",
+            });
+        }
+        window.requestAnimationFrame(() => {
+            ctx.map.resize();
+        });
 
         activateSplitterRouteDropZone();
         bindSplitterRouteDragHandlers(splitterRoutePanel);
