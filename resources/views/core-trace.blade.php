@@ -4,14 +4,14 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Core Tracing</title>
-    @vite(['resources/css/app.css', 'resources/js/core-trace/main.js'])
+    @vite(['resources/css/app.css', 'resources/js/core-trace/main.jsx'])
 </head>
 <body>
     <div class="trace-shell">
         <header class="trace-header">
             <div>
                 <div class="trace-title">Core Tracing</div>
-                <div class="trace-subtitle">Track each cable, tube, and fiber hop in a clear linear path.</div>
+                <div class="trace-subtitle">Track each cable, tube, and fiber hop in a clear Mermaid path.</div>
             </div>
         </header>
 
@@ -49,7 +49,7 @@
         <main class="trace-main">
             <div class="trace-canvas">
                 <div class="trace-empty" id="trace-empty">Run a trace to see the path.</div>
-                <svg id="trace-svg"></svg>
+                <div class="mermaid" id="trace-diagram"></div>
             </div>
             <aside class="trace-steps">
                 <div class="trace-steps__header">

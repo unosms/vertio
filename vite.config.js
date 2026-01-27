@@ -9,7 +9,7 @@ export default defineConfig({
                 'resources/css/app.css',
                 'resources/js/app.js',
                 'resources/js/map/index.js',
-                'resources/js/core-trace/main.js',
+                'resources/js/core-trace/main.jsx',
             ],
             refresh: true,
         }),

@@ -139,8 +139,8 @@ body {
     overflow-x: auto;
 }
 
-.trace-canvas svg {
-    display: block;
+.trace-canvas .mermaid {
+    min-height: 180px;
 }
 
 .trace-steps {
@@ -232,48 +232,6 @@ body {
 .trace-warning {
     font-size: 12px;
     color: #7c2d12;
-}
-
-.trace-edge {
-    stroke: #334155;
-    stroke-width: 2px;
-}
-
-.trace-edge.is-active {
-    stroke: var(--accent-2);
-    stroke-width: 3px;
-}
-
-.edge-label {
-    font-size: 12px;
-    fill: #475569;
-}
-
-.trace-node rect {
-    fill: #0f172a;
-    stroke: #1e293b;
-    stroke-width: 1.5;
-}
-
-.trace-node.is-start rect {
-    fill: #0ea5e9;
-}
-
-.trace-node.is-end rect {
-    fill: #0f766e;
-}
-
-.trace-node .node-type {
-    font-size: 11px;
-    fill: #e2e8f0;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-}
-
-.trace-node .node-label {
-    font-size: 12px;
-    fill: #f8fafc;
-    font-weight: 600;
 }
 
 @media (max-width: 1100px) {
