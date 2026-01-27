@@ -305,12 +305,22 @@ export function createSplitterRouting(ctx) {
         const closures = ctx.getCabinetClosures();
         const closure = closures.find((item) => item.id === closureId);
         if (!closure) {
+            await ctx.showAlert("Box not found in the current cabinet.", {
+                title: "Routing unavailable",
+                tone: "info",
+                confirmText: "OK",
+            });
             return;
         }
         const splitter = (closure.splitters || []).find(
             (item) => item.id === splitterId,
         );
         if (!splitter) {
+            await ctx.showAlert("Splitter not found in this box.", {
+                title: "Routing unavailable",
+                tone: "info",
+                confirmText: "OK",
+            });
             return;
         }
         const outputs = ctx.getSplitterOutputPorts(splitter).map((port) => ({

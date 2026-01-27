@@ -97,6 +97,8 @@ let currentBuilding = null;
 let mapFeatureData = null;
 let closureSearchIndex = null;
 let closureSearchPromise = null;
+let activeCabinetType = cabinetAssetType || "";
+let activeCabinetId = Number.isFinite(cabinetAssetId) ? cabinetAssetId : null;
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
@@ -106,6 +108,7 @@ let currentTraceSteps = null;
 let actionModalState = null;
 let formModalState = null;
 let bulkAddType = null;
+let lastSplitterRouteTrigger = 0;
 
 let isSatellite = false;
 let activeSidebarTool = "info";
@@ -4556,33 +4559,71 @@ function isOdfCablePairAllowed(aType, bType) {
     );
 }
 
+function setActiveCabinetContext(type, id) {
+    if (type) {
+        activeCabinetType = String(type).trim().toLowerCase();
+    }
+    const parsedId = Number(id);
+    if (Number.isFinite(parsedId)) {
+        activeCabinetId = parsedId;
+    }
+}
+
+function getActiveCabinetType() {
+    return activeCabinetType || cabinetAssetType || "";
+}
+
+function getActiveCabinetId() {
+    if (Number.isFinite(activeCabinetId)) {
+        return activeCabinetId;
+    }
+    return Number.isFinite(cabinetAssetId) ? cabinetAssetId : null;
+}
+
 function getCabinetClosures() {
-    if (cabinetAssetType === "tower") {
+    const type = getActiveCabinetType();
+    if (type === "tower") {
         return currentTower?.closures || [];
     }
-    if (cabinetAssetType === "manhole") {
+    if (type === "manhole") {
         return currentManhole?.closures || [];
     }
-    if (cabinetAssetType === "building") {
+    if (type === "building") {
         return currentBuilding?.closures || [];
     }
-    return [];
+    if (type === "site") {
+        return currentSite?.closures || [];
+    }
+    return (
+        currentBuilding?.closures ||
+        currentManhole?.closures ||
+        currentTower?.closures ||
+        currentSite?.closures ||
+        []
+    );
 }
 
 function getCabinetCables() {
-    if (cabinetAssetType === "tower") {
+    const type = getActiveCabinetType();
+    if (type === "tower") {
         return currentTower?.cables || [];
     }
-    if (cabinetAssetType === "manhole") {
+    if (type === "manhole") {
         return currentManhole?.cables || [];
     }
-    if (cabinetAssetType === "building") {
+    if (type === "building") {
         return currentBuilding?.cables || [];
     }
-    if (cabinetAssetType === "site") {
+    if (type === "site") {
         return currentSite?.cables || [];
     }
-    return [];
+    return (
+        currentBuilding?.cables ||
+        currentManhole?.cables ||
+        currentTower?.cables ||
+        currentSite?.cables ||
+        []
+    );
 }
 
 function getAssignedFiberIds(closures) {
@@ -4829,15 +4870,16 @@ async function reloadCabinetAfterAssignment() {
     if (!modal || !modal.classList.contains("is-open")) {
         return;
     }
-    if (cabinetAssetType === "tower" && currentTower?.id) {
+    const type = getActiveCabinetType();
+    if (type === "tower" && currentTower?.id) {
         await loadTowerCabinet(currentTower.id);
         return;
     }
-    if (cabinetAssetType === "manhole" && currentManhole?.id) {
+    if (type === "manhole" && currentManhole?.id) {
         await loadManholeCabinet(currentManhole.id);
         return;
     }
-    if (cabinetAssetType === "building" && currentBuilding?.id) {
+    if (type === "building" && currentBuilding?.id) {
         await loadBuildingCabinet(currentBuilding.id);
     }
 }
@@ -6383,6 +6425,37 @@ function bindCabinetClosureActions(container, context) {
         });
     }
 
+    const splitterRouteButtons = container.querySelectorAll(
+        "[data-splitter-route]",
+    );
+    splitterRouteButtons.forEach((btn) => {
+        if (btn.dataset.splitterRouteClickBound) {
+            return;
+        }
+        btn.dataset.splitterRouteClickBound = "true";
+        btn.addEventListener("click", (event) => {
+            event.splitterRouteHandled = true;
+            event.preventDefault();
+            const splitterId = Number(
+                btn.getAttribute("data-splitter-route"),
+            );
+            const closureId = Number(btn.getAttribute("data-closure-id"));
+            if (!splitterId || !closureId) {
+                return;
+            }
+            void splitterRouting
+                .openSplitterOutputRouting(closureId, splitterId)
+                .catch((err) => {
+                    console.error(err);
+                    showAlert("Failed to start output routing.", {
+                        title: "Routing error",
+                        tone: "danger",
+                        confirmText: "OK",
+                    });
+                });
+        });
+    });
+
 }
 
 function bindCabinetCableActions(container, context) {
@@ -7545,6 +7618,8 @@ function openCabinetModal(data, mode = "site") {
     const target =
         data || (mode === "site" ? currentSite : null);
     if (!target) return;
+    const resolvedMode = mode === "odf-cable" ? "site" : mode;
+    setActiveCabinetContext(resolvedMode, target.id);
     const modal = document.getElementById("cabinet-modal");
     if (!modal) return;
     if (mode === "tower") {
@@ -7582,13 +7657,14 @@ function getCabinetReopenData() {
     if (isCabinetStandalone) {
         return null;
     }
-    if (cabinetAssetType === "tower" && currentTower) {
+    const type = getActiveCabinetType();
+    if (type === "tower" && currentTower) {
         return { data: currentTower, mode: "tower" };
     }
-    if (cabinetAssetType === "manhole" && currentManhole) {
+    if (type === "manhole" && currentManhole) {
         return { data: currentManhole, mode: "manhole" };
     }
-    if (cabinetAssetType === "building" && currentBuilding) {
+    if (type === "building" && currentBuilding) {
         return { data: currentBuilding, mode: "building" };
     }
     if (currentSite) {
@@ -8428,9 +8504,13 @@ async function getDistributionPlannerData(cableId) {
         return null;
     }
 
+    const activeType = getActiveCabinetType();
+    const activeId = getActiveCabinetId();
     const assetOptions = renderAssetSelectOptions(
         ASSET_OPTION_TYPES,
-        { type: cabinetAssetType.toUpperCase(), id: cabinetAssetId },
+        activeType
+            ? { type: activeType.toUpperCase(), id: activeId }
+            : null,
     );
     const closureOptions = closures
         .map((closure) => {
@@ -8965,15 +9045,16 @@ async function buildDistributionPlanFromUI({ tubeEls, fibers, cable, closureId }
 }
 
 function openCurrentCabinetModal() {
-    if (cabinetAssetType === "tower" && currentTower) {
+    const type = getActiveCabinetType();
+    if (type === "tower" && currentTower) {
         openCabinetModal(currentTower, "tower");
         return;
     }
-    if (cabinetAssetType === "manhole" && currentManhole) {
+    if (type === "manhole" && currentManhole) {
         openCabinetModal(currentManhole, "manhole");
         return;
     }
-    if (cabinetAssetType === "building" && currentBuilding) {
+    if (type === "building" && currentBuilding) {
         openCabinetModal(currentBuilding, "building");
         return;
     }
@@ -9848,16 +9929,18 @@ function buildDestKey(dest) {
 }
 
 function getCurrentAssetEndpoint() {
-    if (cabinetAssetType === "tower") {
-        return { type: "TOWER", id: currentTower?.id || cabinetAssetId };
+    const type = getActiveCabinetType();
+    const id = getActiveCabinetId();
+    if (type === "tower") {
+        return { type: "TOWER", id: currentTower?.id || id };
     }
-    if (cabinetAssetType === "manhole") {
-        return { type: "MANHOLE", id: currentManhole?.id || cabinetAssetId };
+    if (type === "manhole") {
+        return { type: "MANHOLE", id: currentManhole?.id || id };
     }
-    if (cabinetAssetType === "building") {
-        return { type: "BUILDING", id: currentBuilding?.id || cabinetAssetId };
+    if (type === "building") {
+        return { type: "BUILDING", id: currentBuilding?.id || id };
     }
-    return { type: "SITE", id: currentSite?.id || cabinetAssetId };
+    return { type: "SITE", id: currentSite?.id || id };
 }
 
 function queueCableJobs(jobs) {
@@ -12086,16 +12169,39 @@ initAssetSearch({
 });
 initLocationSearch({ map, maplibregl });
 initToolShortcuts();
-document.addEventListener("click", (event) => {
+const findSplitterRouteButton = (event) => {
+    const path = typeof event.composedPath === "function"
+        ? event.composedPath()
+        : [];
+    for (const node of path) {
+        if (node?.dataset?.splitterRoute) {
+            return node;
+        }
+    }
+    let target = event.target;
+    if (target?.nodeType === 3) {
+        target = target.parentElement;
+    }
+    return target?.closest?.("[data-splitter-route]") || null;
+};
+
+const handleSplitterRouteTrigger = (event) => {
     if (event.splitterRouteHandled) {
         return;
     }
-    const btn = event.target?.closest?.("[data-splitter-route]");
+    const btn = findSplitterRouteButton(event);
     if (!btn) {
         return;
     }
+    const now = Date.now();
+    if (now - lastSplitterRouteTrigger < 350) {
+        return;
+    }
+    lastSplitterRouteTrigger = now;
     event.splitterRouteHandled = true;
-    event.preventDefault();
+    if (event.preventDefault) {
+        event.preventDefault();
+    }
     const splitterId = Number(btn.getAttribute("data-splitter-route"));
     const closureId = Number(btn.getAttribute("data-closure-id"));
     if (!splitterId || !closureId) {
@@ -12111,7 +12217,10 @@ document.addEventListener("click", (event) => {
                 confirmText: "OK",
             });
         });
-}, true);
+};
+
+document.addEventListener("pointerup", handleSplitterRouteTrigger, true);
+document.addEventListener("click", handleSplitterRouteTrigger, true);
 
 window.routeSplitterOutputs = (event, closureId, splitterId) => {
     if (event?.preventDefault) {
