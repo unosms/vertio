@@ -159,6 +159,34 @@ class ConnectionController extends Controller
                 $query->where('b_type', $type)->where('b_id', $id);
             });
 
+        if ($type === 'FIBER') {
+            $connections = $query->get(['a_type', 'a_id', 'b_type', 'b_id']);
+            if ($connections->isEmpty()) {
+                return false;
+            }
+            $hasOdf = false;
+            $hasNonOdf = false;
+            foreach ($connections as $connection) {
+                $matchesA = $connection->a_type === $type && (int)$connection->a_id === $id;
+                $other = $matchesA ? $connection->b_type : $connection->a_type;
+                if ($other === 'ODF_PORT') {
+                    $hasOdf = true;
+                } else {
+                    $hasNonOdf = true;
+                }
+            }
+            if (!$otherType) {
+                return false;
+            }
+            if ($otherType === 'ODF_PORT') {
+                return $hasOdf;
+            }
+            if ($hasNonOdf) {
+                return true;
+            }
+            return false;
+        }
+
         if ($type !== 'ODF_PORT' || !$otherType) {
             return $query->exists();
         }

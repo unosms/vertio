@@ -4364,9 +4364,36 @@ function getConnectionsForPort(type, id) {
     return portConnectionsByKey.get(portKey(type, id)) || [];
 }
 
+function getFiberConnections(id) {
+    return getConnectionsForPort("FIBER", id);
+}
+
+function hasOdfConnection(connections) {
+    return (connections || []).some((conn) => conn.otherType === "ODF_PORT");
+}
+
+function hasNonOdfConnection(connections) {
+    return (connections || []).some((conn) => conn.otherType !== "ODF_PORT");
+}
+
+function isFiberBusy(id) {
+    const connections = getFiberConnections(id);
+    if (!connections.length) {
+        return false;
+    }
+    return hasNonOdfConnection(connections);
+}
+
 function canSelectEndpoint(type, id) {
     if (type === "ODF_PORT") {
         return getConnectionsForPort(type, id).length < 2;
+    }
+    if (type === "FIBER") {
+        const connections = getFiberConnections(id);
+        if (!connections.length) {
+            return true;
+        }
+        return !(hasOdfConnection(connections) && hasNonOdfConnection(connections));
     }
     return !isPortConnected(type, id);
 }
@@ -4374,6 +4401,20 @@ function canSelectEndpoint(type, id) {
 function canAcceptConnection(type, id, otherType) {
     const connections = getConnectionsForPort(type, id);
     if (!connections.length) {
+        return true;
+    }
+    if (type === "FIBER") {
+        const hasOdf = hasOdfConnection(connections);
+        const hasNonOdf = hasNonOdfConnection(connections);
+        if (!otherType) {
+            return true;
+        }
+        if (otherType === "ODF_PORT") {
+            return !hasOdf;
+        }
+        if (hasNonOdf) {
+            return false;
+        }
         return true;
     }
     if (type !== "ODF_PORT") {
@@ -6482,7 +6523,7 @@ function renderFiberGroup(group, closureId, options = {}) {
         .map((fiber) => {
             const label = formatFiberLabel(fiber);
             const swatch = resolveSwatchColor(fiber.color);
-            const status = isPortConnected("FIBER", fiber.id) ? "used" : "free";
+            const status = isFiberBusy(fiber.id) ? "used" : "free";
             const coreNo = getFiberDisplayNumber(fiber);
             return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}"><span class="port-num">${coreNo}</span></div>`;
         })
@@ -8207,7 +8248,7 @@ async function getDistributionPlannerData(cableId) {
         if (fiber.closure_id || fiber.closureId) {
             return false;
         }
-        if (isPortConnected("FIBER", fiber.id)) {
+        if (isFiberBusy(fiber.id)) {
             return false;
         }
         return true;
