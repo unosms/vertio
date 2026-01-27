@@ -10884,7 +10884,6 @@ async function ensureLayers() {
             paint: { "line-width": 3 },
         });
     }
-
     if (map.getSource("src-cables") && !map.getLayer("cables-highlight")) {
         map.addLayer({
             id: "cables-highlight",
@@ -10895,6 +10894,29 @@ async function ensureLayers() {
                 "line-color": "#f97316",
             },
             filter: ["==", ["get", "id"], ""],
+        });
+    }
+    if (map.getSource("src-cables") && !map.getLayer("cables-direction")) {
+        map.addLayer({
+            id: "cables-direction",
+            type: "symbol",
+            source: "src-cables",
+            layout: {
+                "symbol-placement": "line",
+                "symbol-spacing": 140,
+                "text-field": ">",
+                "text-size": 12,
+                "text-allow-overlap": true,
+                "text-ignore-placement": true,
+                "text-keep-upright": false,
+                "text-rotation-alignment": "map",
+            },
+            paint: {
+                "text-color": "#0f172a",
+                "text-halo-color": "#ffffff",
+                "text-halo-width": 1,
+                "text-halo-blur": 0.2,
+            },
         });
     }
 
