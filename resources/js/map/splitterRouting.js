@@ -292,6 +292,10 @@ export function createSplitterRouting(ctx) {
     }
 
     async function openSplitterOutputRouting(closureId, splitterId) {
+        ctx.logUiEvent?.("splitter_route_open", {
+            closureId,
+            splitterId,
+        });
         if (!ctx.map) {
             await ctx.showAlert("Open the map view to route splitter outputs.", {
                 title: "Map required",
@@ -432,6 +436,11 @@ export function createSplitterRouting(ctx) {
                 });
                 return;
             }
+            ctx.logUiEvent?.("splitter_route_start", {
+                closureId,
+                splitterId,
+                outputs: selected.map((item) => item.portId),
+            });
 
             setState({
                 closureId,
@@ -536,6 +545,10 @@ export function createSplitterRouting(ctx) {
         }
         await ctx.reloadCabinetAfterAssignment();
         setState(null);
+        ctx.logUiEvent?.("splitter_route_complete", {
+            closureId,
+            outputs: outputs?.length || 0,
+        });
         if (
             document.body?.classList.contains("cabinet-standalone") &&
             splitterRouteStandaloneActive

@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\SplitterController;
 use App\Http\Controllers\Api\ClosureFiberController;
 use App\Http\Controllers\Api\ConnectionController;
 use App\Http\Controllers\Api\TraceController;
+use App\Http\Controllers\Api\ActivityLogController;
 
 Route::get('/map/features', [MapController::class, 'features']);
 Route::get('/closures', [ClosureController::class, 'index']);
@@ -65,3 +66,4 @@ Route::post('/connections', [ConnectionController::class, 'store']);
 Route::delete('/connections/{connection}', [ConnectionController::class, 'destroy']);
 Route::get('/trace/options', [TraceController::class, 'options']);
 Route::get('/trace', [TraceController::class, 'trace']);
+Route::post('/logs', [ActivityLogController::class, 'store']);

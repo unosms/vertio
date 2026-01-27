@@ -788,6 +788,43 @@ const traceStudioClose = document.getElementById("trace-studio-close");
 const traceStudioClear = document.getElementById("trace-studio-clear");
 const traceStudioFit = document.getElementById("trace-studio-fit");
 
+function logUiEvent(action, meta = {}) {
+    if (!action) {
+        return;
+    }
+    const payload = {
+        event_type: "ui.event",
+        action,
+        meta: {
+            page: window.location.pathname,
+            tool: tool || null,
+            ts: new Date().toISOString(),
+            ...meta,
+        },
+    };
+    const body = JSON.stringify(payload);
+    try {
+        if (navigator?.sendBeacon) {
+            const blob = new Blob([body], { type: "application/json" });
+            navigator.sendBeacon("/api/logs", blob);
+            return;
+        }
+    } catch (err) {
+        console.warn("log beacon failed", err);
+    }
+    fetch("/api/logs", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+        },
+        body,
+        keepalive: true,
+    }).catch((err) => {
+        console.warn("log fetch failed", err);
+    });
+}
+
 // ---- API helper ----
 const api = createApi(showAlert);
 const splitterRouting = createSplitterRouting({
@@ -818,6 +855,7 @@ const splitterRouting = createSplitterRouting({
     getAssetFromPoint,
     updateDistributionHover,
     escapeHtml,
+    logUiEvent,
     setSplitterRouteState: (state) => {
         splitterRouteState = state;
     },
@@ -7653,6 +7691,11 @@ function openCabinetModal(data, mode = "site") {
     if (!target) return;
     const resolvedMode = mode === "odf-cable" ? "site" : mode;
     setActiveCabinetContext(resolvedMode, target.id);
+    logUiEvent("cabinet_open", {
+        assetType: resolvedMode,
+        assetId: target.id,
+        view: mode,
+    });
     const modal = document.getElementById("cabinet-modal");
     if (!modal) return;
     if (mode === "tower") {
@@ -7684,6 +7727,10 @@ function closeCabinetModal() {
     clearCabinetWireObserver();
     updateModalLock();
     updatePortDragState();
+    logUiEvent("cabinet_close", {
+        assetType: getActiveCabinetType(),
+        assetId: getActiveCabinetId(),
+    });
 }
 
 function getCabinetReopenData() {
@@ -12088,6 +12135,7 @@ async function bulkDeleteSelectedAssets() {
 }
 
 function setTool(t) {
+    const prevTool = tool;
     if (tool === "bulk-delete" && t !== "bulk-delete") {
         clearBulkSelection();
     }
@@ -12101,6 +12149,12 @@ function setTool(t) {
         splitterRouteState = null;
     }
     tool = t;
+    if (prevTool !== tool) {
+        logUiEvent("tool_change", {
+            from: prevTool || null,
+            to: tool || null,
+        });
+    }
     cableRoute = [];
     cableStart = null;
     cableEnd = null;
