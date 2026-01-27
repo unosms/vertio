@@ -3599,6 +3599,12 @@
     <symbol id="icon-book-open" viewBox="0 0 24 24">
       <path d="M12 6.04168C10.4077 4.61656 8.30506 3.75 6 3.75C4.94809 3.75 3.93834 3.93046 3 4.26212V18.5121C3.93834 18.1805 4.94809 18 6 18C8.30506 18 10.4077 18.8666 12 20.2917M12 6.04168C13.5923 4.61656 15.6949 3.75 18 3.75C19.0519 3.75 20.0617 3.93046 21 4.26212V18.5121C20.0617 18.1805 19.0519 18 18 18C15.6949 18 13.5923 18.8666 12 20.2917M12 6.04168V20.2917" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="icon-keyboard" viewBox="0 0 24 24">
+      <rect x="2.5" y="6.5" width="19" height="11" rx="2.25" ry="2.25" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M6.5 9.5H7.5M9.5 9.5H10.5M12.5 9.5H13.5M15.5 9.5H16.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M6.5 12.5H7.5M9.5 12.5H10.5M12.5 12.5H13.5M15.5 12.5H16.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M8.5 15.5H15.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+    </symbol>
     <symbol id="icon-pencil-square" viewBox="0 0 24 24">
       <path d="M16.8617 4.48667L18.5492 2.79917C19.2814 2.06694 20.4686 2.06694 21.2008 2.79917C21.9331 3.53141 21.9331 4.71859 21.2008 5.45083L10.5822 16.0695C10.0535 16.5981 9.40144 16.9868 8.68489 17.2002L6 18L6.79978 15.3151C7.01323 14.5986 7.40185 13.9465 7.93052 13.4178L16.8617 4.48667ZM16.8617 4.48667L19.5 7.12499M18 14V18.75C18 19.9926 16.9926 21 15.75 21H5.25C4.00736 21 3 19.9926 3 18.75V8.24999C3 7.00735 4.00736 5.99999 5.25 5.99999H10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
@@ -3689,6 +3695,11 @@
         <button class="sidebar__btn" data-sidebar-tool="manual" data-tooltip="User Manual" aria-label="User Manual" aria-pressed="false">
           <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
             <use href="#icon-book-open"></use>
+          </svg>
+        </button>
+        <button class="sidebar__btn" data-sidebar-tool="shortcuts" data-tooltip="Shortcuts" aria-label="Shortcuts" aria-pressed="false">
+          <svg class="sidebar__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <use href="#icon-keyboard"></use>
           </svg>
         </button>
         <button class="sidebar__btn" data-sidebar-tool="edit" data-tooltip="Add / Edit" aria-label="Add / Edit" aria-pressed="false">
@@ -3821,6 +3832,11 @@
           <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" data-tooltip="Info panel" aria-label="Show info panel">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <use href="#icon-information-circle"></use>
+            </svg>
+          </button>
+          <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="shortcuts" data-tooltip="Shortcuts" aria-label="Open shortcuts">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <use href="#icon-keyboard"></use>
             </svg>
           </button>
           <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" data-tooltip="Settings" aria-label="Open settings">
@@ -4125,6 +4141,31 @@
                     <path d="M160 40 C190 80, 220 110, 240 90" stroke="#f97316" stroke-width="4" fill="none"></path>
                   </svg>
                 </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel-view" data-panel="shortcuts">
+            <div class="section-head">
+              <h3>Shortcuts</h3>
+            </div>
+            <div class="card">
+              <h4 class="section-title">Add tools</h4>
+              <div class="manual-shortcuts">
+                <span class="manual-chip">Add Site <code>S</code></span>
+                <span class="manual-chip">Add Manhole <code>M</code></span>
+                <span class="manual-chip">Add Tower <code>T</code></span>
+                <span class="manual-chip">Add Building <code>B</code></span>
+                <span class="manual-chip">Draw Cable <code>C</code></span>
+              </div>
+              <div class="small" style="margin-top: 10px;">Shortcuts are disabled while typing in a field.</div>
+            </div>
+            <div class="card">
+              <h4 class="section-title">Navigation</h4>
+              <div class="manual-shortcuts">
+                <span class="manual-chip">Info panel <code>I</code></span>
+                <span class="manual-chip">Cancel tool <code>Esc</code></span>
+                <span class="manual-chip">Undo cable point <code>Backspace</code></span>
               </div>
             </div>
           </section>

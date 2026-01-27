@@ -2803,6 +2803,43 @@ function initToolShortcuts() {
                 updateTempRoute();
                 cableForm();
             }
+            return;
+        }
+
+        if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
+            return;
+        }
+
+        const key = event.key.toLowerCase();
+        if (key === "s") {
+            event.preventDefault();
+            toggleTool("site");
+            return;
+        }
+        if (key === "m") {
+            event.preventDefault();
+            toggleTool("manhole");
+            return;
+        }
+        if (key === "t") {
+            event.preventDefault();
+            toggleTool("tower");
+            return;
+        }
+        if (key === "b") {
+            event.preventDefault();
+            toggleTool("building");
+            return;
+        }
+        if (key === "c") {
+            event.preventDefault();
+            toggleTool("cable");
+            return;
+        }
+        if (key === "i") {
+            event.preventDefault();
+            setActiveSidebarTool("info");
+            return;
         }
     });
 }

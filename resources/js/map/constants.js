@@ -14,6 +14,7 @@ export const SIDEBAR_TOOL_LABELS = {
     layers: "Layers",
     info: "Info",
     manual: "User Manual",
+    shortcuts: "Shortcuts",
     edit: "Add / Edit",
     connect: "Connect / Splice",
     reports: "Reports",
