@@ -245,12 +245,10 @@
       flex-direction: column;
       gap: 12px;
       z-index: 6;
-      padding: 12px;
-      border-radius: 22px;
-      background: var(--dock-bg);
-      border: 1px solid var(--dock-border);
-      box-shadow: var(--dock-shadow);
-      backdrop-filter: blur(8px);
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      backdrop-filter: none;
       z-index: 14;
     }
     .simple-bulk-panel {
@@ -279,29 +277,41 @@
       gap: 6px;
     }
     .simple-tools__stack {
-      display: grid;
-      grid-template-columns: auto auto;
-      align-items: end;
-      column-gap: 12px;
-      row-gap: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
     }
     .simple-tools__primary {
       display: flex;
       flex-direction: column;
       gap: 12px;
+      padding: 12px;
+      border-radius: 22px;
+      background: var(--dock-bg);
+      border: 1px solid var(--dock-border);
+      box-shadow: var(--dock-shadow);
+      backdrop-filter: blur(8px);
+    }
+    .simple-tools__secondary-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px;
+      border-radius: 22px;
+      background: var(--dock-bg);
+      border: 1px solid var(--dock-border);
+      box-shadow: var(--dock-shadow);
+      backdrop-filter: blur(8px);
     }
     .simple-tools__secondary {
       display: flex;
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-      max-width: 240px;
-      padding-left: 12px;
-      border-left: 1px solid var(--border);
-      align-self: end;
     }
     .simple-tools__toggle {
-      align-self: flex-start;
+      align-self: center;
     }
     .simple-tools__toggle .icon-collapsed {
       display: none;
@@ -325,13 +335,11 @@
       display: none;
     }
     @media (max-width: 900px) {
-      .simple-tools__stack {
-        grid-template-columns: 1fr;
+      .simple-tools__secondary-row {
+        flex-wrap: wrap;
+        justify-content: center;
       }
       .simple-tools__secondary {
-        max-width: none;
-        padding-left: 0;
-        border-left: none;
         justify-content: center;
       }
     }
@@ -3853,37 +3861,39 @@
               </svg>
             </button>
           </div>
-          <div class="simple-tools__secondary">
-            <button class="simple-fab simple-fab--ghost simple-tool-btn panel-tool-btn" type="button" data-tool="bulk-delete" data-tooltip="Bulk delete" aria-label="Bulk delete">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-trash"></use>
+          <div class="simple-tools__secondary-row">
+            <div class="simple-tools__secondary">
+              <button class="simple-fab simple-fab--ghost simple-tool-btn panel-tool-btn" type="button" data-tool="bulk-delete" data-tooltip="Bulk delete" aria-label="Bulk delete">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-trash"></use>
+                </svg>
+              </button>
+              <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" data-tooltip="Info panel" aria-label="Show info panel">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-information-circle"></use>
+                </svg>
+              </button>
+              <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="shortcuts" data-tooltip="Shortcuts" aria-label="Open shortcuts">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-keyboard"></use>
+                </svg>
+              </button>
+              <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" data-tooltip="Settings" aria-label="Open settings">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-cog-6-tooth"></use>
+                </svg>
+              </button>
+            </div>
+            <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
+                <use href="#icon-chevron-down"></use>
               </svg>
-            </button>
-            <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="info" data-tooltip="Info panel" aria-label="Show info panel">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-information-circle"></use>
-              </svg>
-            </button>
-            <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="shortcuts" data-tooltip="Shortcuts" aria-label="Open shortcuts">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-keyboard"></use>
-              </svg>
-            </button>
-            <button class="simple-fab simple-fab--ghost simple-panel-btn" type="button" data-panel="settings" data-tooltip="Settings" aria-label="Open settings">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-cog-6-tooth"></use>
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
+                <use href="#icon-chevron-up"></use>
               </svg>
             </button>
           </div>
         </div>
-        <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
-            <use href="#icon-chevron-down"></use>
-          </svg>
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
-            <use href="#icon-chevron-up"></use>
-          </svg>
-        </button>
       </div>
       <div class="simple-bulk-panel" id="simple-bulk-panel" aria-hidden="true"></div>
       <div class="map-bottom-bar" aria-label="Map controls">
