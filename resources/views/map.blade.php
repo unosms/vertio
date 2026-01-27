@@ -1017,6 +1017,43 @@
       gap: 12px;
       width: min(560px, calc(100% - 32px));
     }
+    .tool-indicator {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 19;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: var(--shadow-soft);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+      pointer-events: none;
+      backdrop-filter: blur(6px);
+      max-width: min(520px, calc(100% - 32px));
+    }
+    .tool-indicator::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-2);
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.18);
+      flex: 0 0 auto;
+    }
+    .tool-indicator.is-active { display: inline-flex; }
+    .tool-indicator.is-adding::before {
+      background: var(--accent);
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+    }
+    .tool-indicator__hint { color: var(--muted); font-weight: 500; }
     .sidebar {
       position: relative;
       z-index: 14;
@@ -3604,6 +3641,9 @@
         width: min(92vw, 520px);
         max-height: 60vh;
       }
+      .tool-indicator {
+        top: 88px;
+      }
       body.simple-mode #app {
         grid-template-rows: minmax(0, 58vh) minmax(0, 42vh);
         grid-template-areas: "map" "panel";
@@ -3658,6 +3698,10 @@
         top: auto;
         bottom: 12px;
         max-height: 55vh;
+      }
+      .tool-indicator {
+        top: 78px;
+        text-align: center;
       }
     }
 
@@ -3825,6 +3869,7 @@
       </div>
     </aside>
     <div id="map">
+      <div id="tool-status" class="tool-indicator" role="status" aria-live="polite" aria-atomic="true"></div>
       <div class="map-overlay-stack" aria-label="Map tools">
         <div class="map-search-bar" aria-label="Search">
           <div class="panel-search-stack">

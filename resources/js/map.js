@@ -3010,10 +3010,42 @@ function clearDetails() {
     }
 }
 
+function buildToolIndicatorMessage(activeTool) {
+    if (!activeTool) {
+        return "";
+    }
+    const label = TOOL_LABELS[activeTool] || activeTool;
+    if (["site", "manhole", "tower", "building"].includes(activeTool)) {
+        return `${label} mode — click the map to place. Esc to cancel.`;
+    }
+    if (activeTool === "cable") {
+        return "Draw Cable — click start, route points, then click end. Esc to cancel.";
+    }
+    if (activeTool === "move") {
+        return "Move Asset — drag a pin to move. Esc to cancel.";
+    }
+    if (activeTool === "connect-ports") {
+        return "Connect Ports — click two ports to link. Esc to cancel.";
+    }
+    if (activeTool === "bulk-delete") {
+        return "Bulk Delete — click assets to select. Esc to cancel.";
+    }
+    if (activeTool === "bulk-add") {
+        return "Bulk Add — click the map to add multiple. Esc to cancel.";
+    }
+    return `Mode: ${label}`;
+}
+
 function updateToolUi() {
     if (toolStatusEl) {
-        const label = tool ? TOOL_LABELS[tool] || tool : "None";
-        toolStatusEl.textContent = `Mode: ${label}`;
+        const message = buildToolIndicatorMessage(tool);
+        const isActive = !!tool;
+        const isAdding =
+            !!tool && ["site", "manhole", "tower", "building"].includes(tool);
+        toolStatusEl.textContent = message;
+        toolStatusEl.dataset.tool = tool || "";
+        toolStatusEl.classList.toggle("is-active", isActive);
+        toolStatusEl.classList.toggle("is-adding", isAdding);
     }
     toolButtons.forEach((btn) => {
         const isActive = btn.getAttribute("data-tool") === tool;
