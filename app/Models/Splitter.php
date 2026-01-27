@@ -19,4 +19,9 @@ class Splitter extends Model
     {
         return $this->hasMany(SplitterPort::class)->orderBy('port_no');
     }
+
+    public function mappings(): HasMany
+    {
+        return $this->hasMany(SplitterMapping::class, 'splitter_id');
+    }
 }

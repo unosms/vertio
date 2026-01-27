@@ -24,6 +24,8 @@ class ConnectionController extends Controller
         'SPLITTER',
         'SPLITTER_PORT',
         'OLT_PORT',
+        'BOX_PORT',
+        'TERMINAL_PORT',
         'CUSTOMER',
     ];
 
@@ -164,25 +166,25 @@ class ConnectionController extends Controller
             if ($connections->isEmpty()) {
                 return false;
             }
-            $hasOdf = false;
-            $hasNonOdf = false;
+            $odfCount = 0;
             foreach ($connections as $connection) {
                 $matchesA = $connection->a_type === $type && (int)$connection->a_id === $id;
                 $other = $matchesA ? $connection->b_type : $connection->a_type;
                 if ($other === 'ODF_PORT') {
-                    $hasOdf = true;
+                    $odfCount++;
                 } else {
-                    $hasNonOdf = true;
+                    continue;
                 }
             }
+            $total = $connections->count();
             if (!$otherType) {
-                return false;
+                return $total >= 2;
+            }
+            if ($total >= 2) {
+                return true;
             }
             if ($otherType === 'ODF_PORT') {
-                return $hasOdf;
-            }
-            if ($hasNonOdf) {
-                return true;
+                return $odfCount >= 1;
             }
             return false;
         }
@@ -238,8 +240,7 @@ class ConnectionController extends Controller
         if ($isFiberOdf) {
             $fiberId = $aType === 'FIBER' ? $aId : $bId;
             $odfPortId = $aType === 'ODF_PORT' ? $aId : $bId;
-            $closureId = $this->fiberClosureId($fiberId);
-            if ($closureId) {
+            if ($this->fiberClosureIds($fiberId)) {
                 throw ValidationException::withMessages([
                     'a_id' => 'Fibers assigned to a box cannot connect to ODF ports',
                 ]);
@@ -260,8 +261,7 @@ class ConnectionController extends Controller
         if ($isFiberOlt) {
             $fiberId = $aType === 'FIBER' ? $aId : $bId;
             $oltPortId = $aType === 'OLT_PORT' ? $aId : $bId;
-            $closureId = $this->fiberClosureId($fiberId);
-            if ($closureId) {
+            if ($this->fiberClosureIds($fiberId)) {
                 throw ValidationException::withMessages([
                     'a_id' => 'Fibers assigned to a box cannot connect to OLT ports',
                 ]);
@@ -284,39 +284,48 @@ class ConnectionController extends Controller
             ]);
         }
 
-        $closureIds = [];
+        $closureSets = [];
         if ($aType === 'FIBER') {
-            $closureIds[] = $this->fiberClosureId($aId);
+            $closureSets[] = $this->fiberClosureIds($aId);
         }
         if ($bType === 'FIBER') {
-            $closureIds[] = $this->fiberClosureId($bId);
+            $closureSets[] = $this->fiberClosureIds($bId);
         }
         if ($aType === 'SPLITTER_PORT') {
-            $closureIds[] = $this->splitterPortClosureId($aId);
+            $closureSets[] = [$this->splitterPortClosureId($aId)];
         }
         if ($bType === 'SPLITTER_PORT') {
-            $closureIds[] = $this->splitterPortClosureId($bId);
+            $closureSets[] = [$this->splitterPortClosureId($bId)];
         }
 
-        if (in_array(null, $closureIds, true)) {
-            throw ValidationException::withMessages([
-                'a_id' => 'Assign the fiber to a box before splicing',
-            ]);
+        $intersection = null;
+        foreach ($closureSets as $set) {
+            $set = array_values(array_filter($set, fn($id) => $id !== null));
+            if (!$set) {
+                throw ValidationException::withMessages([
+                    'a_id' => 'Assign the fiber to a box before splicing',
+                ]);
+            }
+            if ($intersection === null) {
+                $intersection = $set;
+                continue;
+            }
+            $intersection = array_values(array_intersect($intersection, $set));
         }
 
-        $unique = array_unique($closureIds);
-        if (count($unique) !== 1) {
+        if (!$intersection) {
             throw ValidationException::withMessages([
                 'a_id' => 'Fibers and splitter ports must be in the same box',
             ]);
         }
     }
 
-    private function fiberClosureId(int $fiberId): ?int
+    private function fiberClosureIds(int $fiberId): array
     {
         return DB::table('closure_fibers')
             ->where('fiber_id', $fiberId)
-            ->value('closure_id');
+            ->pluck('closure_id')
+            ->all();
     }
 
     private function splitterPortClosureId(int $portId): ?int

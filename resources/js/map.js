@@ -4440,20 +4440,21 @@ function getFiberConnections(id) {
     return getConnectionsForPort("FIBER", id);
 }
 
-function hasOdfConnection(connections) {
-    return (connections || []).some((conn) => conn.otherType === "ODF_PORT");
+function countOdfConnections(connections) {
+    return (connections || []).filter(
+        (conn) => conn.otherType === "ODF_PORT",
+    ).length;
 }
 
-function hasNonOdfConnection(connections) {
-    return (connections || []).some((conn) => conn.otherType !== "ODF_PORT");
+function countNonOdfConnections(connections) {
+    return (connections || []).filter(
+        (conn) => conn.otherType !== "ODF_PORT",
+    ).length;
 }
 
 function isFiberBusy(id) {
     const connections = getFiberConnections(id);
-    if (!connections.length) {
-        return false;
-    }
-    return hasNonOdfConnection(connections);
+    return connections.length >= 2;
 }
 
 function canSelectEndpoint(type, id) {
@@ -4462,10 +4463,7 @@ function canSelectEndpoint(type, id) {
     }
     if (type === "FIBER") {
         const connections = getFiberConnections(id);
-        if (!connections.length) {
-            return true;
-        }
-        return !(hasOdfConnection(connections) && hasNonOdfConnection(connections));
+        return connections.length < 2;
     }
     return !isPortConnected(type, id);
 }
@@ -4476,16 +4474,14 @@ function canAcceptConnection(type, id, otherType) {
         return true;
     }
     if (type === "FIBER") {
-        const hasOdf = hasOdfConnection(connections);
-        const hasNonOdf = hasNonOdfConnection(connections);
         if (!otherType) {
-            return true;
+            return connections.length < 2;
+        }
+        if (connections.length >= 2) {
+            return false;
         }
         if (otherType === "ODF_PORT") {
-            return !hasOdf;
-        }
-        if (hasNonOdf) {
-            return false;
+            return countOdfConnections(connections) === 0;
         }
         return true;
     }
@@ -8319,8 +8315,9 @@ async function getDistributionPlannerData(cableId) {
             return `<option value="${closure.id}">${escapeHtml(label)}</option>`;
         })
         .join("");
+    const assigned = getAssignedFiberIds(closures);
     const fibers = (cable.fibers || []).filter((fiber) => {
-        if (fiber.closure_id || fiber.closureId) {
+        if (assigned.has(fiber.id)) {
             return false;
         }
         if (isFiberBusy(fiber.id)) {
@@ -9330,9 +9327,6 @@ async function openDropFiberWizard(cableId) {
     const assigned = getAssignedFiberIds(closures);
     const fibers = (cable.fibers || []).filter((fiber) => {
         if (assigned.has(fiber.id)) {
-            return false;
-        }
-        if (fiber.closure_id || fiber.closureId) {
             return false;
         }
         return true;

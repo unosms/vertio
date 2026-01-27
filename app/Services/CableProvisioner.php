@@ -80,6 +80,10 @@ class CableProvisioner
             $cable->name = $payload['name'];
             $cable->fiber_count = $fiberCount;
             $cable->tube_count = $tubeCount;
+            $cable->cable_type = $payload['cable_type'] ?? ($payload['type'] ?? 'feeder');
+            $cable->status = $payload['status'] ?? 'in_service';
+            $cable->owner = $payload['owner'] ?? null;
+            $cable->tenant = $payload['tenant'] ?? null;
             $cable->a_type = $payload['a']['type'];
             $cable->a_id = $payload['a']['id'];
             $cable->b_type = $payload['b']['type'];

@@ -12,6 +12,7 @@ use App\Models\Site;
 use App\Models\Splitter;
 use App\Models\SplitterPort;
 use App\Models\Tower;
+use App\Services\TraceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -39,6 +40,25 @@ class TraceController extends Controller
 
     public function trace(Request $request)
     {
+        if ($request->has('startType') || $request->has('startId')) {
+            $data = $request->validate([
+                'startType' => ['required', 'string'],
+                'startId' => ['required', 'integer', 'min:1'],
+                'direction' => ['nullable', 'string', Rule::in(['downstream', 'upstream'])],
+                'mode' => ['nullable', 'string', Rule::in(['single', 'allBranches', 'allbranches'])],
+            ]);
+
+            $service = app(TraceService::class);
+            $result = $service->trace(
+                strtoupper($data['startType']),
+                (int)$data['startId'],
+                $data['direction'] ?? 'downstream',
+                $data['mode'] ?? 'single',
+            );
+
+            return response()->json($result);
+        }
+
         $data = $request->validate([
             'type' => ['required', 'string', Rule::in(self::TRACE_TYPES)],
             'id' => ['required', 'integer', 'min:1'],
@@ -152,6 +172,103 @@ class TraceController extends Controller
                 ];
             }, $nodes),
             'cables' => $cableIds,
+        ]);
+    }
+
+    public function options()
+    {
+        $sites = DB::table('sites')->select('id', 'name', 'type')->get()->map(function ($site) {
+            $label = $site->name ?: ('Site-' . $site->id);
+            if (!empty($site->type) && strtoupper($site->type) !== 'SITE') {
+                $label = strtoupper($site->type) . ': ' . $label;
+            } else {
+                $label = 'Site: ' . $label;
+            }
+            return ['id' => (int)$site->id, 'label' => $label];
+        })->values();
+
+        $buildings = DB::table('buildings')->select('id', 'name')->get()->map(function ($building) {
+            $label = $building->name ?: ('Building-' . $building->id);
+            return ['id' => (int)$building->id, 'label' => 'Building: ' . $label];
+        })->values();
+
+        $closures = DB::table('closures')->select('id', 'name', 'type')->get()->map(function ($closure) {
+            $prefix = $closure->type ? strtoupper($closure->type) : 'BOX';
+            $label = $closure->name ?: ($prefix . '-' . $closure->id);
+            return ['id' => (int)$closure->id, 'label' => 'Box: ' . $label];
+        })->values();
+
+        $splitters = DB::table('splitters')->select('id', 'ratio')->get()->map(function ($splitter) {
+            return ['id' => (int)$splitter->id, 'label' => 'Splitter ' . $splitter->ratio];
+        })->values();
+
+        $fibers = DB::table('fibers')
+            ->leftJoin('tubes', 'tubes.id', '=', 'fibers.tube_id')
+            ->leftJoin('cables', 'cables.id', '=', 'fibers.cable_id')
+            ->select(
+                'fibers.id',
+                'fibers.cable_id',
+                'fibers.fiber_no',
+                'fibers.color',
+                'tubes.tube_no',
+                'cables.name as cable_name'
+            )
+            ->get()
+            ->map(function ($fiber) {
+                $tubeLabel = $fiber->tube_no ? ('Tube ' . $fiber->tube_no) : 'Tube -';
+                $cableLabel = $fiber->cable_name ?: ('Cable-' . $fiber->cable_id);
+                $label = $cableLabel . ' / ' . $tubeLabel . ' / Fiber ' . $fiber->fiber_no;
+                return ['id' => (int)$fiber->id, 'label' => $label];
+            })->values();
+
+        $odfPorts = DB::table('odf_ports')
+            ->join('odf_trays', 'odf_trays.id', '=', 'odf_ports.tray_id')
+            ->join('odfs', 'odfs.id', '=', 'odf_trays.odf_id')
+            ->select('odf_ports.id', 'odf_ports.port_no', 'odf_trays.tray_no', 'odfs.name as odf_name')
+            ->get()
+            ->map(function ($port) {
+                $label = ($port->odf_name ?: 'ODF') . ' T' . $port->tray_no . ' P' . $port->port_no;
+                return ['id' => (int)$port->id, 'label' => 'ODF Port: ' . $label];
+            })->values();
+
+        $oltPorts = DB::table('olt_ports')
+            ->join('olt_boards', 'olt_boards.id', '=', 'olt_ports.olt_board_id')
+            ->join('olts', 'olts.id', '=', 'olt_boards.olt_id')
+            ->select('olt_ports.id', 'olt_ports.port_number', 'olt_boards.slot_number', 'olts.name as olt_name')
+            ->get()
+            ->map(function ($port) {
+                $label = ($port->olt_name ?: 'OLT') . ' S' . ($port->slot_number ?? '?') . ' P' . $port->port_number;
+                return ['id' => (int)$port->id, 'label' => 'OLT Port: ' . $label];
+            })->values();
+
+        $boxPorts = DB::table('box_ports')
+            ->join('closures', 'closures.id', '=', 'box_ports.closure_id')
+            ->select('box_ports.id', 'box_ports.port_no', 'closures.name as closure_name')
+            ->get()
+            ->map(function ($port) {
+                $label = ($port->closure_name ?: 'Box') . ' P' . $port->port_no;
+                return ['id' => (int)$port->id, 'label' => 'Box Port: ' . $label];
+            })->values();
+
+        $terminalPorts = DB::table('terminal_ports')
+            ->join('buildings', 'buildings.id', '=', 'terminal_ports.building_id')
+            ->select('terminal_ports.id', 'terminal_ports.port_no', 'buildings.name as building_name')
+            ->get()
+            ->map(function ($port) {
+                $label = ($port->building_name ?: 'Building') . ' P' . $port->port_no;
+                return ['id' => (int)$port->id, 'label' => 'Terminal Port: ' . $label];
+            })->values();
+
+        return response()->json([
+            'sites' => $sites,
+            'buildings' => $buildings,
+            'closures' => $closures,
+            'splitters' => $splitters,
+            'fibers' => $fibers,
+            'odf_ports' => $odfPorts,
+            'olt_ports' => $oltPorts,
+            'box_ports' => $boxPorts,
+            'terminal_ports' => $terminalPorts,
         ]);
     }
 

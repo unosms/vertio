@@ -12,6 +12,10 @@ class Cable extends Model
         'name',
         'fiber_count',
         'tube_count',
+        'cable_type',
+        'status',
+        'owner',
+        'tenant',
         'a_type',
         'a_id',
         'b_type',
@@ -25,6 +29,11 @@ class Cable extends Model
     public function fibers(): HasMany
     {
         return $this->hasMany(Fiber::class);
+    }
+
+    public function segments(): HasMany
+    {
+        return $this->hasMany(CableSegment::class);
     }
 
     public static function deleteAttachedTo(string $type, int $id): void

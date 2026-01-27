@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'map'); // default landing on the map
 Route::view('/map', 'map'); // keep legacy map path
+Route::view('/core-trace', 'core-trace');
 Route::get('/cabinet/{site}', function (string $site) {
     return view('map', [
         'cabinetStandalone' => true,

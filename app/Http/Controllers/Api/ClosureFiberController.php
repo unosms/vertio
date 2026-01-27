@@ -36,7 +36,9 @@ class ClosureFiberController extends Controller
 
         $fibers = Fiber::query()
             ->whereIn('cable_id', $cableIds)
-            ->whereDoesntHave('closures')
+            ->whereDoesntHave('closures', function ($query) use ($closure) {
+                $query->where('closures.id', $closure->id);
+            })
             ->with(['tube.cable'])
             ->orderBy('cable_id')
             ->orderBy('tube_id')
@@ -95,15 +97,6 @@ class ClosureFiberController extends Controller
             ]);
         }
 
-        $existing = DB::table('closure_fibers')
-            ->where('fiber_id', $fiberId)
-            ->value('closure_id');
-        if ($existing && (int) $existing !== (int) $closure->id) {
-            throw ValidationException::withMessages([
-                'fiber_id' => 'Fiber is already assigned to another box',
-            ]);
-        }
-
         $closure->fibers()->syncWithoutDetaching([$fiberId]);
 
         return response()->json(['ok' => true]);
@@ -111,8 +104,19 @@ class ClosureFiberController extends Controller
 
     public function destroy(ManholeClosure $closure, Fiber $fiber)
     {
+        $closureFiberIds = $closure->fibers()->pluck('fibers.id')->all();
+        $splitterPortIds = DB::table('splitter_ports')
+            ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+            ->where('splitters.closure_id', $closure->id)
+            ->pluck('splitter_ports.id')
+            ->all();
+
         $closure->fibers()->detach($fiber->id);
-        Connection::deleteForTypeIds('FIBER', [$fiber->id]);
+        $this->deleteClosureFiberConnections(
+            $fiber->id,
+            $closureFiberIds,
+            $splitterPortIds,
+        );
 
         return response()->json(['ok' => true]);
     }
@@ -129,5 +133,49 @@ class ClosureFiberController extends Controller
             return ['BUILDING', (int) $closure->building_id];
         }
         return [null, null];
+    }
+
+    private function deleteClosureFiberConnections(
+        int $fiberId,
+        array $closureFiberIds,
+        array $splitterPortIds,
+    ): void {
+        $targets = [];
+        if ($closureFiberIds) {
+            $targets[] = ['type' => 'FIBER', 'ids' => $closureFiberIds];
+        }
+        if ($splitterPortIds) {
+            $targets[] = ['type' => 'SPLITTER_PORT', 'ids' => $splitterPortIds];
+        }
+        if (!$targets) {
+            return;
+        }
+
+        Connection::query()
+            ->where(function ($query) use ($fiberId, $targets) {
+                $query->where('a_type', 'FIBER')
+                    ->where('a_id', $fiberId)
+                    ->where(function ($q) use ($targets) {
+                        foreach ($targets as $target) {
+                            $q->orWhere(function ($inner) use ($target) {
+                                $inner->where('b_type', $target['type'])
+                                    ->whereIn('b_id', $target['ids']);
+                            });
+                        }
+                    });
+            })
+            ->orWhere(function ($query) use ($fiberId, $targets) {
+                $query->where('b_type', 'FIBER')
+                    ->where('b_id', $fiberId)
+                    ->where(function ($q) use ($targets) {
+                        foreach ($targets as $target) {
+                            $q->orWhere(function ($inner) use ($target) {
+                                $inner->where('a_type', $target['type'])
+                                    ->whereIn('a_id', $target['ids']);
+                            });
+                        }
+                    });
+            })
+            ->delete();
     }
 }

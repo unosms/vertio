@@ -57,3 +57,48 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+---
+
+## Core Tracing Module
+
+This project includes a Vetro-like fiber core tracing module that models splices, patching, splitter mapping, and terminal distribution.
+
+### What was added
+- Data model for splices, patch events, patch cords, cable segments, box/terminal ports, and splitter mappings.
+- `TraceService` to build a traversal graph and return a normalized trace result.
+- API endpoints:
+  - `GET /api/trace?startType=...&startId=...&direction=downstream|upstream&mode=single|allBranches`
+  - `GET /api/trace/options` for start-node selectors
+- Frontend page: `GET /core-trace` (React + React Flow)
+- Seeder updated to create a realistic end-to-end sample network.
+
+### How tracing works
+1. A graph is assembled from cables, fibers, splices, patch events, splitter mappings, and port assignments.
+2. Traversal respects direction:
+   - Downstream follows splitter input → output edges.
+   - Upstream follows output → input edges.
+3. The trace returns:
+   - `nodes`: typed entities (OLT/ODF ports, splitters, fibers, etc.)
+   - `edges`: labeled hops with detailed metadata
+   - `steps`: ordered hop list for the side panel
+   - `warnings`: ambiguity or broken-path details
+
+Caching is enabled for both the built graph and trace results with a short TTL.
+
+### Adding new connection types
+1. Add a new table/model (or extend an existing one).
+2. Update `app/Services/TraceService.php` `buildGraph()` to:
+   - Register nodes for the new entity type.
+   - Add edges representing continuity or patch/splice/port links.
+3. Update `TraceController::options()` to expose the new type in the UI selector.
+4. Extend the frontend `START_TYPE_OPTIONS` and mapping logic in `resources/js/core-trace/App.tsx` and `resources/js/core-trace/types.ts`.
+
+### Running
+```
+php artisan migrate
+php artisan db:seed
+npm install
+npm run dev
+```
+Then open `/core-trace`.

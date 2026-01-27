@@ -12,7 +12,16 @@ class ManholeClosure extends Model
 {
     protected $table = 'closures';
 
-    protected $fillable = ['manhole_id', 'tower_id', 'building_id', 'name', 'type'];
+    protected $fillable = [
+        'manhole_id',
+        'tower_id',
+        'building_id',
+        'name',
+        'type',
+        'status',
+        'owner',
+        'tenant',
+    ];
 
     protected $attributes = [
         'type' => 'FSB',
@@ -68,5 +77,15 @@ class ManholeClosure extends Model
     {
         return $this->belongsToMany(Fiber::class, 'closure_fibers', 'closure_id', 'fiber_id')
             ->withTimestamps();
+    }
+
+    public function trays(): HasMany
+    {
+        return $this->hasMany(ClosureTray::class, 'closure_id');
+    }
+
+    public function boxPorts(): HasMany
+    {
+        return $this->hasMany(BoxPort::class, 'closure_id');
     }
 }

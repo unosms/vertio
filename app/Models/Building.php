@@ -13,4 +13,9 @@ class Building extends Model
     {
         return $this->hasMany(ManholeClosure::class, 'building_id');
     }
+
+    public function terminalPorts(): HasMany
+    {
+        return $this->hasMany(TerminalPort::class, 'building_id');
+    }
 }

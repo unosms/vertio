@@ -63,4 +63,5 @@ Route::delete('/buildings/{building}', [BuildingController::class, 'destroy']);
 Route::delete('/cables/{cable}', [CableController::class, 'destroy']);
 Route::post('/connections', [ConnectionController::class, 'store']);
 Route::delete('/connections/{connection}', [ConnectionController::class, 'destroy']);
+Route::get('/trace/options', [TraceController::class, 'options']);
 Route::get('/trace', [TraceController::class, 'trace']);
