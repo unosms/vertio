@@ -1,4 +1,5 @@
 ﻿import * as d3 from 'd3';
+import './styles.css';
 
 const START_TYPE_OPTIONS = [
     { value: 'SITE', label: 'Site' },

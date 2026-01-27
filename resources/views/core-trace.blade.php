@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Core Tracing</title>
-    @vite(['resources/css/app.css', 'resources/js/core-trace/main.js', 'resources/js/core-trace/styles.css'])
+    @vite(['resources/css/app.css', 'resources/js/core-trace/main.js'])
 </head>
 <body>
     <div class="trace-shell">
