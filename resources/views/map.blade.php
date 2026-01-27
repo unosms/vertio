@@ -325,14 +325,24 @@
     .simple-tools.is-collapsed {
       padding: 10px;
     }
-    .simple-tools.is-collapsed .simple-tools__stack {
-      display: none;
-    }
     body.simple-mode .simple-tools {
       display: flex;
     }
     body.cabinet-standalone .simple-tools {
       display: none;
+    }
+    .simple-tools.is-collapsed .simple-tools__primary {
+      display: none;
+    }
+    .simple-tools.is-collapsed .simple-tools__secondary {
+      display: none;
+    }
+    .simple-tools.is-collapsed .simple-tools__secondary-row {
+      padding: 0;
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      backdrop-filter: none;
     }
     @media (max-width: 900px) {
       .simple-tools__secondary-row {
