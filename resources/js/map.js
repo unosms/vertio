@@ -47,6 +47,7 @@ import {
 } from "./map/constants.js";
 import { initAssetSearch, initLocationSearch } from "./map/search.js";
 import { createApi } from "./map/api.js";
+import { createSplitterRouting } from "./map/splitterRouting.js";
 import { escapeHtml } from "./map/utils.js";
 
 let tool = null; // 'site'|'manhole'|'building'|'cable'|'connect-ports'
@@ -78,8 +79,6 @@ let distributionMapPlan = null;
 let distributionMapPanel = null;
 let distributionMapDrag = null;
 let distributionMapDropHandlers = null;
-let splitterRouteDrag = null;
-let splitterRouteDropHandlers = null;
 let distributionHoverAsset = null;
 let hoverAsset = null;
 let hoverScale = 1;
@@ -788,6 +787,41 @@ const traceStudioFit = document.getElementById("trace-studio-fit");
 
 // ---- API helper ----
 const api = createApi(showAlert);
+const splitterRouting = createSplitterRouting({
+    map,
+    showAlert,
+    openFormModal,
+    closeFormModal,
+    formatClosureLabel,
+    getCabinetClosures,
+    getSplitterOutputPorts,
+    isPortConnected,
+    formatAssetLabel,
+    getCurrentAssetEndpoint,
+    getExistingCableNames,
+    nextIncrementalName,
+    queueCableJobs,
+    api,
+    assignFiberToClosure,
+    connectEndpoints,
+    reloadCabinetAfterAssignment,
+    DEFAULT_CONN_COLOR,
+    parseAssetValue,
+    getMapPointFromEvent,
+    getAssetFromPoint,
+    updateDistributionHover,
+    escapeHtml,
+    setSplitterRouteState: (state) => {
+        splitterRouteState = state;
+    },
+    getSplitterRouteState: () => splitterRouteState,
+    isDistributionDropActive: () => !!distributionMapDropHandlers,
+    isRoutingBusy: () =>
+        !!pendingCableJob ||
+        !!cableJobQueue.length ||
+        !!distributionState ||
+        !!splitterRouteState,
+});
 
 // ---- Details panel ----
 function formatHoverValue(value, fallback = "-") {
@@ -6335,7 +6369,7 @@ function bindCabinetClosureActions(container, context) {
             if (!splitterId || !closureId) {
                 return;
             }
-            openSplitterOutputRouting(closureId, splitterId);
+            splitterRouting.openSplitterOutputRouting(closureId, splitterId);
         };
     });
 
@@ -7012,243 +7046,6 @@ async function openSplitterOutputConfig(closureId, splitterId) {
             closeFormModal({ skipOnClose: true });
         };
     }
-}
-
-function renderSplitterRouteMarkup(options = {}) {
-    const closureName = options.closureName || "Box";
-    const splitter = options.splitter || {};
-    const rows = (options.outputs || [])
-        .map((output) => {
-            const disabled = output.connected ? " is-disabled" : "";
-            const draggable = output.connected ? "false" : "true";
-            const status = output.connected
-                ? "Connected"
-                : "Drag to map";
-            return `
-          <div class="splitter-route-row" data-output-port-id="${output.portId}">
-            <button class="splitter-route-chip${disabled}" type="button" draggable="${draggable}" data-route-output="${output.portId}" data-output-no="${output.portNo}"${output.connected ? " aria-disabled=\"true\"" : ""}>
-              Out ${output.portNo}
-            </button>
-            <div class="splitter-route-dest" data-route-dest>${status}</div>
-            <button class="btn btn-ghost splitter-route-clear" type="button" data-route-clear${output.connected ? " disabled" : ""}>Clear</button>
-          </div>
-        `;
-        })
-        .join("");
-
-    return `
-      <div class="form-card asset-form asset-form--modal">
-        <div class="form-head">
-          <div>
-            <div class="form-title">Route splitter outputs</div>
-            <div class="form-subtitle">Drag output chips onto map assets to route.</div>
-          </div>
-          <span class="form-chip">Splitter ${escapeHtml(splitter.ratio || "")}</span>
-        </div>
-        <div class="form-hint">Box: ${escapeHtml(closureName)}</div>
-        <div class="form-hint" id="splitter-route-hint">Drag outputs onto map pins.</div>
-        <div class="splitter-output-list">
-          ${rows}
-        </div>
-        <div class="form-hint">Outputs that are already connected cannot be routed.</div>
-        <div class="panel-actions">
-          <button class="btn" id="splitter-route-save" type="button">Start routing</button>
-          <button class="btn btn-ghost" id="splitter-route-cancel" type="button">Cancel</button>
-        </div>
-      </div>
-    `;
-}
-
-async function openSplitterOutputRouting(closureId, splitterId) {
-    if (!map) {
-        await showAlert("Open the map view to route splitter outputs.", {
-            title: "Map required",
-            tone: "info",
-            confirmText: "OK",
-        });
-        return;
-    }
-    if (pendingCableJob || cableJobQueue.length || distributionState || splitterRouteState) {
-        await showAlert("Finish the current routing first.", {
-            title: "Routing in progress",
-            tone: "info",
-            confirmText: "OK",
-        });
-        return;
-    }
-    const closures = getCabinetClosures();
-    const closure = closures.find((item) => item.id === closureId);
-    if (!closure) {
-        return;
-    }
-    const splitter = (closure.splitters || []).find(
-        (item) => item.id === splitterId,
-    );
-    if (!splitter) {
-        return;
-    }
-    const outputs = getSplitterOutputPorts(splitter).map((port) => ({
-        portId: port.id,
-        portNo: port.port_no,
-        connected: isPortConnected("SPLITTER_PORT", port.id),
-    }));
-    if (!outputs.length) {
-        await showAlert("This splitter has no output ports.", {
-            title: "No outputs",
-            tone: "info",
-            confirmText: "OK",
-        });
-        return;
-    }
-
-    openFormModal({
-        eyebrow: "Routing",
-        title: "Route outputs",
-        content: renderSplitterRouteMarkup({
-            closureName: formatClosureLabel(closure),
-            splitter,
-            outputs,
-        }),
-        onClose: () => {
-            deactivateSplitterRouteDropZone();
-            splitterRouteDrag = null;
-        },
-    });
-
-    activateSplitterRouteDropZone();
-
-    const saveBtn = document.getElementById("splitter-route-save");
-    const cancelBtn = document.getElementById("splitter-route-cancel");
-    bindSplitterRouteDragHandlers();
-    if (cancelBtn) {
-        cancelBtn.onclick = () => closeFormModal();
-    }
-    if (!saveBtn) {
-        return;
-    }
-    saveBtn.onclick = async () => {
-        const rows = Array.from(
-            document.querySelectorAll(".splitter-route-row[data-output-port-id]"),
-        );
-        const selected = [];
-        for (const row of rows) {
-            const portId = Number(row.getAttribute("data-output-port-id"));
-            const destValue = row.dataset.dest || "";
-            const dest = parseAssetValue(destValue);
-            if (!dest) {
-                continue;
-            }
-            selected.push({ portId, dest });
-        }
-        if (!selected.length) {
-            await showAlert("Select at least one destination to continue.", {
-                title: "No destinations",
-                tone: "info",
-                confirmText: "OK",
-            });
-            return;
-        }
-
-        splitterRouteState = {
-            closureId,
-            splitterId,
-            outputs: selected,
-            destCableMap: new Map(),
-        };
-
-        const usedNames = new Set(getExistingCableNames());
-        const makeJobName = () => {
-            const name = nextIncrementalName("Cable", Array.from(usedNames), {
-                maxDigits: 5,
-            });
-            usedNames.add(name);
-            return name;
-        };
-        const start = getCurrentAssetEndpoint();
-        const jobs = selected.map((output) => {
-            const destLabel = formatAssetLabel(
-                output.dest.type.toLowerCase(),
-                output.dest.id,
-            );
-            return {
-                name: makeJobName(),
-                start,
-                end: output.dest,
-                endLabel: destLabel,
-                customTubes: [{ tube_no: 1, cores: 1 }],
-                onCreated: (cableId) => {
-                    splitterRouteState?.destCableMap.set(output.portId, cableId);
-                },
-            };
-        });
-
-        deactivateSplitterRouteDropZone();
-        closeFormModal({ skipOnClose: true });
-        await showAlert(
-            "Start drawing each cable route. When you finish one, the next output will start automatically.",
-            {
-                title: "Output routing",
-                tone: "info",
-                confirmText: "Start",
-            },
-        );
-        queueCableJobs(jobs);
-    };
-}
-
-async function applySplitterRouteConnections(state) {
-    if (!state) {
-        return;
-    }
-    pendingCableJob = null;
-    const { closureId, outputs, destCableMap } = state;
-    for (const output of outputs) {
-        const cableId = destCableMap.get(output.portId);
-        if (!cableId) {
-            continue;
-        }
-        const data = await api(`/api/cables/${cableId}`);
-        const fibers = (data.fibers || [])
-            .slice()
-            .sort((a, b) => Number(a.fiber_no) - Number(b.fiber_no));
-        const destFiber = fibers[0];
-        if (!destFiber) {
-            await showAlert("No fibers found in the routed cable.", {
-                title: "Routing failed",
-                tone: "danger",
-                confirmText: "OK",
-            });
-            continue;
-        }
-        try {
-            await assignFiberToClosure(closureId, destFiber);
-        } catch (err) {
-            console.error(err);
-            await showAlert("Failed to assign routed fiber to the box.", {
-                title: "Assignment failed",
-                tone: "danger",
-                confirmText: "OK",
-            });
-            continue;
-        }
-        try {
-            await connectEndpoints(
-                { type: "SPLITTER_PORT", id: output.portId },
-                { type: "FIBER", id: destFiber.id },
-                null,
-                DEFAULT_CONN_COLOR,
-            );
-        } catch (err) {
-            console.error(err);
-            await showAlert("Failed to connect splitter output.", {
-                title: "Connection failed",
-                tone: "danger",
-                confirmText: "OK",
-            });
-        }
-    }
-    await reloadCabinetAfterAssignment();
-    splitterRouteState = null;
 }
 
 function renderCabinetModal(site) {
@@ -9344,93 +9141,6 @@ function updateDistributionDropHint(text, tone = "default") {
     hint.dataset.tone = tone;
 }
 
-function updateSplitterRouteHint(text, tone = "default") {
-    const hint = document.getElementById("splitter-route-hint");
-    if (!hint) {
-        return;
-    }
-    hint.textContent = text || "Drag outputs onto map pins.";
-    hint.dataset.tone = tone;
-}
-
-function setSplitterRouteDestination(portId, asset) {
-    if (!asset || !Number.isFinite(portId)) {
-        return;
-    }
-    const row = document.querySelector(
-        `.splitter-route-row[data-output-port-id="${portId}"]`,
-    );
-    if (!row) {
-        return;
-    }
-    row.dataset.dest = `${asset.kind.toUpperCase()}:${asset.id}`;
-    const destEl = row.querySelector("[data-route-dest]");
-    if (destEl) {
-        destEl.textContent = formatAssetLabel(asset.kind, asset.id);
-        destEl.classList.add("is-set");
-    }
-}
-
-function clearSplitterRouteDestination(row) {
-    if (!row) {
-        return;
-    }
-    row.dataset.dest = "";
-    const destEl = row.querySelector("[data-route-dest]");
-    if (destEl) {
-        destEl.textContent = "Drag to map";
-        destEl.classList.remove("is-set");
-    }
-}
-
-function bindSplitterRouteDragHandlers() {
-    updateSplitterRouteHint();
-    const chips = document.querySelectorAll("[data-route-output]");
-    chips.forEach((chip) => {
-        chip.addEventListener("dragstart", (event) => {
-            if (chip.getAttribute("aria-disabled") === "true") {
-                return;
-            }
-            const portId = Number(chip.getAttribute("data-route-output"));
-            const outputNo = Number(chip.getAttribute("data-output-no"));
-            if (!Number.isFinite(portId) || !Number.isFinite(outputNo)) {
-                return;
-            }
-            splitterRouteDrag = {
-                portId,
-                outputNo,
-                hoverAsset: null,
-            };
-            if (event.dataTransfer) {
-                event.dataTransfer.effectAllowed = "copy";
-                event.dataTransfer.setData("text/output", String(outputNo));
-                event.dataTransfer.setData("text/plain", String(outputNo));
-            }
-            map?.dragPan?.disable();
-            updateSplitterRouteHint(
-                `Drag output ${outputNo} to a destination asset.`,
-                "active",
-            );
-        });
-        chip.addEventListener("dragend", () => {
-            splitterRouteDrag = null;
-            updateDistributionHover(null);
-            map?.dragPan?.enable();
-            updateSplitterRouteHint();
-        });
-    });
-
-    const clears = document.querySelectorAll("[data-route-clear]");
-    clears.forEach((btn) => {
-        btn.onclick = () => {
-            const row = btn.closest(".splitter-route-row");
-            if (!row) {
-                return;
-            }
-            clearSplitterRouteDestination(row);
-        };
-    });
-}
 
 function showRoutingBanner(label) {
     const mapEl = document.getElementById("map");
@@ -9587,106 +9297,6 @@ function deactivateDistributionMapDropZone() {
     canvas.removeEventListener("drop", onDrop);
     canvas.removeEventListener("dragleave", onDragLeave);
     distributionMapDropHandlers = null;
-}
-
-function activateSplitterRouteDropZone() {
-    if (!map || splitterRouteDropHandlers || distributionMapDropHandlers) {
-        return;
-    }
-    const canvas = map.getCanvasContainer();
-    const onDragOver = (event) => {
-        if (!splitterRouteDrag) {
-            return;
-        }
-        event.preventDefault();
-        const point = getMapPointFromEvent(event);
-        if (!point) {
-            splitterRouteDrag.hoverAsset = null;
-            updateDistributionHover(null);
-            updateSplitterRouteHint("Drag over a visible asset to assign.");
-            return;
-        }
-        const asset = getAssetFromPoint(point);
-        if (!asset) {
-            splitterRouteDrag.hoverAsset = null;
-            updateDistributionHover(null);
-            updateSplitterRouteHint("Drop on an asset pin to assign.");
-            return;
-        }
-        splitterRouteDrag.hoverAsset = asset;
-        updateDistributionHover(asset);
-        updateSplitterRouteHint(
-            `Drop to assign output ${splitterRouteDrag.outputNo} to ${formatAssetLabel(
-                asset.kind,
-                asset.id,
-            )}.`,
-            "active",
-        );
-    };
-    const onDrop = (event) => {
-        if (!splitterRouteDrag) {
-            return;
-        }
-        event.preventDefault();
-        const point = getMapPointFromEvent(event);
-        if (!point && !splitterRouteDrag.hoverAsset) {
-            updateSplitterRouteHint("Drop on an asset pin to assign.", "warn");
-            return;
-        }
-        const asset =
-            (point && getAssetFromPoint(point, { allowDataFallback: true })) ||
-            splitterRouteDrag.hoverAsset;
-        if (!asset) {
-            updateDistributionHover(null);
-            updateSplitterRouteHint("Drop on an asset pin to assign.", "warn");
-            return;
-        }
-        const current = getCurrentAssetEndpoint();
-        if (
-            current &&
-            String(current.type).toUpperCase() === String(asset.kind).toUpperCase() &&
-            Number(current.id) === Number(asset.id)
-        ) {
-            updateDistributionHover(null);
-            updateSplitterRouteHint(
-                "Destination cannot be the same as the current asset.",
-                "warn",
-            );
-            return;
-        }
-        setSplitterRouteDestination(splitterRouteDrag.portId, asset);
-        updateDistributionHover(null);
-        updateSplitterRouteHint(
-            `Assigned output ${splitterRouteDrag.outputNo} to ${formatAssetLabel(
-                asset.kind,
-                asset.id,
-            )}.`,
-            "success",
-        );
-    };
-    const onDragLeave = () => {
-        updateDistributionHover(null);
-        updateSplitterRouteHint();
-    };
-    canvas.addEventListener("dragover", onDragOver);
-    canvas.addEventListener("drop", onDrop);
-    canvas.addEventListener("dragleave", onDragLeave);
-    splitterRouteDropHandlers = { canvas, onDragOver, onDrop, onDragLeave };
-}
-
-function deactivateSplitterRouteDropZone() {
-    if (!splitterRouteDropHandlers) {
-        return;
-    }
-    const { canvas, onDragOver, onDrop, onDragLeave } =
-        splitterRouteDropHandlers;
-    canvas.removeEventListener("dragover", onDragOver);
-    canvas.removeEventListener("drop", onDrop);
-    canvas.removeEventListener("dragleave", onDragLeave);
-    splitterRouteDropHandlers = null;
-    splitterRouteDrag = null;
-    updateDistributionHover(null);
-    map?.dragPan?.enable();
 }
 
 function closeDistributionMapPlanner(options = {}) {
@@ -10231,7 +9841,9 @@ function startNextCableJob() {
         if (distributionState) {
             void applyDistributionConnections(distributionState);
         } else if (splitterRouteState) {
-            void applySplitterRouteConnections(splitterRouteState);
+            void splitterRouting.applySplitterRouteConnections(
+                splitterRouteState,
+            );
         }
         return;
     }
