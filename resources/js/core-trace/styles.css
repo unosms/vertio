@@ -1,14 +1,14 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap');
+﻿@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap');
 
 :root {
     --bg-0: #f8fafc;
-    --bg-1: #f1f5f9;
+    --bg-1: #eef2f6;
     --ink-0: #0f172a;
     --ink-1: #1e293b;
     --ink-2: #64748b;
     --accent: #0ea5e9;
     --accent-2: #f97316;
-    --border: #cbd5f5;
+    --border: #d4dbe6;
     --card: #ffffff;
     --shadow: 0 16px 40px rgba(15, 23, 42, 0.12);
 }
@@ -50,22 +50,6 @@ body {
     max-width: 540px;
 }
 
-.trace-actions {
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
-}
-
-.trace-pill {
-    padding: 6px 14px;
-    background: #0f172a;
-    color: #fff;
-    border-radius: 999px;
-    font-size: 12px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-}
-
 .trace-panel {
     display: grid;
     grid-template-columns: minmax(280px, 1fr) minmax(240px, 320px);
@@ -101,8 +85,7 @@ body {
     letter-spacing: 0.08em;
 }
 
-.trace-control select,
-.trace-control input[type='range'] {
+.trace-control select {
     padding: 10px 12px;
     border-radius: 10px;
     border: 1px solid #e2e8f0;
@@ -123,12 +106,7 @@ body {
     transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-.trace-button:disabled {
-    opacity: 0.6;
-    cursor: wait;
-}
-
-.trace-button:hover:not(:disabled) {
+.trace-button:hover {
     transform: translateY(-1px);
     box-shadow: 0 12px 24px rgba(14, 165, 233, 0.25);
 }
@@ -136,46 +114,12 @@ body {
 .trace-settings {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
 }
 
 .trace-setting-hint {
     font-size: 12px;
     color: var(--ink-2);
-}
-
-.trace-legend {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-}
-
-.trace-legend__item {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--ink-1);
-}
-
-.legend-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    display: inline-block;
-    background: #94a3b8;
-}
-
-.legend-dot--split {
-    background: var(--accent);
-}
-
-.legend-dot--splice {
-    background: #22c55e;
-}
-
-.legend-dot--patch {
-    background: var(--accent-2);
 }
 
 .trace-main {
@@ -185,13 +129,18 @@ body {
     flex: 1;
 }
 
-.trace-graph {
+.trace-canvas {
     position: relative;
     background: var(--card);
     border-radius: 20px;
-    min-height: 520px;
+    min-height: 260px;
     box-shadow: var(--shadow);
-    overflow: hidden;
+    padding: 24px;
+    overflow-x: auto;
+}
+
+.trace-canvas svg {
+    display: block;
 }
 
 .trace-steps {
@@ -210,11 +159,6 @@ body {
     justify-content: space-between;
     font-weight: 600;
     color: var(--ink-1);
-}
-
-.trace-steps__count {
-    font-size: 12px;
-    color: var(--ink-2);
 }
 
 .trace-step-list {
@@ -270,24 +214,9 @@ body {
     border-radius: 999px;
 }
 
-.trace-empty,
-.trace-error {
-    position: absolute;
-    top: 20px;
-    left: 20px;
-    right: 20px;
-    background: #fff7ed;
-    color: #7c2d12;
-    padding: 12px 16px;
-    border-radius: 12px;
-    border: 1px solid #fed7aa;
-    z-index: 10;
-}
-
-.trace-error {
-    background: #fee2e2;
-    color: #7f1d1d;
-    border-color: #fecaca;
+.trace-empty {
+    color: var(--ink-2);
+    font-size: 14px;
 }
 
 .trace-warnings {
@@ -305,28 +234,46 @@ body {
     color: #7c2d12;
 }
 
-.trace-node {
-    border-radius: 14px;
-    padding: 10px 12px;
-    background: #0f172a;
-    color: #f8fafc;
-    box-shadow: 0 10px 20px rgba(15, 23, 42, 0.2);
-    min-width: 180px;
+.trace-edge {
+    stroke: #334155;
+    stroke-width: 2px;
 }
 
-.trace-node__type {
+.trace-edge.is-active {
+    stroke: var(--accent-2);
+    stroke-width: 3px;
+}
+
+.edge-label {
+    font-size: 12px;
+    fill: #475569;
+}
+
+.trace-node rect {
+    fill: #0f172a;
+    stroke: #1e293b;
+    stroke-width: 1.5;
+}
+
+.trace-node.is-start rect {
+    fill: #0ea5e9;
+}
+
+.trace-node.is-end rect {
+    fill: #0f766e;
+}
+
+.trace-node .node-type {
     font-size: 11px;
+    fill: #e2e8f0;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    color: #e2e8f0;
 }
 
-.trace-node__label {
+.trace-node .node-label {
+    font-size: 12px;
+    fill: #f8fafc;
     font-weight: 600;
-    margin-top: 6px;
 }
 
 @media (max-width: 1100px) {

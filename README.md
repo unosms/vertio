@@ -70,7 +70,7 @@ This project includes a Vetro-like fiber core tracing module that models splices
 - API endpoints:
   - `GET /api/trace?startType=...&startId=...&direction=downstream|upstream&mode=single|allBranches`
   - `GET /api/trace/options` for start-node selectors
-- Frontend page: `GET /core-trace` (React + React Flow)
+- Frontend page: `GET /core-trace` (D3.js linear trace view)
 - Seeder updated to create a realistic end-to-end sample network.
 
 ### How tracing works
