@@ -3085,6 +3085,10 @@ function formatPinSizeLabel(value) {
     return `${percent}%`;
 }
 
+function formatCableArrowSizeLabel(value) {
+    return `${Math.round(clampArrowSize(value))}px`;
+}
+
 function initPinSizeControl() {
     const slider = document.getElementById("pin-size-range");
     const valueEl = document.getElementById("pin-size-value");
@@ -3113,6 +3117,41 @@ function initPinSizeControl() {
         valueEl.textContent = formatPinSizeLabel(initial);
     }
     applyPinSize(initial);
+}
+
+function initCableArrowSizeControl() {
+    const slider = document.getElementById("arrow-size-range");
+    const valueEl = document.getElementById("arrow-size-value");
+    const storedValue = Number(
+        window.localStorage.getItem(CABLE_ARROW_SIZE_STORAGE_KEY),
+    );
+    const initial = Number.isFinite(storedValue)
+        ? clampArrowSize(storedValue)
+        : CABLE_ARROW_SIZE_DEFAULT;
+    currentCableArrowSize = initial;
+    if (slider) {
+        slider.min = String(CABLE_ARROW_SIZE_MIN);
+        slider.max = String(CABLE_ARROW_SIZE_MAX);
+        slider.step = String(CABLE_ARROW_SIZE_STEP);
+        slider.value = String(initial);
+        slider.oninput = () => {
+            const next = clampArrowSize(Number(slider.value));
+            slider.value = String(next);
+            currentCableArrowSize = next;
+            applyCableArrowSize(next);
+            if (valueEl) {
+                valueEl.textContent = formatCableArrowSizeLabel(next);
+            }
+            window.localStorage.setItem(
+                CABLE_ARROW_SIZE_STORAGE_KEY,
+                String(next),
+            );
+        };
+    }
+    if (valueEl) {
+        valueEl.textContent = formatCableArrowSizeLabel(initial);
+    }
+    applyCableArrowSize(initial);
 }
 
 function setClusterThresholdMessage(el, message) {
@@ -10381,6 +10420,10 @@ function renderManholeDetails(manhole) {
     const closures = manhole.closures || [];
     const labels = { singular: "Closure", plural: "Closures" };
     const closuresHtml = renderClosureList(closures, labels);
+    const canContinueCable = assetHasIncomingCable(manhole, "MANHOLE");
+    const continueCableButton = canContinueCable
+        ? '<button class="btn btn-ghost" id="manhole-cable-add-btn">Continue Cable</button>'
+        : "";
 
     const manholeName = manhole.name || `Manhole-${manhole.id}`;
     const manholeDescription = manhole.description
@@ -10408,7 +10451,7 @@ function renderManholeDetails(manhole) {
           </div>
           <div class="action-block__actions">
             <button class="btn" id="closure-add-btn">Add Closure</button>
-            <button class="btn btn-ghost" id="manhole-cable-add-btn">Continue Cable</button>
+            ${continueCableButton}
           </div>
         </div>
         <div class="action-block action-block--danger">
@@ -10530,6 +10573,10 @@ function renderTowerDetails(tower) {
     const closures = tower.closures || [];
     const labels = { singular: "Box", plural: "Boxes" };
     const closuresHtml = renderClosureList(closures, labels);
+    const canContinueCable = assetHasIncomingCable(tower, "TOWER");
+    const continueCableButton = canContinueCable
+        ? '<button class="btn btn-ghost" id="tower-cable-add-btn">Continue Cable</button>'
+        : "";
 
     const towerName = tower.name || `Tower-${tower.id}`;
     const towerDescription = tower.description
@@ -10557,7 +10604,7 @@ function renderTowerDetails(tower) {
           </div>
           <div class="action-block__actions">
             <button class="btn" id="tower-closure-add-btn">Add Box</button>
-            <button class="btn btn-ghost" id="tower-cable-add-btn">Continue Cable</button>
+            ${continueCableButton}
             <button class="btn btn-ghost" id="tower-trace">Trace from Tower</button>
           </div>
         </div>
@@ -10688,6 +10735,10 @@ function renderBuildingDetails(building) {
     const labels = { singular: "Box", plural: "Boxes" };
     const closuresHtml = renderClosureList(closures, labels);
     const name = building.name || `Building-${building.id}`;
+    const canContinueCable = assetHasIncomingCable(building, "BUILDING");
+    const continueCableButton = canContinueCable
+        ? '<button class="btn btn-ghost" id="building-cable-add-btn">Continue Cable</button>'
+        : "";
     const buildingDescription = building.description
         ? `<div class="small">${escapeHtml(building.description)}</div>`
         : "";
@@ -10714,7 +10765,7 @@ function renderBuildingDetails(building) {
           </div>
           <div class="action-block__actions">
             <button class="btn" id="building-closure-add-btn">Add Box</button>
-            <button class="btn btn-ghost" id="building-cable-add-btn">Continue Cable</button>
+            ${continueCableButton}
             <button class="btn btn-ghost" id="building-trace">Trace from Building</button>
           </div>
         </div>
@@ -11124,7 +11175,7 @@ async function ensureLayers() {
             source: "src-cable-arrows",
             layout: {
                 "text-field": "▶",
-                "text-size": 12,
+                "text-size": currentCableArrowSize,
                 "text-allow-overlap": true,
                 "text-ignore-placement": true,
                 "text-rotation-alignment": "map",
@@ -11515,6 +11566,7 @@ if (toolCancelBtn) {
 initSimpleModeToggle();
 initThemeToggle();
 initPinSizeControl();
+initCableArrowSizeControl();
 initClusterThresholdControls();
 initSimpleTools();
 initLayoutToggles();
@@ -13007,6 +13059,26 @@ function formatAssetLabel(kind, id) {
     const name = feature?.properties?.name;
     const title = kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : "Asset";
     return name ? `${title}: ${name}` : `${title} #${id}`;
+}
+
+function assetHasIncomingCable(asset, type) {
+    if (!asset || !type) {
+        return false;
+    }
+    const cables = Array.isArray(asset.cables) ? asset.cables : [];
+    if (!cables.length) {
+        return false;
+    }
+    const targetType = String(type).toUpperCase();
+    const targetId = Number(asset.id);
+    if (!Number.isFinite(targetId)) {
+        return false;
+    }
+    return cables.some((cable) => {
+        const bType = String(cable?.b_type || "").toUpperCase();
+        const bId = Number(cable?.b_id);
+        return bType === targetType && bId === targetId;
+    });
 }
 
 function beginCableFromAsset(kind, id) {

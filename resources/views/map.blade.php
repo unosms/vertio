@@ -4278,21 +4278,31 @@
                   </span>
                 </label>
               </div>
-              <div class="simple-range" style="margin-top: 14px;">
-                <div class="simple-toggle__meta">
-                  <div class="simple-toggle__label">Pin size</div>
-                  <div class="small">Adjust the size of pins on the map.</div>
+                <div class="simple-range" style="margin-top: 14px;">
+                  <div class="simple-toggle__meta">
+                    <div class="simple-toggle__label">Pin size</div>
+                    <div class="small">Adjust the size of pins on the map.</div>
+                  </div>
+                  <div class="simple-range__control">
+                    <input type="range" id="pin-size-range" />
+                    <div class="simple-range__value" id="pin-size-value">100%</div>
+                  </div>
                 </div>
-                <div class="simple-range__control">
-                  <input type="range" id="pin-size-range" />
-                  <div class="simple-range__value" id="pin-size-value">100%</div>
+                <div class="simple-range" style="margin-top: 14px;">
+                  <div class="simple-toggle__meta">
+                    <div class="simple-toggle__label">Cable arrow size</div>
+                    <div class="small">Adjust the size of cable direction arrows.</div>
+                  </div>
+                  <div class="simple-range__control">
+                    <input type="range" id="arrow-size-range" />
+                    <div class="simple-range__value" id="arrow-size-value">12px</div>
+                  </div>
                 </div>
-              </div>
-              <div class="cluster-settings" style="margin-top: 16px;">
-                <div class="simple-toggle__meta">
-                  <div class="simple-toggle__label">Clustering strength</div>
-                  <div class="small">Pick how strongly pins merge when you zoom out.</div>
-                </div>
+                <div class="cluster-settings" style="margin-top: 16px;">
+                  <div class="simple-toggle__meta">
+                    <div class="simple-toggle__label">Clustering strength</div>
+                    <div class="small">Pick how strongly pins merge when you zoom out.</div>
+                  </div>
                 <div class="simple-range__control">
                   <input type="range" id="cluster-radius-range" />
                   <div class="simple-range__value" id="cluster-radius-value">60px</div>
