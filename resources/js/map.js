@@ -6687,6 +6687,42 @@ function renderClosureCabinetCard(closure, labels) {
     const fiberGroupsHtml = fiberGroups.length
         ? fiberGroups.map((group) => renderFiberGroup(group, closure.id)).join("")
         : '<div class="small">No fibers assigned yet.</div>';
+    const splitters = closure.splitters || [];
+    const allowSplit = typeInfo.allowSplit !== false;
+    const splitterButtons = allowSplit
+        ? `<div class="panel-actions panel-actions--mini">
+            ${["1:2", "1:3", "1:4", "1:6", "1:8", "1:16", "1:32"]
+                .map(
+                    (ratio) =>
+                        `<button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="${ratio}">Add ${ratio}</button>`,
+                )
+                .join("")}
+          </div>`
+        : '<div class="small">Splitters are not allowed for this box type.</div>';
+    const splittersHtml = splitters.length
+        ? splitters
+              .map((splitter) => {
+                  const portsHtml = renderSplitterPorts(splitter, {
+                      includeInput: true,
+                      closureId: closure.id,
+                  });
+                  const portCount = (splitter.ports || []).length;
+                  return `
+            <div class="panel-frame">
+              <div class="panel-strip">
+                <span class="panel-strip__title">Splitter ${escapeHtml(splitter.ratio)}</span>
+                <span class="panel-strip__meta">${portCount} ports</span>
+              </div>
+              <div class="panel-ports">${portsHtml}</div>
+              <div class="panel-actions panel-actions--mini">
+                <button class="btn btn-inline" data-splitter-config="${splitter.id}" data-closure-id="${closure.id}">Configure outputs</button>
+                <button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete</button>
+              </div>
+            </div>
+          `;
+              })
+              .join("")
+        : '<div class="small">No splitters yet.</div>';
 
     const cardTitle = closure.name || `${labels.singular}-${closure.id}`;
     return `
@@ -6711,6 +6747,11 @@ function renderClosureCabinetCard(closure, labels) {
               <div class="cabinet-closure__section">
                 <div class="section-title">Fibers</div>
                 ${fiberGroupsHtml}
+              </div>
+              <div class="cabinet-closure__section">
+                <div class="section-title">Splitters</div>
+                ${splitterButtons}
+                ${splittersHtml}
               </div>
             </div>
           </div>
