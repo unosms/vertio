@@ -1,6 +1,7 @@
 export function createSplitterRouting(ctx) {
     let splitterRouteDrag = null;
     let splitterRouteDropHandlers = null;
+    let splitterRoutePanel = null;
 
     const getState = () =>
         typeof ctx.getSplitterRouteState === "function"
@@ -12,10 +13,12 @@ export function createSplitterRouting(ctx) {
         }
     };
 
-    function renderSplitterRouteMarkup(options = {}) {
+    function renderSplitterRoutePanelMarkup(options = {}) {
         const closureName = options.closureName || "Box";
         const splitter = options.splitter || {};
-        const rows = (options.outputs || [])
+        const outputs = options.outputs || [];
+        const showBack = !!options.showBack;
+        const rows = outputs
             .map((output) => {
                 const disabled = output.connected ? " is-disabled" : "";
                 const draggable = output.connected ? "false" : "true";
@@ -33,21 +36,32 @@ export function createSplitterRouting(ctx) {
             .join("");
 
         return `
-      <div class="form-card asset-form asset-form--modal">
-        <div class="form-head">
+      <div class="map-planner__panel map-planner__panel--inline">
+        <div class="map-planner__head">
           <div>
-            <div class="form-title">Route splitter outputs</div>
-            <div class="form-subtitle">Drag output chips onto map assets to route.</div>
+            <div class="map-planner__eyebrow">Routing</div>
+            <div class="map-planner__title">Route splitter outputs</div>
           </div>
-          <span class="form-chip">Splitter ${ctx.escapeHtml(splitter.ratio || "")}</span>
+          <div class="map-planner__actions">
+            ${showBack ? '<button class="btn btn-ghost" id="splitter-route-back" type="button">Back to Cabinet</button>' : ""}
+            <button class="btn btn-ghost" id="splitter-route-close" type="button">Close</button>
+          </div>
         </div>
-        <div class="form-hint">Box: ${ctx.escapeHtml(closureName)}</div>
-        <div class="form-hint" id="splitter-route-hint">Drag outputs onto map pins.</div>
-        <div class="splitter-output-list">
-          ${rows}
+        <div class="odf-meta">
+          <div>Box: ${ctx.escapeHtml(closureName)}</div>
+          <div>Splitter ${ctx.escapeHtml(splitter.ratio || "")}</div>
         </div>
-        <div class="form-hint">Outputs that are already connected cannot be routed.</div>
-        <div class="panel-actions">
+        <div class="map-planner__hint" id="splitter-route-hint">Drag outputs onto map pins.</div>
+        <div class="map-planner__dock">
+          <div class="map-planner__detail">
+            <div class="map-planner__section-title">Outputs</div>
+            <div class="splitter-output-list">
+              ${rows}
+            </div>
+            <div class="form-hint">Outputs that are already connected cannot be routed.</div>
+          </div>
+        </div>
+        <div class="form-actions">
           <button class="btn" id="splitter-route-save" type="button">Start routing</button>
           <button class="btn btn-ghost" id="splitter-route-cancel" type="button">Cancel</button>
         </div>
@@ -56,7 +70,7 @@ export function createSplitterRouting(ctx) {
     }
 
     function updateSplitterRouteHint(text, tone = "default") {
-        const hint = document.getElementById("splitter-route-hint");
+        const hint = splitterRoutePanel?.querySelector("#splitter-route-hint");
         if (!hint) {
             return;
         }
@@ -68,7 +82,7 @@ export function createSplitterRouting(ctx) {
         if (!asset || !Number.isFinite(portId)) {
             return;
         }
-        const row = document.querySelector(
+        const row = splitterRoutePanel?.querySelector(
             `.splitter-route-row[data-output-port-id="${portId}"]`,
         );
         if (!row) {
@@ -94,9 +108,9 @@ export function createSplitterRouting(ctx) {
         }
     }
 
-    function bindSplitterRouteDragHandlers() {
+    function bindSplitterRouteDragHandlers(container) {
         updateSplitterRouteHint();
-        const chips = document.querySelectorAll("[data-route-output]");
+        const chips = container.querySelectorAll("[data-route-output]");
         chips.forEach((chip) => {
             chip.addEventListener("dragstart", (event) => {
                 if (chip.getAttribute("aria-disabled") === "true") {
@@ -131,7 +145,7 @@ export function createSplitterRouting(ctx) {
             });
         });
 
-        const clears = document.querySelectorAll("[data-route-clear]");
+        const clears = container.querySelectorAll("[data-route-clear]");
         clears.forEach((btn) => {
             btn.onclick = () => {
                 const row = btn.closest(".splitter-route-row");
@@ -256,6 +270,21 @@ export function createSplitterRouting(ctx) {
         ctx.map?.dragPan?.enable();
     }
 
+    function closeSplitterRoutePanel(options = {}) {
+        const reopenCabinet = !!options.reopenCabinet;
+        deactivateSplitterRouteDropZone();
+        if (splitterRoutePanel) {
+            splitterRoutePanel.remove();
+            splitterRoutePanel = null;
+        }
+        if (reopenCabinet && ctx.openCabinetModal) {
+            const data = ctx.getCabinetReopenData?.();
+            if (data?.data) {
+                ctx.openCabinetModal(data.data, data.mode || "site");
+            }
+        }
+    }
+
     async function openSplitterOutputRouting(closureId, splitterId) {
         if (!ctx.map) {
             await ctx.showAlert("Open the map view to route splitter outputs.", {
@@ -298,34 +327,55 @@ export function createSplitterRouting(ctx) {
             return;
         }
 
-        ctx.openFormModal({
-            eyebrow: "Routing",
-            title: "Route outputs",
-            content: renderSplitterRouteMarkup({
-                closureName: ctx.formatClosureLabel(closure),
-                splitter,
-                outputs,
-            }),
-            onClose: () => {
-                deactivateSplitterRouteDropZone();
-                splitterRouteDrag = null;
-            },
+        const reopenData = ctx.getCabinetReopenData?.();
+        const cabinetModal = document.getElementById("cabinet-modal");
+        const wasCabinetOpen = !!cabinetModal?.classList.contains("is-open");
+        if (wasCabinetOpen && ctx.closeCabinetModal) {
+            ctx.closeCabinetModal();
+        }
+
+        const mapEl = document.getElementById("map");
+        if (!mapEl) {
+            return;
+        }
+        if (splitterRoutePanel) {
+            splitterRoutePanel.remove();
+        }
+        splitterRoutePanel = document.createElement("div");
+        splitterRoutePanel.id = "map-splitter-route-panel";
+        splitterRoutePanel.className = "map-planner is-open";
+        splitterRoutePanel.innerHTML = renderSplitterRoutePanelMarkup({
+            closureName: ctx.formatClosureLabel(closure),
+            splitter,
+            outputs,
+            showBack: wasCabinetOpen && !!reopenData,
         });
+        mapEl.appendChild(splitterRoutePanel);
+        ctx.map.resize();
 
         activateSplitterRouteDropZone();
+        bindSplitterRouteDragHandlers(splitterRoutePanel);
 
-        const saveBtn = document.getElementById("splitter-route-save");
-        const cancelBtn = document.getElementById("splitter-route-cancel");
-        bindSplitterRouteDragHandlers();
+        const backBtn = splitterRoutePanel.querySelector("#splitter-route-back");
+        const closeBtn = splitterRoutePanel.querySelector("#splitter-route-close");
+        const cancelBtn = splitterRoutePanel.querySelector("#splitter-route-cancel");
+        const saveBtn = splitterRoutePanel.querySelector("#splitter-route-save");
+
+        if (backBtn) {
+            backBtn.onclick = () => closeSplitterRoutePanel({ reopenCabinet: true });
+        }
+        if (closeBtn) {
+            closeBtn.onclick = () => closeSplitterRoutePanel();
+        }
         if (cancelBtn) {
-            cancelBtn.onclick = () => ctx.closeFormModal();
+            cancelBtn.onclick = () => closeSplitterRoutePanel();
         }
         if (!saveBtn) {
             return;
         }
         saveBtn.onclick = async () => {
             const rows = Array.from(
-                document.querySelectorAll(
+                splitterRoutePanel.querySelectorAll(
                     ".splitter-route-row[data-output-port-id]",
                 ),
             );
@@ -360,9 +410,7 @@ export function createSplitterRouting(ctx) {
                 const name = ctx.nextIncrementalName(
                     "Cable",
                     Array.from(usedNames),
-                    {
-                        maxDigits: 5,
-                    },
+                    { maxDigits: 5 },
                 );
                 usedNames.add(name);
                 return name;
@@ -386,8 +434,7 @@ export function createSplitterRouting(ctx) {
                 };
             });
 
-            deactivateSplitterRouteDropZone();
-            ctx.closeFormModal({ skipOnClose: true });
+            closeSplitterRoutePanel();
             await ctx.showAlert(
                 "Start drawing each cable route. When you finish one, the next output will start automatically.",
                 {

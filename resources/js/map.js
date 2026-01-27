@@ -792,6 +792,9 @@ const splitterRouting = createSplitterRouting({
     showAlert,
     openFormModal,
     closeFormModal,
+    openCabinetModal,
+    closeCabinetModal,
+    getCabinetReopenData,
     formatClosureLabel,
     getCabinetClosures,
     getSplitterOutputPorts,
@@ -7566,6 +7569,26 @@ function closeCabinetModal() {
     clearCabinetWireObserver();
     updateModalLock();
     updatePortDragState();
+}
+
+function getCabinetReopenData() {
+    if (isCabinetStandalone) {
+        return null;
+    }
+    if (cabinetAssetType === "tower" && currentTower) {
+        return { data: currentTower, mode: "tower" };
+    }
+    if (cabinetAssetType === "manhole" && currentManhole) {
+        return { data: currentManhole, mode: "manhole" };
+    }
+    if (cabinetAssetType === "building" && currentBuilding) {
+        return { data: currentBuilding, mode: "building" };
+    }
+    if (currentSite) {
+        const mode = cabinetView === "odf-cable" ? "odf-cable" : "site";
+        return { data: currentSite, mode };
+    }
+    return null;
 }
 
 function initCabinetModal() {
