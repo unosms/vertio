@@ -273,12 +273,13 @@ export function createSplitterRouting(ctx) {
 
     function closeSplitterRoutePanel(options = {}) {
         const reopenCabinet = !!options.reopenCabinet;
+        const keepMap = !!options.keepMap;
         deactivateSplitterRouteDropZone();
         if (splitterRoutePanel) {
             splitterRoutePanel.remove();
             splitterRoutePanel = null;
         }
-        if (splitterRouteStandaloneActive) {
+        if (splitterRouteStandaloneActive && !keepMap) {
             document.body.classList.remove("map-distribute-active");
             splitterRouteStandaloneActive = false;
         }
@@ -468,7 +469,9 @@ export function createSplitterRouting(ctx) {
                 };
             });
 
-            closeSplitterRoutePanel();
+            const keepMap =
+                document.body?.classList.contains("cabinet-standalone") || false;
+            closeSplitterRoutePanel({ keepMap });
             await ctx.showAlert(
                 "Start drawing each cable route. When you finish one, the next output will start automatically.",
                 {
@@ -533,6 +536,17 @@ export function createSplitterRouting(ctx) {
         }
         await ctx.reloadCabinetAfterAssignment();
         setState(null);
+        if (
+            document.body?.classList.contains("cabinet-standalone") &&
+            splitterRouteStandaloneActive
+        ) {
+            document.body.classList.remove("map-distribute-active");
+            splitterRouteStandaloneActive = false;
+            ctx.openCurrentCabinetModal?.();
+            window.requestAnimationFrame(() => {
+                ctx.map?.resize?.();
+            });
+        }
     }
 
     return {

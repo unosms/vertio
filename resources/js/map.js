@@ -797,6 +797,7 @@ const splitterRouting = createSplitterRouting({
     closeFormModal,
     openCabinetModal,
     closeCabinetModal,
+    openCurrentCabinetModal,
     getCabinetReopenData,
     formatClosureLabel,
     getCabinetClosures,
