@@ -73,6 +73,7 @@ let moveDrag = null;
 let pendingCableJob = null;
 let cableJobQueue = [];
 let distributionState = null;
+let splitterRouteState = null;
 let distributionMapPlan = null;
 let distributionMapPanel = null;
 let distributionMapDrag = null;
@@ -6322,6 +6323,20 @@ function bindCabinetClosureActions(container, context) {
         };
     });
 
+    const splitterRouteButtons = container.querySelectorAll(
+        "[data-splitter-route]",
+    );
+    splitterRouteButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const splitterId = Number(btn.getAttribute("data-splitter-route"));
+            const closureId = Number(btn.getAttribute("data-closure-id"));
+            if (!splitterId || !closureId) {
+                return;
+            }
+            openSplitterOutputRouting(closureId, splitterId);
+        };
+    });
+
 }
 
 function bindCabinetCableActions(container, context) {
@@ -6715,6 +6730,7 @@ function renderClosureCabinetCard(closure, labels) {
               </div>
               <div class="panel-ports">${portsHtml}</div>
               <div class="panel-actions panel-actions--mini">
+                <button class="btn btn-inline" data-splitter-route="${splitter.id}" data-closure-id="${closure.id}">Route outputs</button>
                 <button class="btn btn-inline" data-splitter-config="${splitter.id}" data-closure-id="${closure.id}">Configure outputs</button>
                 <button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete</button>
               </div>
@@ -6994,6 +7010,241 @@ async function openSplitterOutputConfig(closureId, splitterId) {
             closeFormModal({ skipOnClose: true });
         };
     }
+}
+
+function renderSplitterRouteMarkup(options = {}) {
+    const closureName = options.closureName || "Box";
+    const splitter = options.splitter || {};
+    const assetOptions = options.assetOptions || "";
+    const rows = (options.outputs || [])
+        .map((output) => {
+            const disabled = output.connected ? " disabled" : "";
+            const status = output.connected ? "Connected" : "Route";
+            return `
+          <div class="splitter-output-row" data-output-port-id="${output.portId}">
+            <div class="splitter-output-label">Out ${output.portNo}</div>
+            <select data-route-dest${disabled}>
+              ${assetOptions}
+            </select>
+            <div class="small">${status}</div>
+          </div>
+        `;
+        })
+        .join("");
+
+    return `
+      <div class="form-card asset-form asset-form--modal">
+        <div class="form-head">
+          <div>
+            <div class="form-title">Route splitter outputs</div>
+            <div class="form-subtitle">Create a new cable for each selected output.</div>
+          </div>
+          <span class="form-chip">Splitter ${escapeHtml(splitter.ratio || "")}</span>
+        </div>
+        <div class="form-hint">Box: ${escapeHtml(closureName)}</div>
+        <div class="splitter-output-list">
+          ${rows}
+        </div>
+        <div class="form-hint">Outputs that are already connected cannot be routed.</div>
+        <div class="panel-actions">
+          <button class="btn" id="splitter-route-save" type="button">Start routing</button>
+          <button class="btn btn-ghost" id="splitter-route-cancel" type="button">Cancel</button>
+        </div>
+      </div>
+    `;
+}
+
+async function openSplitterOutputRouting(closureId, splitterId) {
+    if (!map) {
+        await showAlert("Open the map view to route splitter outputs.", {
+            title: "Map required",
+            tone: "info",
+            confirmText: "OK",
+        });
+        return;
+    }
+    if (pendingCableJob || cableJobQueue.length || distributionState || splitterRouteState) {
+        await showAlert("Finish the current routing first.", {
+            title: "Routing in progress",
+            tone: "info",
+            confirmText: "OK",
+        });
+        return;
+    }
+    const closures = getCabinetClosures();
+    const closure = closures.find((item) => item.id === closureId);
+    if (!closure) {
+        return;
+    }
+    const splitter = (closure.splitters || []).find(
+        (item) => item.id === splitterId,
+    );
+    if (!splitter) {
+        return;
+    }
+    const outputs = getSplitterOutputPorts(splitter).map((port) => ({
+        portId: port.id,
+        portNo: port.port_no,
+        connected: isPortConnected("SPLITTER_PORT", port.id),
+    }));
+    if (!outputs.length) {
+        await showAlert("This splitter has no output ports.", {
+            title: "No outputs",
+            tone: "info",
+            confirmText: "OK",
+        });
+        return;
+    }
+
+    const currentAsset = getCurrentAssetEndpoint();
+    const assetOptions = renderAssetSelectOptions(
+        ASSET_OPTION_TYPES,
+        currentAsset,
+    );
+
+    openFormModal({
+        eyebrow: "Routing",
+        title: "Route outputs",
+        content: renderSplitterRouteMarkup({
+            closureName: formatClosureLabel(closure),
+            splitter,
+            outputs,
+            assetOptions,
+        }),
+    });
+
+    const saveBtn = document.getElementById("splitter-route-save");
+    const cancelBtn = document.getElementById("splitter-route-cancel");
+    if (cancelBtn) {
+        cancelBtn.onclick = () => closeFormModal();
+    }
+    if (!saveBtn) {
+        return;
+    }
+    saveBtn.onclick = async () => {
+        const rows = Array.from(
+            document.querySelectorAll(".splitter-output-row[data-output-port-id]"),
+        );
+        const selected = [];
+        for (const row of rows) {
+            const portId = Number(row.getAttribute("data-output-port-id"));
+            const select = row.querySelector("[data-route-dest]");
+            if (!select || select.disabled) {
+                continue;
+            }
+            const dest = parseAssetValue(select.value || "");
+            if (dest) {
+                selected.push({ portId, dest });
+            }
+        }
+        if (!selected.length) {
+            await showAlert("Select at least one destination to continue.", {
+                title: "No destinations",
+                tone: "info",
+                confirmText: "OK",
+            });
+            return;
+        }
+
+        splitterRouteState = {
+            closureId,
+            splitterId,
+            outputs: selected,
+            destCableMap: new Map(),
+        };
+
+        const usedNames = new Set(getExistingCableNames());
+        const makeJobName = () => {
+            const name = nextIncrementalName("Cable", Array.from(usedNames), {
+                maxDigits: 5,
+            });
+            usedNames.add(name);
+            return name;
+        };
+        const start = getCurrentAssetEndpoint();
+        const jobs = selected.map((output) => {
+            const destLabel = formatAssetLabel(
+                output.dest.type.toLowerCase(),
+                output.dest.id,
+            );
+            return {
+                name: makeJobName(),
+                start,
+                end: output.dest,
+                endLabel: destLabel,
+                customTubes: [{ tube_no: 1, cores: 1 }],
+                onCreated: (cableId) => {
+                    splitterRouteState?.destCableMap.set(output.portId, cableId);
+                },
+            };
+        });
+
+        closeFormModal({ skipOnClose: true });
+        await showAlert(
+            "Start drawing each cable route. When you finish one, the next output will start automatically.",
+            {
+                title: "Output routing",
+                tone: "info",
+                confirmText: "Start",
+            },
+        );
+        queueCableJobs(jobs);
+    };
+}
+
+async function applySplitterRouteConnections(state) {
+    if (!state) {
+        return;
+    }
+    pendingCableJob = null;
+    const { closureId, outputs, destCableMap } = state;
+    for (const output of outputs) {
+        const cableId = destCableMap.get(output.portId);
+        if (!cableId) {
+            continue;
+        }
+        const data = await api(`/api/cables/${cableId}`);
+        const fibers = (data.fibers || [])
+            .slice()
+            .sort((a, b) => Number(a.fiber_no) - Number(b.fiber_no));
+        const destFiber = fibers[0];
+        if (!destFiber) {
+            await showAlert("No fibers found in the routed cable.", {
+                title: "Routing failed",
+                tone: "danger",
+                confirmText: "OK",
+            });
+            continue;
+        }
+        try {
+            await assignFiberToClosure(closureId, destFiber);
+        } catch (err) {
+            console.error(err);
+            await showAlert("Failed to assign routed fiber to the box.", {
+                title: "Assignment failed",
+                tone: "danger",
+                confirmText: "OK",
+            });
+            continue;
+        }
+        try {
+            await connectEndpoints(
+                { type: "SPLITTER_PORT", id: output.portId },
+                { type: "FIBER", id: destFiber.id },
+                null,
+                DEFAULT_CONN_COLOR,
+            );
+        } catch (err) {
+            console.error(err);
+            await showAlert("Failed to connect splitter output.", {
+                title: "Connection failed",
+                tone: "danger",
+                confirmText: "OK",
+            });
+        }
+    }
+    await reloadCabinetAfterAssignment();
+    splitterRouteState = null;
 }
 
 function renderCabinetModal(site) {
@@ -9787,6 +10038,8 @@ function startNextCableJob() {
         pendingCableJob = null;
         if (distributionState) {
             void applyDistributionConnections(distributionState);
+        } else if (splitterRouteState) {
+            void applySplitterRouteConnections(splitterRouteState);
         }
         return;
     }
@@ -11891,10 +12144,11 @@ function setTool(t) {
     if (tool === "bulk-add" && t !== "bulk-add") {
         bulkAddType = null;
     }
-    if (!t && (pendingCableJob || cableJobQueue.length || distributionState)) {
+    if (!t && (pendingCableJob || cableJobQueue.length || distributionState || splitterRouteState)) {
         pendingCableJob = null;
         cableJobQueue = [];
         distributionState = null;
+        splitterRouteState = null;
     }
     tool = t;
     cableRoute = [];
@@ -13017,8 +13271,11 @@ function cableForm() {
     if (cancelBtn) {
         cancelBtn.onclick = async () => {
             if (isJob) {
+                const routingLabel = splitterRouteState
+                    ? "output routing"
+                    : "distribution routing";
                 const confirmed = await confirmAction(
-                    "Cancel distribution routing?",
+                    `Cancel ${routingLabel}?`,
                     {
                         title: "Cancel routing",
                         confirmText: "Cancel routing",
@@ -13032,6 +13289,7 @@ function cableForm() {
                 pendingCableJob = null;
                 cableJobQueue = [];
                 distributionState = null;
+                splitterRouteState = null;
                 setTool(null);
             }
             closeFormModal();
