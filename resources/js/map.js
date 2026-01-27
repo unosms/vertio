@@ -6362,19 +6362,26 @@ function bindCabinetClosureActions(container, context) {
         };
     });
 
-    const splitterRouteButtons = container.querySelectorAll(
-        "[data-splitter-route]",
-    );
-    splitterRouteButtons.forEach((btn) => {
-        btn.onclick = () => {
+    if (!container.dataset.splitterRouteBound) {
+        container.dataset.splitterRouteBound = "true";
+        container.addEventListener("click", (event) => {
+            if (event.splitterRouteHandled) {
+                return;
+            }
+            const btn = event.target?.closest?.("[data-splitter-route]");
+            if (!btn || !container.contains(btn)) {
+                return;
+            }
+            event.splitterRouteHandled = true;
+            event.preventDefault();
             const splitterId = Number(btn.getAttribute("data-splitter-route"));
             const closureId = Number(btn.getAttribute("data-closure-id"));
             if (!splitterId || !closureId) {
                 return;
             }
             splitterRouting.openSplitterOutputRouting(closureId, splitterId);
-        };
-    });
+        });
+    }
 
 }
 
@@ -12079,6 +12086,23 @@ initAssetSearch({
 });
 initLocationSearch({ map, maplibregl });
 initToolShortcuts();
+document.addEventListener("click", (event) => {
+    if (event.splitterRouteHandled) {
+        return;
+    }
+    const btn = event.target?.closest?.("[data-splitter-route]");
+    if (!btn) {
+        return;
+    }
+    event.splitterRouteHandled = true;
+    event.preventDefault();
+    const splitterId = Number(btn.getAttribute("data-splitter-route"));
+    const closureId = Number(btn.getAttribute("data-closure-id"));
+    if (!splitterId || !closureId) {
+        return;
+    }
+    splitterRouting.openSplitterOutputRouting(closureId, splitterId);
+});
 document.addEventListener(
     "pointerdown",
     (event) => {

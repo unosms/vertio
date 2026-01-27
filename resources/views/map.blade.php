@@ -3913,6 +3913,14 @@
             </button>
           </div>
           <div class="simple-tools__secondary-row">
+            <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
+                <use href="#icon-chevron-down"></use>
+              </svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
+                <use href="#icon-chevron-up"></use>
+              </svg>
+            </button>
             <div class="simple-tools__secondary">
               <button class="simple-fab simple-fab--ghost simple-tool-btn panel-tool-btn" type="button" data-tool="bulk-delete" data-tooltip="Bulk delete" aria-label="Bulk delete">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3935,14 +3943,6 @@
                 </svg>
               </button>
             </div>
-            <button class="simple-fab simple-fab--ghost simple-tools__toggle" id="simple-tools-toggle" type="button" data-tooltip="Collapse tools" aria-label="Collapse tools">
-              <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-expanded">
-                <use href="#icon-chevron-down"></use>
-              </svg>
-              <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-collapsed">
-                <use href="#icon-chevron-up"></use>
-              </svg>
-            </button>
           </div>
         </div>
       </div>
