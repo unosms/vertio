@@ -2,6 +2,7 @@ export function createSplitterRouting(ctx) {
     let splitterRouteDrag = null;
     let splitterRouteDropHandlers = null;
     let splitterRoutePanel = null;
+    let splitterRouteStandaloneActive = false;
 
     const getState = () =>
         typeof ctx.getSplitterRouteState === "function"
@@ -277,6 +278,10 @@ export function createSplitterRouting(ctx) {
             splitterRoutePanel.remove();
             splitterRoutePanel = null;
         }
+        if (splitterRouteStandaloneActive) {
+            document.body.classList.remove("map-distribute-active");
+            splitterRouteStandaloneActive = false;
+        }
         if (reopenCabinet && ctx.openCabinetModal) {
             const data = ctx.getCabinetReopenData?.();
             if (data?.data) {
@@ -352,6 +357,10 @@ export function createSplitterRouting(ctx) {
                 confirmText: "OK",
             });
             return;
+        }
+        if (document.body?.classList.contains("cabinet-standalone")) {
+            document.body.classList.add("map-distribute-active");
+            splitterRouteStandaloneActive = true;
         }
         if (splitterRoutePanel) {
             splitterRoutePanel.remove();
