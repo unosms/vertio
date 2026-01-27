@@ -77,6 +77,12 @@ let distributionMapPanel = null;
 let distributionMapDrag = null;
 let distributionMapDropHandlers = null;
 let distributionHoverAsset = null;
+let hoverAsset = null;
+let hoverScale = 1;
+let hoverAnimationId = null;
+let hoverAnimationStart = 0;
+let hoverAnimationFrom = 1;
+let hoverAnimationTo = 1;
 let cableArrowAnimationId = null;
 let cableArrowPhase = 0;
 let cableArrowCache = null;
@@ -121,6 +127,10 @@ const PIN_SIZE_DEFAULT = 1;
 const PIN_SIZE_MIN = 0.7;
 const PIN_SIZE_MAX = 1.4;
 const PIN_SIZE_STEP = 0.05;
+const HOVER_PIN_SCALE = 1.25;
+const HOVER_PIN_SIZE_MAX = 1.8;
+const HOVER_ANIMATION_MS = 160;
+const HOVER_LAYER_TYPES = ["site", "manhole", "tower", "building"];
 const CABLE_ARROW_SIZE_DEFAULT = 12;
 const CABLE_ARROW_SIZE_MIN = 8;
 const CABLE_ARROW_SIZE_MAX = 20;
@@ -433,6 +443,13 @@ function clampPinSize(value) {
     return Math.min(PIN_SIZE_MAX, Math.max(PIN_SIZE_MIN, value));
 }
 
+function clampHoverPinSize(value) {
+    if (!Number.isFinite(value)) {
+        return Math.min(HOVER_PIN_SIZE_MAX, PIN_SIZE_DEFAULT * HOVER_PIN_SCALE);
+    }
+    return Math.min(HOVER_PIN_SIZE_MAX, Math.max(PIN_SIZE_MIN, value));
+}
+
 function clampArrowSize(value) {
     if (!Number.isFinite(value)) {
         return CABLE_ARROW_SIZE_DEFAULT;
@@ -442,6 +459,16 @@ function clampArrowSize(value) {
 
 function getPinIconSizeExpression(scale) {
     return clampPinSize(scale);
+}
+
+function getHoverIconSizeExpression(scale, multiplier = hoverScale) {
+    const base = clampPinSize(scale);
+    return clampHoverPinSize(base * multiplier);
+}
+
+function getHoverLayerId(kind) {
+    const base = ASSET_LAYER_KEYS[kind];
+    return base ? `${base}-hover` : null;
 }
 
 function getSelectionHaloRadius() {
@@ -496,6 +523,21 @@ function applyPinSize(scale) {
             getHoverIconSize(),
         );
     }
+
+    applyHoverPinSize(currentPinSize);
+}
+
+function applyHoverPinSize(scale = currentPinSize) {
+    if (!map || !map.getLayer) {
+        return;
+    }
+    const iconSize = getHoverIconSizeExpression(scale);
+    HOVER_LAYER_TYPES.forEach((kind) => {
+        const layerId = getHoverLayerId(kind);
+        if (layerId && map.getLayer(layerId)) {
+            map.setLayoutProperty(layerId, "icon-size", iconSize);
+        }
+    });
 }
 
 const layerVisibility = {
@@ -1730,6 +1772,136 @@ function promptNumberPorts(options = {}) {
     });
 }
 
+function easeOutCubic(t) {
+    return 1 - Math.pow(1 - t, 3);
+}
+
+function animateHoverScale(targetScale, { onComplete } = {}) {
+    if (!Number.isFinite(targetScale)) {
+        return;
+    }
+    if (hoverAnimationId) {
+        cancelAnimationFrame(hoverAnimationId);
+    }
+    const startTime =
+        typeof performance !== "undefined" && performance.now
+            ? performance.now()
+            : Date.now();
+    hoverAnimationStart = startTime;
+    hoverAnimationFrom = hoverScale;
+    hoverAnimationTo = targetScale;
+
+    const step = (now) => {
+        const safeNow = Number.isFinite(now)
+            ? now
+            : typeof performance !== "undefined" && performance.now
+              ? performance.now()
+              : Date.now();
+        const elapsed = safeNow - hoverAnimationStart;
+        const progress = Math.min(1, elapsed / HOVER_ANIMATION_MS);
+        const eased = easeOutCubic(progress);
+        hoverScale =
+            hoverAnimationFrom +
+            (hoverAnimationTo - hoverAnimationFrom) * eased;
+        applyHoverPinSize(currentPinSize);
+        if (progress < 1) {
+            hoverAnimationId = requestAnimationFrame(step);
+        } else {
+            hoverAnimationId = null;
+            if (typeof onComplete === "function") {
+                onComplete();
+            }
+        }
+    };
+
+    hoverAnimationId = requestAnimationFrame(step);
+}
+
+function updateHoverLayers() {
+    if (!map || !map.getLayer) {
+        return;
+    }
+    HOVER_LAYER_TYPES.forEach((kind) => {
+        const layerId = getHoverLayerId(kind);
+        const key = ASSET_LAYER_KEYS[kind];
+        if (!layerId || !key || !map.getLayer(layerId)) {
+            return;
+        }
+        const isVisible = layerVisibility[key];
+        map.setLayoutProperty(
+            layerId,
+            "visibility",
+            isVisible ? "visible" : "none",
+        );
+        if (!isVisible || !hoverAsset || hoverAsset.kind !== kind) {
+            map.setFilter(layerId, ["==", ["get", "id"], -1]);
+            return;
+        }
+        map.setFilter(layerId, ["==", ["get", "id"], hoverAsset.id]);
+    });
+}
+
+function setHoverAsset(asset) {
+    if (asset) {
+        if (
+            hoverAsset &&
+            hoverAsset.kind === asset.kind &&
+            hoverAsset.id === asset.id
+        ) {
+            return;
+        }
+        hoverAsset = asset;
+        updateHoverLayers();
+        animateHoverScale(HOVER_PIN_SCALE);
+        return;
+    }
+
+    if (!hoverAsset) {
+        return;
+    }
+    if (hoverAnimationId && hoverAnimationTo === 1) {
+        return;
+    }
+    const lastAsset = hoverAsset;
+    animateHoverScale(1, {
+        onComplete: () => {
+            if (hoverAsset === lastAsset) {
+                hoverAsset = null;
+                updateHoverLayers();
+            }
+        },
+    });
+}
+
+function clearHoverAsset() {
+    setHoverAsset(null);
+}
+
+function getHoverAssetFromEvent(e) {
+    const feature = e?.features?.[0];
+    const kind = feature?.properties?.kind;
+    const id = Number(feature?.properties?.id);
+    if (!kind || !Number.isFinite(id)) {
+        return null;
+    }
+    const normalized = String(kind).toLowerCase();
+    if (!ALL_ASSET_TYPES.includes(normalized)) {
+        return null;
+    }
+    return { kind: normalized, id };
+}
+
+function updateHoverAssetFromEvent(e) {
+    const asset = getHoverAssetFromEvent(e);
+    if (asset) {
+        setHoverAsset(asset);
+        return;
+    }
+    if (hoverAsset) {
+        clearHoverAsset();
+    }
+}
+
 function showHoverPopup(e) {
     const feature = e.features?.[0];
     if (!feature) return;
@@ -1740,6 +1912,7 @@ function showHoverPopup(e) {
 }
 
 function moveHoverPopup(e) {
+    updateHoverAssetFromEvent(e);
     if (!hoverPopupOpen) return;
     hoverPopup.setLngLat(e.lngLat);
 }
@@ -1752,12 +1925,14 @@ function hideHoverPopup() {
 
 function handleHoverEnter(e) {
     map.getCanvas().style.cursor = "pointer";
+    updateHoverAssetFromEvent(e);
     showHoverPopup(e);
 }
 
 function handleHoverLeave() {
     map.getCanvas().style.cursor = "";
     hideHoverPopup();
+    clearHoverAsset();
 }
 
 function bindHoverPopups() {
@@ -2318,6 +2493,37 @@ function ensureSelectionLayers() {
     });
 }
 
+function ensureHoverLayers() {
+    HOVER_LAYER_TYPES.forEach((kind) => {
+        const key = ASSET_LAYER_KEYS[kind];
+        const layerId = getHoverLayerId(kind);
+        const sourceId = key ? `src-${key}` : null;
+        if (!key || !layerId || !sourceId) {
+            return;
+        }
+        if (!map.getSource(sourceId) || map.getLayer(layerId)) {
+            return;
+        }
+        map.addLayer({
+            id: layerId,
+            type: "symbol",
+            source: sourceId,
+            layout: {
+                "icon-image": `pin-${kind}`,
+                "icon-size": getHoverIconSizeExpression(currentPinSize),
+                "icon-anchor": "bottom",
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+            },
+            paint: {
+                "icon-opacity": 1,
+            },
+            filter: ["==", ["get", "id"], -1],
+        });
+    });
+    updateHoverLayers();
+}
+
 function ensureDistributionHoverLayers() {
     const sourceId = "src-distribute-hover";
     if (!map.getSource(sourceId)) {
@@ -2580,6 +2786,7 @@ function applyPinLayerVisibility() {
     CLUSTER_TYPES.forEach(({ key }) => {
         const layerId = key;
         const unclusteredLayerId = `${key}-unclustered`;
+        const hoverLayerId = `${key}-hover`;
         if (!map.getLayer(layerId)) {
             return;
         }
@@ -2605,6 +2812,20 @@ function applyPinLayerVisibility() {
                 "icon-opacity",
                 clusteredVisibility === "visible" ? 1 : 0,
             );
+        }
+        if (map.getLayer(hoverLayerId)) {
+            map.setLayoutProperty(
+                hoverLayerId,
+                "visibility",
+                shouldShow ? "visible" : "none",
+            );
+            if (
+                !shouldShow &&
+                hoverAsset &&
+                ASSET_LAYER_KEYS[hoverAsset.kind] === key
+            ) {
+                clearHoverAsset();
+            }
         }
     });
 }
@@ -11253,6 +11474,7 @@ async function ensureLayers() {
     addSymbol("manholes", "src-manholes", "pin-manhole");
     addSymbol("towers", "src-towers", "pin-tower");
     addSymbol("buildings", "src-buildings", "pin-building");
+    ensureHoverLayers();
     ensureSelectionSources();
     ensureSelectionLayers();
     ensureDistributionHoverLayers();
