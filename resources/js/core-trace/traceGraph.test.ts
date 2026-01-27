@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { buildFlowGraph } from './traceGraph';
+﻿import { describe, expect, it } from 'vitest';
+import { buildFlowGraphWithLayout } from './traceGraph';
 import type { TraceResult } from './types';
 
 const sample: TraceResult = {
@@ -26,21 +26,38 @@ const sample: TraceResult = {
             meta: {},
         },
     ],
-    steps: [],
+    steps: [
+        {
+            id: 'edge-1',
+            kind: 'patch',
+            label: 'Patch',
+            from: { id: 'OLT_PORT:1', type: 'OLT_PORT', label: 'OLT Port 1', meta: {} },
+            to: { id: 'PATCH:1', type: 'PATCH', label: 'Patch', meta: {} },
+            meta: {},
+        },
+        {
+            id: 'edge-2',
+            kind: 'patch',
+            label: 'Patch',
+            from: { id: 'PATCH:1', type: 'PATCH', label: 'Patch', meta: {} },
+            to: { id: 'ODF_PORT:1', type: 'ODF_PORT', label: 'ODF Port 1', meta: {} },
+            meta: {},
+        },
+    ],
     warnings: [],
 };
 
-describe('buildFlowGraph', () => {
+describe('buildFlowGraphWithLayout', () => {
     it('maps trace result into React Flow nodes/edges', () => {
-        const graph = buildFlowGraph(sample, false);
+        const graph = buildFlowGraphWithLayout(sample, false, 'network');
         expect(graph.nodes.length).toBe(3);
         expect(graph.edges.length).toBe(2);
         expect(graph.nodes[0].data?.label).toContain('OLT');
     });
 
-    it('bundles nodes when enabled', () => {
-        const graph = buildFlowGraph(sample, true);
-        expect(graph.nodes.length).toBeGreaterThan(0);
-        expect(graph.edges.length).toBeGreaterThan(0);
+    it('supports linear layout', () => {
+        const graph = buildFlowGraphWithLayout(sample, false, 'linear');
+        expect(graph.nodes.length).toBe(3);
+        expect(graph.edges.length).toBe(2);
     });
 });

@@ -1,5 +1,5 @@
 import type { Node, Edge } from 'reactflow';
-import type { TraceResult, TraceNode, TraceEdge } from './types';
+import type { TraceResult, TraceNode, TraceEdge, TraceStep } from './types';
 
 const NODE_WIDTH = 220;
 const NODE_HEIGHT = 70;
@@ -127,8 +127,81 @@ function bundleGraph(result: TraceResult, levels: Map<string, number>) {
 }
 
 export function buildFlowGraph(result: TraceResult, bundle: boolean) {
+    return buildFlowGraphWithLayout(result, bundle, 'network');
+}
+
+function buildLinearGraph(steps: TraceStep[]) {
+    const nodes = new Map<string, TraceNode>();
+    const order: string[] = [];
+    const edges: TraceEdge[] = [];
+
+    steps.forEach((step) => {
+        if (!step.from || !step.to) {
+            return;
+        }
+        if (!nodes.has(step.from.id)) {
+            nodes.set(step.from.id, step.from);
+            order.push(step.from.id);
+        }
+        if (!nodes.has(step.to.id)) {
+            nodes.set(step.to.id, step.to);
+            order.push(step.to.id);
+        }
+        edges.push({
+            id: step.id,
+            source: step.from.id,
+            target: step.to.id,
+            label: step.label,
+            kind: step.kind,
+            meta: step.meta,
+        });
+    });
+
+    const flowNodes: Node[] = [];
+    order.forEach((nodeId, idx) => {
+        const node = nodes.get(nodeId);
+        if (!node) {
+            return;
+        }
+        flowNodes.push({
+            id: node.id,
+            type: 'trace',
+            data: node,
+            position: { x: idx * COLUMN_GAP, y: 0 },
+            width: NODE_WIDTH,
+            height: NODE_HEIGHT,
+        });
+    });
+
+    const flowEdges: Edge[] = edges.map((edge) => ({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        label: edge.label,
+        data: edge,
+        animated: edge.kind === 'split',
+        style: {
+            stroke: edge.kind === 'split' ? '#0ea5e9' : '#334155',
+        },
+        labelBgStyle: { fill: '#0f172a', color: '#e2e8f0', fillOpacity: 0.85 },
+        labelBgPadding: [6, 2],
+        labelBgBorderRadius: 6,
+    }));
+
+    return { nodes: flowNodes, edges: flowEdges };
+}
+
+export function buildFlowGraphWithLayout(
+    result: TraceResult,
+    bundle: boolean,
+    layout: 'network' | 'linear',
+) {
     if (!result.nodes.length) {
         return { nodes: [], edges: [] };
+    }
+
+    if (layout === 'linear' && result.steps.length) {
+        return buildLinearGraph(result.steps);
     }
 
     const levels = computeLevels(result);

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import ReactFlow, { Background, Controls, MiniMap, type Edge } from 'reactflow';
 import 'reactflow/dist/style.css';
 import type { TraceOptions, TraceResult, TraceStep } from './types';
 import { fetchTrace, fetchTraceOptions } from './api';
-import { buildFlowGraph } from './traceGraph';
+import { buildFlowGraphWithLayout } from './traceGraph';
 
 const START_TYPE_OPTIONS = [
     { value: 'SITE', label: 'Site' },
@@ -46,31 +46,31 @@ function optionsForType(options: TraceOptions | null, type: string) {
 function TraceNode({ data }: { data: { id: string; type: string; label: string; meta?: Record<string, unknown> } }) {
     const type = data.type || 'NODE';
     const iconMap: Record<string, string> = {
-        SITE: '??',
-        BUILDING: '??',
-        MANHOLE: '???',
-        TOWER: '??',
-        CLOSURE: '??',
-        CABLE: '??',
-        CABLE_SEGMENT: '?',
-        FIBER: '??',
-        ODF: '???',
-        ODF_PORT: '??',
-        OLT: '??',
-        OLT_PORT: '??',
-        SPLITTER: '??',
-        SPLITTER_PORT: '??',
-        BOX_PORT: '??',
-        TERMINAL_PORT: '???',
-        SPLICE: '??',
-        PATCH: '???',
-        BUNDLE: '??',
+        SITE: '🏢',
+        BUILDING: '🏠',
+        MANHOLE: '🕳️',
+        TOWER: '📡',
+        CLOSURE: '🧰',
+        CABLE: '🧵',
+        CABLE_SEGMENT: '➖',
+        FIBER: '🧵',
+        ODF: '🗄️',
+        ODF_PORT: '🔌',
+        OLT: '🖧',
+        OLT_PORT: '🔗',
+        SPLITTER: '🔀',
+        SPLITTER_PORT: '🔹',
+        BOX_PORT: '📦',
+        TERMINAL_PORT: '🏷️',
+        SPLICE: '🪢',
+        PATCH: '🎛️',
+        BUNDLE: '🧩',
     };
 
     return (
         <div className={`trace-node trace-node--${type.toLowerCase()}`}>
             <div className="trace-node__type">
-                <span>{iconMap[type] || '�'}</span>
+                <span>{iconMap[type] || '•'}</span>
                 <span>{type.replace('_', ' ')}</span>
             </div>
             <div className="trace-node__label">{data.label}</div>
@@ -84,7 +84,7 @@ function StepCard({ step, active, onSelect }: { step: TraceStep; active: boolean
     return (
         <button className={`trace-step ${active ? 'is-active' : ''}`} onClick={onSelect} type="button">
             <div className="trace-step__title">{step.label}</div>
-            <div className="trace-step__subtitle">{fromLabel} ? {toLabel}</div>
+            <div className="trace-step__subtitle">{fromLabel} → {toLabel}</div>
             <div className="trace-step__meta">
                 {Object.entries(step.meta || {}).slice(0, 5).map(([key, value]) => (
                     <span key={key} className="trace-step__chip">
@@ -108,6 +108,7 @@ export default function App() {
     const [activeEdge, setActiveEdge] = useState<string | null>(null);
     const [zoom, setZoom] = useState(1);
     const [bundleThreshold, setBundleThreshold] = useState(0.7);
+    const [layoutMode, setLayoutMode] = useState<'linear' | 'network'>('linear');
 
     useEffect(() => {
         fetchTraceOptions()
@@ -146,6 +147,7 @@ export default function App() {
                 mode,
             });
             setTrace(result);
+            setLayoutMode(mode === 'single' ? 'linear' : 'network');
             setActiveEdge(null);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Trace failed');
@@ -157,8 +159,8 @@ export default function App() {
     const bundled = zoom < bundleThreshold;
     const flowGraph = useMemo(() => {
         if (!trace) return { nodes: [], edges: [] };
-        return buildFlowGraph(trace, bundled);
-    }, [trace, bundled]);
+        return buildFlowGraphWithLayout(trace, bundled, layoutMode);
+    }, [trace, bundled, layoutMode]);
 
     const styledEdges: Edge[] = useMemo(() => {
         return flowGraph.edges.map((edge) => {
@@ -231,7 +233,7 @@ export default function App() {
                     </div>
 
                     <button className="trace-button" onClick={runTrace} disabled={loading}>
-                        {loading ? 'Tracing�' : 'Trace'}
+                        {loading ? 'Tracing…' : 'Trace'}
                     </button>
                 </div>
 
@@ -252,6 +254,14 @@ export default function App() {
                         <span className="trace-legend__item"><i className="legend-dot legend-dot--split" /> Split</span>
                         <span className="trace-legend__item"><i className="legend-dot legend-dot--splice" /> Splice</span>
                         <span className="trace-legend__item"><i className="legend-dot legend-dot--patch" /> Patch</span>
+                    </div>
+                    <div className="trace-control">
+                        <label>Layout</label>
+                        <select value={layoutMode} onChange={(e) => setLayoutMode(e.target.value as 'linear' | 'network')}>
+                            <option value="linear">Linear path</option>
+                            <option value="network">Network map</option>
+                        </select>
+                        <div className="trace-setting-hint">Linear view follows the hop order for clarity.</div>
                     </div>
                 </div>
             </section>
