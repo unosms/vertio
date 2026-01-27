@@ -61,6 +61,7 @@ let siteConnections = [];
 let connectedPortKeys = new Set();
 let portConnectionColors = new Map();
 let portConnectionsByKey = new Map();
+let cabinetFiberLocalMap = null;
 let wireRenderHandle = null;
 let cabinetWireScope = null;
 let cabinetWireScopeReady = false;
@@ -4121,18 +4122,73 @@ function startCableArrowAnimation() {
     cableArrowAnimationId = requestAnimationFrame(tick);
 }
 
+function buildFiberLocalNumberMapFromCables(cables = []) {
+    const map = new Map();
+    (cables || []).forEach((cable) => {
+        const groups = new Map();
+        (cable?.fibers || []).forEach((fiber) => {
+            const tubeKey =
+                fiber?.tube_id ?? fiber?.tubeId ?? fiber?.tube_no ?? fiber?.tubeNo ?? "-";
+            if (!groups.has(tubeKey)) {
+                groups.set(tubeKey, []);
+            }
+            groups.get(tubeKey).push(fiber);
+        });
+        groups.forEach((list) => {
+            list.sort((a, b) => {
+                const aNo = Number(a?.fiber_no ?? a?.fiberNo ?? 0);
+                const bNo = Number(b?.fiber_no ?? b?.fiberNo ?? 0);
+                return aNo - bNo;
+            });
+            list.forEach((fiber, index) => {
+                const localNo = index + 1;
+                map.set(fiber.id, localNo);
+                fiber.local_no = localNo;
+            });
+        });
+    });
+    return map;
+}
+
+function applyFiberLocalNumberMap(fibers, map) {
+    if (!map || !(map instanceof Map) || !Array.isArray(fibers)) {
+        return;
+    }
+    fibers.forEach((fiber) => {
+        const localNo = map.get(fiber?.id);
+        if (Number.isFinite(localNo) && localNo > 0) {
+            fiber.local_no = localNo;
+        }
+    });
+}
+
+function applyCabinetFiberLocalNumbers(data) {
+    if (!data) {
+        cabinetFiberLocalMap = null;
+        return;
+    }
+    const cables = data.cables || [];
+    const map = buildFiberLocalNumberMapFromCables(cables);
+    const closures = data.closures || [];
+    closures.forEach((closure) => {
+        applyFiberLocalNumberMap(closure?.fibers || [], map);
+    });
+    cabinetFiberLocalMap = map;
+}
+
 function ensureLocalFiberNumbers(fibers = []) {
     if (!Array.isArray(fibers)) {
         return fibers;
     }
     const groups = new Map();
     fibers.forEach((fiber) => {
-        const tubeKey =
-            fiber?.tube_no ?? fiber?.tubeNo ?? fiber?.tube ?? "-";
-        if (!groups.has(tubeKey)) {
-            groups.set(tubeKey, []);
+        const cableKey = fiber?.cable_id ?? fiber?.cableId ?? "";
+        const tubeKey = fiber?.tube_no ?? fiber?.tubeNo ?? fiber?.tube ?? "-";
+        const groupKey = `${cableKey}::${tubeKey}`;
+        if (!groups.has(groupKey)) {
+            groups.set(groupKey, []);
         }
-        groups.get(tubeKey).push(fiber);
+        groups.get(groupKey).push(fiber);
     });
     groups.forEach((list) => {
         const sorted = [...list].sort((a, b) => {
@@ -4141,7 +4197,10 @@ function ensureLocalFiberNumbers(fibers = []) {
             return aNo - bNo;
         });
         sorted.forEach((fiber, index) => {
-            fiber.local_no = index + 1;
+            const local = Number(fiber?.local_no ?? fiber?.localNo);
+            if (!Number.isFinite(local) || local <= 0) {
+                fiber.local_no = index + 1;
+            }
         });
     });
     return fibers;
@@ -4156,7 +4215,13 @@ function getFiberDisplayNumber(fiber) {
     if (Number.isFinite(raw) && raw > 0) {
         return raw;
     }
-    return fiber?.fiber_no ?? fiber?.fiberNo ?? "-";
+    return (
+        fiber?.fiber_no ??
+        fiber?.fiberNo ??
+        fiber?.local_no ??
+        fiber?.localNo ??
+        "-"
+    );
 }
 
 function formatFiberLabel(fiber) {
@@ -4210,9 +4275,16 @@ function groupFibersByCableTube(fibers) {
 
     const list = Array.from(groups.values());
     list.forEach((group) => {
-        group.fibers.sort((a, b) => a.fiber_no - b.fiber_no);
+        group.fibers.sort((a, b) => {
+            const aNo = Number(a?.local_no ?? a?.localNo ?? a?.fiber_no ?? a?.fiberNo ?? 0);
+            const bNo = Number(b?.local_no ?? b?.localNo ?? b?.fiber_no ?? b?.fiberNo ?? 0);
+            return aNo - bNo;
+        });
         group.fibers.forEach((fiber, index) => {
-            fiber.local_no = index + 1;
+            const local = Number(fiber?.local_no ?? fiber?.localNo);
+            if (!Number.isFinite(local) || local <= 0) {
+                fiber.local_no = index + 1;
+            }
         });
     });
     list.sort((a, b) => {
@@ -6070,7 +6142,9 @@ async function loadClosureFiberOptions(closureId, selectEl) {
     selectEl.innerHTML = '<option value="">Loading...</option>';
     try {
         const data = await api(`/api/closures/${closureId}/fiber-options`);
-        const fibers = ensureLocalFiberNumbers(data.fibers || []);
+        const fibers = data.fibers || [];
+        applyFiberLocalNumberMap(fibers, cabinetFiberLocalMap);
+        ensureLocalFiberNumbers(fibers);
         if (!fibers.length) {
             selectEl.innerHTML = '<option value="">No available fibers</option>';
             return;
@@ -8022,11 +8096,11 @@ function renderPlannerTubeDetail(group, assetOptions) {
         (a, b) => Number(a.fiber_no) - Number(b.fiber_no),
     );
     const fiberOptions = sortedFibers
-        .map((fiber, index) => {
-            const localNo = index + 1;
+        .map((fiber) => {
             const swatch = resolveSwatchColor(fiber.color);
             const colorLabel = fiber.color ? String(fiber.color) : "Uncolored";
-            const label = `Core ${localNo} \u2022 ${colorLabel}`;
+            const coreNo = getFiberDisplayNumber(fiber);
+            const label = `Core ${coreNo} \u2022 ${colorLabel}`;
             return `<option value="${fiber.id}" style="color:${swatch};">${escapeHtml(
                 label,
             )}</option>`;
@@ -8226,6 +8300,7 @@ async function getDistributionPlannerData(cableId) {
         });
         return null;
     }
+    ensureLocalFiberNumbers(cable.fibers || []);
     if (!closures.length) {
         await showAlert("Create a box first, then plan the distribution.", {
             title: "No box available",
@@ -9242,6 +9317,7 @@ async function openDropFiberWizard(cableId) {
         });
         return;
     }
+    ensureLocalFiberNumbers(cable.fibers || []);
     if (!closures.length) {
         await showAlert("Create a box first, then try again.", {
             title: "No box available",
@@ -11341,6 +11417,7 @@ async function loadCableDetails(cableId) {
 async function loadSiteDetails(siteId) {
     const site = await api(`/api/sites/${siteId}`);
     currentSite = site;
+    applyCabinetFiberLocalNumbers(site);
     renderSiteDetails(site);
     await runTrace("SITE", site.id);
 }
@@ -11367,6 +11444,7 @@ async function loadTowerCabinet(towerId) {
     const tower = await api(`/api/towers/${towerId}`);
     currentTower = tower;
     setSiteConnections(tower.connections || []);
+    applyCabinetFiberLocalNumbers(tower);
     openCabinetModal(tower, "tower");
 }
 
@@ -11374,6 +11452,7 @@ async function loadManholeCabinet(manholeId) {
     const manhole = await api(`/api/manholes/${manholeId}`);
     currentManhole = manhole;
     setSiteConnections(manhole.connections || []);
+    applyCabinetFiberLocalNumbers(manhole);
     openCabinetModal(manhole, "manhole");
 }
 
@@ -11381,6 +11460,7 @@ async function loadBuildingCabinet(buildingId) {
     const building = await api(`/api/buildings/${buildingId}`);
     currentBuilding = building;
     setSiteConnections(building.connections || []);
+    applyCabinetFiberLocalNumbers(building);
     openCabinetModal(building, "building");
 }
 
