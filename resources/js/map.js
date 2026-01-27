@@ -77,6 +77,10 @@ let distributionMapPanel = null;
 let distributionMapDrag = null;
 let distributionMapDropHandlers = null;
 let distributionHoverAsset = null;
+let cableArrowAnimationId = null;
+let cableArrowPhase = 0;
+let cableArrowCache = null;
+let cableArrowLastTime = 0;
 let currentSite = null;
 let currentTower = null;
 let currentManhole = null;
@@ -117,6 +121,13 @@ const PIN_SIZE_DEFAULT = 1;
 const PIN_SIZE_MIN = 0.7;
 const PIN_SIZE_MAX = 1.4;
 const PIN_SIZE_STEP = 0.05;
+const CABLE_ARROW_SIZE_DEFAULT = 12;
+const CABLE_ARROW_SIZE_MIN = 8;
+const CABLE_ARROW_SIZE_MAX = 20;
+const CABLE_ARROW_SIZE_STEP = 1;
+const CABLE_ARROW_SPACING = 220;
+const CABLE_ARROW_SPEED = 28;
+const CABLE_ARROW_FPS = 12;
 const BULK_DELETE_TYPES = [
     { kind: "site", key: "sites", label: "Site", endpoint: "/api/sites" },
     { kind: "manhole", key: "manholes", label: "Manhole", endpoint: "/api/manholes" },
@@ -183,6 +194,7 @@ const legendCountEls = {
 
 let currentClusterRadius = null;
 let currentPinSize = PIN_SIZE_DEFAULT;
+let currentCableArrowSize = CABLE_ARROW_SIZE_DEFAULT;
 const bulkSelection = {
     site: new Set(),
     manhole: new Set(),
@@ -419,6 +431,13 @@ function clampPinSize(value) {
         return PIN_SIZE_DEFAULT;
     }
     return Math.min(PIN_SIZE_MAX, Math.max(PIN_SIZE_MIN, value));
+}
+
+function clampArrowSize(value) {
+    if (!Number.isFinite(value)) {
+        return CABLE_ARROW_SIZE_DEFAULT;
+    }
+    return Math.min(CABLE_ARROW_SIZE_MAX, Math.max(CABLE_ARROW_SIZE_MIN, value));
 }
 
 function getPinIconSizeExpression(scale) {
@@ -742,6 +761,15 @@ function hoverRow(label, value) {
         <span>${formatHoverValue(value)}</span>
       </div>
     `;
+}
+
+function applyCableArrowSize(value) {
+    const size = clampArrowSize(value);
+    currentCableArrowSize = size;
+    if (!map || !map.getLayer || !map.getLayer("cables-arrows")) {
+        return;
+    }
+    map.setLayoutProperty("cables-arrows", "text-size", size);
 }
 
 function formatNameList(list, limit = 5) {
@@ -2923,6 +2951,7 @@ const SIDEBAR_COLLAPSE_STORAGE_KEY = "fiber-sidebar-collapsed";
 const PANEL_COLLAPSE_STORAGE_KEY = "fiber-panel-collapsed";
 const SIMPLE_TOOLS_COLLAPSE_STORAGE_KEY = "fiber-simple-tools-collapsed";
 const PIN_SIZE_STORAGE_KEY = "fiber-pin-size";
+const CABLE_ARROW_SIZE_STORAGE_KEY = "fiber-arrow-size";
 let pendingMapResize = null;
 
 function scheduleMapResize() {
@@ -3611,6 +3640,188 @@ function buildMetaLine(parts) {
     return `<div class="small">${cleaned
         .map((part) => escapeHtml(part))
         .join(" / ")}</div>`;
+}
+
+function toRadians(value) {
+    return (Number(value) * Math.PI) / 180;
+}
+
+function haversineDistance(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b)) {
+        return 0;
+    }
+    const lat1 = Number(a[1]);
+    const lon1 = Number(a[0]);
+    const lat2 = Number(b[1]);
+    const lon2 = Number(b[0]);
+    if (
+        !Number.isFinite(lat1) ||
+        !Number.isFinite(lon1) ||
+        !Number.isFinite(lat2) ||
+        !Number.isFinite(lon2)
+    ) {
+        return 0;
+    }
+    const R = 6371000;
+    const dLat = toRadians(lat2 - lat1);
+    const dLon = toRadians(lon2 - lon1);
+    const radLat1 = toRadians(lat1);
+    const radLat2 = toRadians(lat2);
+    const sinDLat = Math.sin(dLat / 2);
+    const sinDLon = Math.sin(dLon / 2);
+    const h =
+        sinDLat * sinDLat +
+        Math.cos(radLat1) * Math.cos(radLat2) * sinDLon * sinDLon;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function bearingDegrees(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b)) {
+        return 0;
+    }
+    const lat1 = toRadians(Number(a[1]));
+    const lat2 = toRadians(Number(b[1]));
+    const dLon = toRadians(Number(b[0]) - Number(a[0]));
+    if (!Number.isFinite(lat1) || !Number.isFinite(lat2) || !Number.isFinite(dLon)) {
+        return 0;
+    }
+    const y = Math.sin(dLon) * Math.cos(lat2);
+    const x =
+        Math.cos(lat1) * Math.sin(lat2) -
+        Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+    const brng = (Math.atan2(y, x) * 180) / Math.PI;
+    return (brng + 360) % 360;
+}
+
+function buildCableArrowCache() {
+    const features = mapFeatureData?.cables?.features || [];
+    const cache = [];
+    features.forEach((feature) => {
+        const geometry = feature?.geometry;
+        if (!geometry) return;
+        const lines =
+            geometry.type === "LineString"
+                ? [geometry.coordinates]
+                : geometry.type === "MultiLineString"
+                  ? geometry.coordinates
+                  : [];
+        lines.forEach((coords) => {
+            if (!Array.isArray(coords) || coords.length < 2) {
+                return;
+            }
+            const segments = [];
+            let total = 0;
+            for (let i = 0; i < coords.length - 1; i += 1) {
+                const a = coords[i];
+                const b = coords[i + 1];
+                const len = haversineDistance(a, b);
+                if (!Number.isFinite(len) || len <= 0) {
+                    continue;
+                }
+                segments.push({
+                    a,
+                    b,
+                    len,
+                    bearing: bearingDegrees(a, b),
+                });
+                total += len;
+            }
+            if (total > 0) {
+                cache.push({
+                    id: feature?.properties?.id ?? null,
+                    segments,
+                    total,
+                });
+            }
+        });
+    });
+    cableArrowCache = cache;
+}
+
+function pointAlongSegments(segments, distance) {
+    if (!segments?.length || !Number.isFinite(distance)) {
+        return null;
+    }
+    let remaining = distance;
+    for (const segment of segments) {
+        if (remaining <= segment.len) {
+            const t = segment.len > 0 ? remaining / segment.len : 0;
+            const lng = segment.a[0] + (segment.b[0] - segment.a[0]) * t;
+            const lat = segment.a[1] + (segment.b[1] - segment.a[1]) * t;
+            return { lng, lat, bearing: segment.bearing };
+        }
+        remaining -= segment.len;
+    }
+    const last = segments[segments.length - 1];
+    return {
+        lng: last?.b?.[0],
+        lat: last?.b?.[1],
+        bearing: last?.bearing ?? 0,
+    };
+}
+
+function buildCableArrowFeatures(phase) {
+    const features = [];
+    if (!Array.isArray(cableArrowCache) || !cableArrowCache.length) {
+        return { type: "FeatureCollection", features };
+    }
+    const spacing = CABLE_ARROW_SPACING;
+    const offset = Number.isFinite(phase) ? phase : 0;
+    cableArrowCache.forEach((entry) => {
+        const total = entry.total;
+        if (!Number.isFinite(total) || total <= 0) {
+            return;
+        }
+        for (let dist = offset; dist < total; dist += spacing) {
+            const point = pointAlongSegments(entry.segments, dist);
+            if (!point || !Number.isFinite(point.lng) || !Number.isFinite(point.lat)) {
+                continue;
+            }
+            features.push({
+                type: "Feature",
+                geometry: {
+                    type: "Point",
+                    coordinates: [point.lng, point.lat],
+                },
+                properties: {
+                    bearing: point.bearing || 0,
+                },
+            });
+        }
+    });
+    return { type: "FeatureCollection", features };
+}
+
+function refreshCableArrowCache() {
+    buildCableArrowCache();
+    const source = map?.getSource?.("src-cable-arrows");
+    if (source) {
+        source.setData(buildCableArrowFeatures(cableArrowPhase));
+    }
+}
+
+function startCableArrowAnimation() {
+    if (cableArrowAnimationId) {
+        return;
+    }
+    cableArrowLastTime = performance.now();
+    const tick = (now) => {
+        const source = map?.getSource?.("src-cable-arrows");
+        if (!source) {
+            cableArrowAnimationId = requestAnimationFrame(tick);
+            return;
+        }
+        const delta = now - cableArrowLastTime;
+        if (delta >= 1000 / CABLE_ARROW_FPS) {
+            cableArrowLastTime = now;
+            cableArrowPhase =
+                (cableArrowPhase + (CABLE_ARROW_SPEED * delta) / 1000) %
+                CABLE_ARROW_SPACING;
+            source.setData(buildCableArrowFeatures(cableArrowPhase));
+        }
+        cableArrowAnimationId = requestAnimationFrame(tick);
+    };
+    cableArrowAnimationId = requestAnimationFrame(tick);
 }
 
 function ensureLocalFiberNumbers(fibers = []) {
@@ -10846,6 +11057,7 @@ async function loadFeatures() {
     updateCableHighlight();
     updateLegendCounts();
     updateSelectionSources();
+    refreshCableArrowCache();
 }
 
 async function ensureIcons() {
@@ -10884,6 +11096,9 @@ async function ensureLayers() {
             paint: { "line-width": 3 },
         });
     }
+    if (map.getLayer("cables-direction")) {
+        map.removeLayer("cables-direction");
+    }
     if (map.getSource("src-cables") && !map.getLayer("cables-highlight")) {
         map.addLayer({
             id: "cables-highlight",
@@ -10896,20 +11111,24 @@ async function ensureLayers() {
             filter: ["==", ["get", "id"], ""],
         });
     }
-    if (map.getSource("src-cables") && !map.getLayer("cables-direction")) {
+    if (!map.getSource("src-cable-arrows")) {
+        map.addSource("src-cable-arrows", {
+            type: "geojson",
+            data: emptyFeatureCollection(),
+        });
+    }
+    if (map.getSource("src-cable-arrows") && !map.getLayer("cables-arrows")) {
         map.addLayer({
-            id: "cables-direction",
+            id: "cables-arrows",
             type: "symbol",
-            source: "src-cables",
+            source: "src-cable-arrows",
             layout: {
-                "symbol-placement": "line",
-                "symbol-spacing": 140,
-                "text-field": ">",
+                "text-field": "▶",
                 "text-size": 12,
                 "text-allow-overlap": true,
                 "text-ignore-placement": true,
-                "text-keep-upright": false,
                 "text-rotation-alignment": "map",
+                "text-rotate": ["get", "bearing"],
             },
             paint: {
                 "text-color": "#0f172a",
@@ -13138,6 +13357,7 @@ map.on("load", async () => {
     applyLayerVisibility();
     syncClusterRadiusForZoom(map.getZoom(), { force: true });
     bindHoverPopups();
+    startCableArrowAnimation();
     setTool(null);
     clearDetails();
     scheduleMapResize();
