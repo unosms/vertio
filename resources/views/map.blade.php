@@ -3014,6 +3014,47 @@
       gap: 8px;
       align-items: center;
     }
+    .splitter-route-row {
+      display: grid;
+      grid-template-columns: 88px minmax(0, 1fr) 72px;
+      gap: 8px;
+      align-items: center;
+    }
+    .splitter-route-chip {
+      border: 1px solid var(--tool-btn-border);
+      background: var(--tool-btn-bg);
+      padding: 8px 10px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: grab;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      box-shadow: var(--shadow-soft);
+    }
+    .splitter-route-chip:active { cursor: grabbing; }
+    .splitter-route-chip.is-disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    .splitter-route-dest {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px dashed var(--border);
+      background: color-mix(in srgb, var(--panel-bg) 55%, transparent);
+    }
+    .splitter-route-dest.is-set {
+      border-style: solid;
+      color: var(--text);
+      background: var(--card-bg);
+    }
+    .splitter-route-clear.btn {
+      padding: 6px 10px;
+      font-size: 11px;
+    }
     .splitter-output-label {
       font-size: 11px;
       font-weight: 600;
