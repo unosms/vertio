@@ -4672,9 +4672,27 @@ function getFiberPowerDisplay(fiberId) {
     const chainLabel = result.chain.length
         ? ` (${result.chain.map((value) => `${value}%`).join(" → ")})`
         : "";
+    if (!result.chain.length) {
+        return {
+            powerValue,
+            title: powerValue ? `Power: ${powerValue}%` : "Power: 100%",
+        };
+    }
+    const lastPercent = result.chain[result.chain.length - 1];
+    const parentPower = Number.isFinite(lastPercent)
+        ? result.power / (lastPercent / 100)
+        : result.power;
+    const parentValue = formatPowerValue(parentPower);
+    const childValue = powerValue || "100";
+    const splitValue = Number.isFinite(lastPercent) ? `${lastPercent}%` : null;
+    const detailParts = [
+        parentValue ? `Parent: ${parentValue}%` : null,
+        `Child: ${childValue}%`,
+        splitValue ? `Split: ${splitValue}` : null,
+    ].filter(Boolean);
     return {
         powerValue,
-        title: powerValue ? `Power: ${powerValue}%${chainLabel}` : "Power: 100%",
+        title: `Power: ${childValue}%${chainLabel} | ${detailParts.join(" | ")}`,
     };
 }
 
