@@ -1661,6 +1661,27 @@
       background: #0f172a;
       box-shadow: 0 0 6px rgba(15, 23, 42, 0.28);
     }
+    .port--fiber .port-power {
+      position: absolute;
+      bottom: -10px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1;
+      color: #0f172a;
+      background: rgba(248, 250, 252, 0.96);
+      border: 1px solid rgba(148, 163, 184, 0.6);
+      border-radius: 999px;
+      padding: 2px 5px;
+      white-space: nowrap;
+      box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
+      pointer-events: none;
+    }
+    .port--fiber.used .port-power {
+      color: #0f172a;
+      border-color: rgba(37, 99, 235, 0.4);
+    }
     .port-num {
       position: relative;
       z-index: 2;

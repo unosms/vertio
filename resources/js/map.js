@@ -99,6 +99,11 @@ let closureSearchIndex = null;
 let closureSearchPromise = null;
 let activeCabinetType = cabinetAssetType || "";
 let activeCabinetId = Number.isFinite(cabinetAssetId) ? cabinetAssetId : null;
+let splitterPortMeta = new Map();
+let splitterIdByPortId = new Map();
+let splitterInputPortBySplitterId = new Map();
+let fiberPowerCache = new Map();
+let connectionById = new Map();
 
 let traceCableIds = [];
 let traceNodeGeometry = {};
@@ -4525,7 +4530,14 @@ function updateConnectionIndex(connections) {
 
 function setSiteConnections(connections) {
     siteConnections = connections || [];
+    connectionById = new Map();
+    siteConnections.forEach((conn) => {
+        if (conn && conn.id !== undefined && conn.id !== null) {
+            connectionById.set(conn.id, conn);
+        }
+    });
     updateConnectionIndex(siteConnections);
+    fiberPowerCache = new Map();
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -4540,6 +4552,130 @@ function parsePercentFromNote(note) {
     }
     const value = Number(match[1]);
     return Number.isFinite(value) ? value : null;
+}
+
+function setSplitterPortMeta(ports = []) {
+    splitterPortMeta = new Map();
+    splitterIdByPortId = new Map();
+    splitterInputPortBySplitterId = new Map();
+    (ports || []).forEach((port) => {
+        if (!port || port.id === undefined || port.splitter_id === undefined) {
+            return;
+        }
+        const portId = Number(port.id);
+        const splitterId = Number(port.splitter_id);
+        const portNo = Number(port.port_no);
+        if (!Number.isFinite(portId) || !Number.isFinite(splitterId)) {
+            return;
+        }
+        splitterPortMeta.set(portId, {
+            splitterId,
+            portNo,
+        });
+        splitterIdByPortId.set(portId, splitterId);
+        if (portNo === 0) {
+            splitterInputPortBySplitterId.set(splitterId, portId);
+        }
+    });
+    fiberPowerCache = new Map();
+}
+
+function getConnectionById(id) {
+    return connectionById.get(id) || null;
+}
+
+function formatPowerValue(value) {
+    if (!Number.isFinite(value)) {
+        return null;
+    }
+    const rounded =
+        value >= 10 ? Math.round(value * 10) / 10 : Math.round(value * 100) / 100;
+    return rounded % 1 === 0 ? String(rounded.toFixed(0)) : String(rounded);
+}
+
+function computeFiberPowerTrace(fiberId, visited = new Set()) {
+    if (!Number.isFinite(fiberId)) {
+        return { power: 100, chain: [] };
+    }
+    const cached = fiberPowerCache.get(fiberId);
+    if (cached) {
+        return cached;
+    }
+    if (visited.has(fiberId)) {
+        return { power: 100, chain: [] };
+    }
+    visited.add(fiberId);
+    const connections = getFiberConnections(fiberId);
+    let outputConn = null;
+    let outputPercent = null;
+    for (const connRef of connections) {
+        if (connRef.otherType !== "SPLITTER_PORT") {
+            continue;
+        }
+        const conn = getConnectionById(connRef.id);
+        const percent = parsePercentFromNote(conn?.note);
+        if (Number.isFinite(percent)) {
+            outputConn = connRef;
+            outputPercent = percent;
+            break;
+        }
+    }
+
+    if (Number.isFinite(outputPercent) && outputConn) {
+        const splitterPortId = Number(outputConn.otherId);
+        const splitterId = splitterIdByPortId.get(splitterPortId);
+        const inputPortId = splitterInputPortBySplitterId.get(splitterId);
+        let upstream = { power: 100, chain: [] };
+        if (Number.isFinite(inputPortId)) {
+            const inputConnections = getConnectionsForPort(
+                "SPLITTER_PORT",
+                inputPortId,
+            );
+            const fiberConn = inputConnections.find(
+                (ref) => ref.otherType === "FIBER",
+            );
+            if (fiberConn && Number.isFinite(fiberConn.otherId)) {
+                upstream = computeFiberPowerTrace(
+                    Number(fiberConn.otherId),
+                    visited,
+                );
+            }
+        }
+        const power = upstream.power * (outputPercent / 100);
+        const chain = upstream.chain.concat([outputPercent]);
+        const result = { power, chain };
+        fiberPowerCache.set(fiberId, result);
+        return result;
+    }
+
+    const spliceConn = connections.find((ref) => ref.otherType === "FIBER");
+    if (spliceConn && Number.isFinite(spliceConn.otherId)) {
+        const upstream = computeFiberPowerTrace(
+            Number(spliceConn.otherId),
+            visited,
+        );
+        fiberPowerCache.set(fiberId, upstream);
+        return upstream;
+    }
+
+    const base = { power: 100, chain: [] };
+    fiberPowerCache.set(fiberId, base);
+    return base;
+}
+
+function getFiberPowerDisplay(fiberId) {
+    const result = computeFiberPowerTrace(Number(fiberId));
+    if (!result) {
+        return null;
+    }
+    const powerValue = formatPowerValue(result.power);
+    const chainLabel = result.chain.length
+        ? ` (${result.chain.map((value) => `${value}%`).join(" → ")})`
+        : "";
+    return {
+        powerValue,
+        title: powerValue ? `Power: ${powerValue}%${chainLabel}` : "Power: 100%",
+    };
 }
 
 function isPortConnected(type, id) {
@@ -6800,7 +6936,13 @@ function renderFiberGroup(group, closureId, options = {}) {
             const swatch = resolveSwatchColor(fiber.color);
             const status = isFiberBusy(fiber.id) ? "used" : "free";
             const coreNo = getFiberDisplayNumber(fiber);
-            return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}"><span class="port-num">${coreNo}</span></div>`;
+            const powerInfo = getFiberPowerDisplay(fiber.id);
+            const powerText = powerInfo?.powerValue ? `${powerInfo.powerValue}%` : "100%";
+            const powerTitle = powerInfo?.title || "Power: 100%";
+            const portTitle = powerInfo
+                ? `${label} | ${powerTitle}`
+                : label;
+            return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}" title="${escapeHtml(portTitle)}"><span class="port-num">${coreNo}</span><span class="port-power">${escapeHtml(powerText)}</span></div>`;
         })
         .join("");
 
@@ -11729,6 +11871,7 @@ async function loadTowerCabinet(towerId) {
     const tower = await api(`/api/towers/${towerId}`);
     currentTower = tower;
     setSiteConnections(tower.connections || []);
+    setSplitterPortMeta(tower.splitter_ports || []);
     applyCabinetFiberLocalNumbers(tower);
     openCabinetModal(tower, "tower");
 }
@@ -11737,6 +11880,7 @@ async function loadManholeCabinet(manholeId) {
     const manhole = await api(`/api/manholes/${manholeId}`);
     currentManhole = manhole;
     setSiteConnections(manhole.connections || []);
+    setSplitterPortMeta(manhole.splitter_ports || []);
     applyCabinetFiberLocalNumbers(manhole);
     openCabinetModal(manhole, "manhole");
 }
@@ -11745,6 +11889,7 @@ async function loadBuildingCabinet(buildingId) {
     const building = await api(`/api/buildings/${buildingId}`);
     currentBuilding = building;
     setSiteConnections(building.connections || []);
+    setSplitterPortMeta(building.splitter_ports || []);
     applyCabinetFiberLocalNumbers(building);
     openCabinetModal(building, "building");
 }

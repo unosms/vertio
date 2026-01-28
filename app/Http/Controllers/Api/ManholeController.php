@@ -114,11 +114,42 @@ class ManholeController extends Controller
                 ->values();
         }
 
+        $connectedSplitterPortIds = $connections instanceof \Illuminate\Support\Collection
+            ? $connections->flatMap(function ($conn) {
+                $ids = [];
+                if (($conn['a_type'] ?? null) === 'SPLITTER_PORT') {
+                    $ids[] = (int) $conn['a_id'];
+                }
+                if (($conn['b_type'] ?? null) === 'SPLITTER_PORT') {
+                    $ids[] = (int) $conn['b_id'];
+                }
+                return $ids;
+            })->filter()->unique()->values()->all()
+            : [];
+        $splitterIds = $connectedSplitterPortIds
+            ? DB::table('splitter_ports')
+                ->whereIn('id', $connectedSplitterPortIds)
+                ->pluck('splitter_id')
+                ->unique()
+                ->values()
+                ->all()
+            : [];
+        $splitterPorts = $splitterIds
+            ? DB::table('splitter_ports')
+                ->whereIn('splitter_id', $splitterIds)
+                ->get(['id', 'splitter_id', 'port_no'])
+            : collect();
+
         return response()->json([
             'id' => $manhole->id,
             'name' => $manhole->name,
             'description' => $manhole->description,
             'connections' => $connections,
+            'splitter_ports' => $splitterPorts->map(fn($port) => [
+                'id' => (int) $port->id,
+                'splitter_id' => (int) $port->splitter_id,
+                'port_no' => (int) $port->port_no,
+            ])->values(),
             'cables' => $cables->map(function ($cable) use ($fiberClosureMap) {
                 $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
                     return [
