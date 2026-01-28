@@ -50,6 +50,90 @@ class TraceService
         });
     }
 
+    public function pathBetween(
+        string $startType,
+        int $startId,
+        string $endType,
+        int $endId,
+        array $allowedTypes = []
+    ): array {
+        $startKey = $this->nodeKey(strtoupper($startType), $startId);
+        $endKey = $this->nodeKey(strtoupper($endType), $endId);
+        $graph = $this->graph();
+
+        if (!isset($graph['nodes'][$startKey]) || !isset($graph['nodes'][$endKey])) {
+            return [
+                'path' => [],
+                'found' => false,
+            ];
+        }
+
+        $queue = new \SplQueue();
+        $queue->enqueue($startKey);
+        $visited = [$startKey => true];
+        $prev = [$startKey => null];
+
+        while (!$queue->isEmpty()) {
+            $current = $queue->dequeue();
+            if ($current === $endKey) {
+                break;
+            }
+            foreach ($graph['adj'][$current] ?? [] as $edgeLink) {
+                $neighbor = $edgeLink['neighbor'];
+                if (isset($visited[$neighbor])) {
+                    continue;
+                }
+                $visited[$neighbor] = true;
+                $prev[$neighbor] = $current;
+                $queue->enqueue($neighbor);
+            }
+        }
+
+        if (!isset($visited[$endKey])) {
+            return [
+                'path' => [],
+                'found' => false,
+            ];
+        }
+
+        $keys = [];
+        $nodeKey = $endKey;
+        while ($nodeKey !== null) {
+            $keys[] = $nodeKey;
+            $nodeKey = $prev[$nodeKey] ?? null;
+        }
+        $keys = array_reverse($keys);
+
+        $allowed = array_map('strtoupper', $allowedTypes);
+        $allowedSet = $allowed ? array_fill_keys($allowed, true) : [];
+        $path = [];
+        $lastKey = null;
+        foreach ($keys as $key) {
+            $node = $graph['nodes'][$key] ?? null;
+            if (!$node) {
+                continue;
+            }
+            $type = $node['type'] ?? '';
+            if ($allowedSet && !isset($allowedSet[$type])) {
+                continue;
+            }
+            if ($lastKey === $key) {
+                continue;
+            }
+            $lastKey = $key;
+            $path[] = [
+                'type' => $type,
+                'id' => (int) ($node['meta']['id'] ?? $this->parseNodeId($key)),
+                'label' => $node['label'] ?? ($type . ' #' . $this->parseNodeId($key)),
+            ];
+        }
+
+        return [
+            'path' => $path,
+            'found' => true,
+        ];
+    }
+
     private function traceSingle(array $graph, string $startKey, string $direction): array
     {
         $nodes = $graph['nodes'];
@@ -827,5 +911,11 @@ class TraceService
     private function nodeKey(string $type, int $id): string
     {
         return strtoupper($type) . ':' . $id;
+    }
+
+    private function parseNodeId(string $key): int
+    {
+        $parts = explode(':', $key, 2);
+        return isset($parts[1]) ? (int) $parts[1] : 0;
     }
 }

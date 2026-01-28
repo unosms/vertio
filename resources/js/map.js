@@ -7022,7 +7022,7 @@ function renderCableCabinetCard(cable, options = {}) {
         ? `<button class="btn btn-inline" data-cable-plan="${cable.id}">Distribute</button>`
         : "";
     return `
-      <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}" data-sort-type="cable" data-sort-id="${cable.id}" data-sort-group="cables" draggable="true" data-cable-a-type="${escapeHtml(cable.a_type || "")}" data-cable-a-id="${cable.a_id ?? ""}" data-cable-b-type="${escapeHtml(cable.b_type || "")}" data-cable-b-id="${cable.b_id ?? ""}">
+      <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}" data-sort-type="cable" data-sort-id="${cable.id}" data-sort-group="cables" draggable="true">
         <div class="cabinet-card__head">
           <div>
             <div class="cabinet-card__title">${escapeHtml(cableName)}</div>
@@ -7044,111 +7044,6 @@ function renderCableCabinetCard(cable, options = {}) {
         </div>
       </article>
     `;
-}
-
-function normalizeTraceAssetType(type) {
-    if (!type) {
-        return "";
-    }
-    const upper = String(type).toUpperCase();
-    if (upper === "OLT_PORT") return "OLT";
-    if (upper === "ODF_PORT") return "ODF";
-    return upper;
-}
-
-function resolveTraceAssetLabel(type, id) {
-    if (!type || !Number.isFinite(id)) {
-        return null;
-    }
-    const upper = String(type).toUpperCase();
-    const key =
-        upper === "TOWER"
-            ? "towers"
-            : upper === "MANHOLE"
-              ? "manholes"
-              : upper === "BUILDING"
-                ? "buildings"
-                : upper === "SITE"
-                  ? "sites"
-                  : null;
-    if (key && mapFeatureData?.[key]?.features?.length) {
-        const feature = mapFeatureData[key].features.find(
-            (item) => Number(item?.properties?.id) === Number(id),
-        );
-        const name = feature?.properties?.name;
-        if (name) {
-            const prefix =
-                upper === "SITE"
-                    ? "Site"
-                    : upper === "TOWER"
-                      ? "Tower"
-                      : upper === "MANHOLE"
-                        ? "Manhole"
-                        : upper === "BUILDING"
-                          ? "Building"
-                          : upper;
-            return `${prefix}: ${name}`;
-        }
-    }
-    return `${upper}: ${upper.charAt(0) + upper.slice(1).toLowerCase()}-${id}`;
-}
-
-function buildCableTracePath(trace, assetType, assetId) {
-    const path = trace?.path || [];
-    if (!path.length) {
-        return [];
-    }
-    const allowed = new Set([
-        "SITE",
-        "ODF",
-        "OLT",
-        "TOWER",
-        "MANHOLE",
-        "BUILDING",
-    ]);
-    const normalized = path
-        .map((node) => ({
-            ...node,
-            type: normalizeTraceAssetType(node.type),
-        }))
-        .filter((node) => allowed.has(node.type));
-    if (!normalized.length) {
-        return [];
-    }
-    if (assetType && Number.isFinite(assetId)) {
-        const targetType = normalizeTraceAssetType(assetType);
-        const index = normalized.findIndex(
-            (node) =>
-                node.type === targetType &&
-                Number(node.id) === Number(assetId),
-        );
-        if (index >= 0) {
-            return normalized.slice(0, index + 1);
-        }
-    }
-    return normalized;
-}
-
-function ensureActiveTraceEnd(path, assetType, assetId) {
-    if (!assetType || !Number.isFinite(assetId)) {
-        return path;
-    }
-    const targetType = normalizeTraceAssetType(assetType);
-    const index = path.findIndex(
-        (node) =>
-            node.type === targetType && Number(node.id) === Number(assetId),
-    );
-    if (index >= 0) {
-        return path.slice(0, index + 1);
-    }
-    const label = resolveTraceAssetLabel(targetType, assetId);
-    return path.concat([
-        {
-            type: targetType,
-            id: assetId,
-            label,
-        },
-    ]);
 }
 
 function renderCableTraceBreadcrumb(path) {
@@ -7189,65 +7084,20 @@ async function hydrateCableTraceRows(container) {
                 row.textContent = "Trace unavailable.";
                 return;
             }
+            if (!activeType || !Number.isFinite(activeId)) {
+                row.textContent = "Trace unavailable.";
+                return;
+            }
             try {
-                const trace = await api(`/api/trace?type=CABLE&id=${cableId}`, "GET", null, {
-                    silent: true,
-                });
-                let path = buildCableTracePath(trace, activeType, activeId);
-                const card = row.closest(".cabinet-card--cable");
-                const aType = normalizeTraceAssetType(
-                    card?.getAttribute("data-cable-a-type"),
+                const result = await api(
+                    `/api/cables/${cableId}/path?targetType=${encodeURIComponent(
+                        activeType.toUpperCase(),
+                    )}&targetId=${encodeURIComponent(String(activeId))}`,
+                    "GET",
+                    null,
+                    { silent: true },
                 );
-                const aId = Number(card?.getAttribute("data-cable-a-id"));
-                const bType = normalizeTraceAssetType(
-                    card?.getAttribute("data-cable-b-type"),
-                );
-                const bId = Number(card?.getAttribute("data-cable-b-id"));
-                const allowed = new Set([
-                    "SITE",
-                    "ODF",
-                    "OLT",
-                    "TOWER",
-                    "MANHOLE",
-                    "BUILDING",
-                ]);
-                const lastNode = path[path.length - 1];
-                const activeNodeMatchesEnd =
-                    lastNode &&
-                    activeType &&
-                    Number.isFinite(activeId) &&
-                    lastNode.type === normalizeTraceAssetType(activeType) &&
-                    Number(lastNode.id) === Number(activeId);
-                const appendNode = (type, id) => {
-                    if (!type || !Number.isFinite(id) || !allowed.has(type)) {
-                        return;
-                    }
-                    if (path.some((node) => node.type === type && Number(node.id) === Number(id))) {
-                        return;
-                    }
-                    path.push({
-                        type,
-                        id,
-                        label: resolveTraceAssetLabel(type, id),
-                    });
-                };
-                if (Number.isFinite(activeId) && !activeNodeMatchesEnd) {
-                    const targetType = normalizeTraceAssetType(activeType);
-                    if (
-                        targetType &&
-                        ((targetType === aType && Number(activeId) === Number(aId)) ||
-                            (targetType === bType && Number(activeId) === Number(bId)))
-                    ) {
-                        if (targetType === aType) {
-                            appendNode(bType, bId);
-                            appendNode(aType, aId);
-                        } else {
-                            appendNode(aType, aId);
-                            appendNode(bType, bId);
-                        }
-                    }
-                }
-                path = ensureActiveTraceEnd(path, activeType, activeId);
+                const path = result?.path || [];
                 row.innerHTML = renderCableTraceBreadcrumb(path);
             } catch (err) {
                 console.error(err);

@@ -6,11 +6,33 @@ use App\Http\Controllers\Controller;
 use App\Models\Cable;
 use App\Models\Connection;
 use App\Services\CableProvisioner;
+use App\Services\TraceService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 class CableController extends Controller
 {
+    public function path(Request $request, Cable $cable)
+    {
+        $data = $request->validate([
+            'targetType' => ['required', 'string'],
+            'targetId' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $targetType = strtoupper($data['targetType']);
+        $targetId = (int) $data['targetId'];
+
+        $service = app(TraceService::class);
+        $result = $service->pathBetween(
+            'CABLE',
+            (int) $cable->id,
+            $targetType,
+            $targetId,
+            ['SITE', 'ODF', 'TOWER', 'MANHOLE', 'BUILDING']
+        );
+
+        return response()->json($result);
+    }
     public function show(Cable $cable)
     {
         $cable->load([
