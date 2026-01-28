@@ -7129,6 +7129,28 @@ function buildCableTracePath(trace, assetType, assetId) {
     return normalized;
 }
 
+function ensureActiveTraceEnd(path, assetType, assetId) {
+    if (!assetType || !Number.isFinite(assetId)) {
+        return path;
+    }
+    const targetType = normalizeTraceAssetType(assetType);
+    const index = path.findIndex(
+        (node) =>
+            node.type === targetType && Number(node.id) === Number(assetId),
+    );
+    if (index >= 0) {
+        return path.slice(0, index + 1);
+    }
+    const label = resolveTraceAssetLabel(targetType, assetId);
+    return path.concat([
+        {
+            type: targetType,
+            id: assetId,
+            label,
+        },
+    ]);
+}
+
 function renderCableTraceBreadcrumb(path) {
     if (!path.length) {
         return '<span class="cable-trace__empty">No trace path.</span>';
@@ -7225,6 +7247,7 @@ async function hydrateCableTraceRows(container) {
                         }
                     }
                 }
+                path = ensureActiveTraceEnd(path, activeType, activeId);
                 row.innerHTML = renderCableTraceBreadcrumb(path);
             } catch (err) {
                 console.error(err);
