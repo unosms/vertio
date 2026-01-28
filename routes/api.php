@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\ClosureFiberController;
 use App\Http\Controllers\Api\ConnectionController;
 use App\Http\Controllers\Api\TraceController;
 use App\Http\Controllers\Api\ActivityLogController;
+use App\Http\Controllers\Api\RadiusController;
 
 Route::get('/map/features', [MapController::class, 'features']);
 Route::get('/closures', [ClosureController::class, 'index']);
@@ -68,3 +69,4 @@ Route::delete('/connections/{connection}', [ConnectionController::class, 'destro
 Route::get('/trace/options', [TraceController::class, 'options']);
 Route::get('/trace', [TraceController::class, 'trace']);
 Route::post('/logs', [ActivityLogController::class, 'store']);
+Route::get('/radius/boxes', [RadiusController::class, 'boxes']);
