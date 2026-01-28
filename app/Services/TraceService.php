@@ -134,6 +134,65 @@ class TraceService
         ];
     }
 
+    public function nearestNodeOfTypes(string $startType, int $startId, array $typePriority): ?string
+    {
+        $startKey = $this->nodeKey(strtoupper($startType), $startId);
+        $graph = $this->graph();
+        if (!isset($graph['nodes'][$startKey])) {
+            return null;
+        }
+
+        $priority = array_map('strtoupper', $typePriority);
+        $prioritySet = array_fill_keys($priority, true);
+
+        $queue = new \SplQueue();
+        $queue->enqueue($startKey);
+        $visited = [$startKey => true];
+        $depth = [$startKey => 0];
+        $foundByType = [];
+        $currentDepth = 0;
+
+        while (!$queue->isEmpty()) {
+            $current = $queue->dequeue();
+            $node = $graph['nodes'][$current] ?? null;
+            if (!$node) {
+                continue;
+            }
+            $nodeDepth = $depth[$current] ?? 0;
+            if ($nodeDepth > $currentDepth) {
+                foreach ($priority as $type) {
+                    if (!empty($foundByType[$type])) {
+                        return $foundByType[$type];
+                    }
+                }
+                $currentDepth = $nodeDepth;
+            }
+
+            $type = $node['type'] ?? '';
+            if (isset($prioritySet[$type]) && !isset($foundByType[$type])) {
+                $foundByType[$type] = $current;
+            }
+
+            foreach ($graph['adj'][$current] ?? [] as $edgeLink) {
+                $neighbor = $edgeLink['neighbor'];
+                if (isset($visited[$neighbor])) {
+                    continue;
+                }
+                $visited[$neighbor] = true;
+                $depth[$neighbor] = $nodeDepth + 1;
+                $queue->enqueue($neighbor);
+            }
+        }
+
+        foreach ($priority as $type) {
+            if (!empty($foundByType[$type])) {
+                return $foundByType[$type];
+            }
+        }
+
+        return null;
+    }
+
     private function traceSingle(array $graph, string $startKey, string $direction): array
     {
         $nodes = $graph['nodes'];

@@ -23,9 +23,23 @@ class CableController extends Controller
         $targetId = (int) $data['targetId'];
 
         $service = app(TraceService::class);
-        $result = $service->pathBetween(
+        $startKey = $service->nearestNodeOfTypes(
             'CABLE',
             (int) $cable->id,
+            ['SITE', 'ODF']
+        );
+        if ($startKey) {
+            [$startType, $startId] = explode(':', $startKey, 2);
+            $startType = strtoupper($startType);
+            $startId = (int) $startId;
+        } else {
+            $startType = 'CABLE';
+            $startId = (int) $cable->id;
+        }
+
+        $result = $service->pathBetween(
+            $startType,
+            $startId,
             $targetType,
             $targetId,
             ['SITE', 'ODF', 'TOWER', 'MANHOLE', 'BUILDING']
