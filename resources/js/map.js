@@ -7189,6 +7189,13 @@ async function hydrateCableTraceRows(container) {
                     "MANHOLE",
                     "BUILDING",
                 ]);
+                const lastNode = path[path.length - 1];
+                const activeNodeMatchesEnd =
+                    lastNode &&
+                    activeType &&
+                    Number.isFinite(activeId) &&
+                    lastNode.type === normalizeTraceAssetType(activeType) &&
+                    Number(lastNode.id) === Number(activeId);
                 const appendNode = (type, id) => {
                     if (!type || !Number.isFinite(id) || !allowed.has(type)) {
                         return;
@@ -7202,7 +7209,7 @@ async function hydrateCableTraceRows(container) {
                         label: resolveTraceAssetLabel(type, id),
                     });
                 };
-                if (Number.isFinite(activeId)) {
+                if (Number.isFinite(activeId) && !activeNodeMatchesEnd) {
                     const targetType = normalizeTraceAssetType(activeType);
                     if (
                         targetType &&
