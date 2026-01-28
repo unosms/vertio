@@ -3114,7 +3114,7 @@
     }
     .splitter-route-row {
       display: grid;
-      grid-template-columns: 88px minmax(0, 1fr) 72px;
+      grid-template-columns: 88px minmax(0, 1fr) 64px 72px;
       gap: 8px;
       align-items: center;
     }
@@ -3148,6 +3148,19 @@
       border-style: solid;
       color: var(--text);
       background: var(--card-bg);
+    }
+    .splitter-route-percent {
+      width: 100%;
+      border: 1px solid var(--border);
+      background: var(--panel-bg);
+      padding: 6px 8px;
+      border-radius: 10px;
+      font-size: 12px;
+      text-align: center;
+    }
+    .splitter-route-percent:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
     }
     .splitter-route-clear.btn {
       padding: 6px 10px;

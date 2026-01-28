@@ -102,6 +102,7 @@ let activeCabinetId = Number.isFinite(cabinetAssetId) ? cabinetAssetId : null;
 let splitterPortMeta = new Map();
 let splitterIdByPortId = new Map();
 let splitterInputPortBySplitterId = new Map();
+let splitterOutputCountById = new Map();
 let fiberPowerCache = new Map();
 let connectionById = new Map();
 
@@ -845,6 +846,8 @@ const splitterRouting = createSplitterRouting({
     getCabinetClosures,
     getSplitterOutputPorts,
     isPortConnected,
+    findConnectionForPort,
+    parsePercentFromNote,
     formatAssetLabel,
     getCurrentAssetEndpoint,
     getExistingCableNames,
@@ -4558,6 +4561,7 @@ function setSplitterPortMeta(ports = []) {
     splitterPortMeta = new Map();
     splitterIdByPortId = new Map();
     splitterInputPortBySplitterId = new Map();
+    splitterOutputCountById = new Map();
     (ports || []).forEach((port) => {
         if (!port || port.id === undefined || port.splitter_id === undefined) {
             return;
@@ -4575,6 +4579,11 @@ function setSplitterPortMeta(ports = []) {
         splitterIdByPortId.set(portId, splitterId);
         if (portNo === 0) {
             splitterInputPortBySplitterId.set(splitterId, portId);
+        } else if (portNo > 0) {
+            splitterOutputCountById.set(
+                splitterId,
+                (splitterOutputCountById.get(splitterId) || 0) + 1,
+            );
         }
     });
     fiberPowerCache = new Map();
@@ -4608,6 +4617,8 @@ function computeFiberPowerTrace(fiberId, visited = new Set()) {
     const connections = getFiberConnections(fiberId);
     let outputConn = null;
     let outputPercent = null;
+    let fallbackConn = null;
+    let fallbackPercent = null;
     for (const connRef of connections) {
         if (connRef.otherType !== "SPLITTER_PORT") {
             continue;
@@ -4619,6 +4630,19 @@ function computeFiberPowerTrace(fiberId, visited = new Set()) {
             outputPercent = percent;
             break;
         }
+        const portMeta = splitterPortMeta.get(Number(connRef.otherId));
+        if (portMeta && portMeta.portNo > 0) {
+            const outputCount = splitterOutputCountById.get(portMeta.splitterId);
+            if (Number.isFinite(outputCount) && outputCount > 0) {
+                fallbackConn = connRef;
+                fallbackPercent = 100 / outputCount;
+            }
+        }
+    }
+
+    if (!Number.isFinite(outputPercent) && fallbackConn) {
+        outputConn = fallbackConn;
+        outputPercent = fallbackPercent;
     }
 
     if (Number.isFinite(outputPercent) && outputConn) {

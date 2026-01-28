@@ -108,6 +108,8 @@ class ConnectionController extends Controller
             'color' => $data['color'] ?? null,
         ]);
 
+        $this->syncSplitterMappings($aType, $aId, $bType, $bId, $data['note'] ?? null);
+
         return response()->json(['id' => $connection->id], 201);
     }
 
@@ -334,6 +336,156 @@ class ConnectionController extends Controller
             ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
             ->where('splitter_ports.id', $portId)
             ->value('splitters.closure_id');
+    }
+
+    private function syncSplitterMappings(
+        string $aType,
+        int $aId,
+        string $bType,
+        int $bId,
+        ?string $note
+    ): void {
+        if (
+            !(
+                ($aType === 'SPLITTER_PORT' && $bType === 'FIBER') ||
+                ($bType === 'SPLITTER_PORT' && $aType === 'FIBER')
+            )
+        ) {
+            return;
+        }
+
+        $splitterPortId = $aType === 'SPLITTER_PORT' ? $aId : $bId;
+        $fiberId = $aType === 'FIBER' ? $aId : $bId;
+
+        $port = DB::table('splitter_ports')
+            ->where('id', $splitterPortId)
+            ->select('id', 'splitter_id', 'port_no')
+            ->first();
+        if (!$port) {
+            return;
+        }
+
+        $inputPortId = DB::table('splitter_ports')
+            ->where('splitter_id', $port->splitter_id)
+            ->where('port_no', 0)
+            ->value('id');
+        if (!$inputPortId) {
+            return;
+        }
+
+        $inputFiberId = DB::table('connections')
+            ->where(function ($query) use ($inputPortId) {
+                $query->where('a_type', 'SPLITTER_PORT')
+                    ->where('a_id', $inputPortId);
+            })
+            ->orWhere(function ($query) use ($inputPortId) {
+                $query->where('b_type', 'SPLITTER_PORT')
+                    ->where('b_id', $inputPortId);
+            })
+            ->get(['a_type', 'a_id', 'b_type', 'b_id'])
+            ->map(function ($conn) use ($inputPortId) {
+                if ($conn->a_type === 'SPLITTER_PORT' && (int) $conn->a_id === $inputPortId) {
+                    return $conn->b_type === 'FIBER' ? (int) $conn->b_id : null;
+                }
+                if ($conn->b_type === 'SPLITTER_PORT' && (int) $conn->b_id === $inputPortId) {
+                    return $conn->a_type === 'FIBER' ? (int) $conn->a_id : null;
+                }
+                return null;
+            })
+            ->filter()
+            ->first();
+
+        $now = now();
+
+        if ((int) $port->port_no === 0) {
+            $outputPorts = DB::table('splitter_ports')
+                ->where('splitter_id', $port->splitter_id)
+                ->where('port_no', '>', 0)
+                ->pluck('id')
+                ->all();
+            foreach ($outputPorts as $outputPortId) {
+                $outputFiberId = DB::table('connections')
+                    ->where(function ($query) use ($outputPortId) {
+                        $query->where('a_type', 'SPLITTER_PORT')
+                            ->where('a_id', $outputPortId);
+                    })
+                    ->orWhere(function ($query) use ($outputPortId) {
+                        $query->where('b_type', 'SPLITTER_PORT')
+                            ->where('b_id', $outputPortId);
+                    })
+                    ->get(['a_type', 'a_id', 'b_type', 'b_id'])
+                    ->map(function ($conn) use ($outputPortId) {
+                        if ($conn->a_type === 'SPLITTER_PORT' && (int) $conn->a_id === $outputPortId) {
+                            return $conn->b_type === 'FIBER' ? (int) $conn->b_id : null;
+                        }
+                        if ($conn->b_type === 'SPLITTER_PORT' && (int) $conn->b_id === $outputPortId) {
+                            return $conn->a_type === 'FIBER' ? (int) $conn->a_id : null;
+                        }
+                        return null;
+                    })
+                    ->filter()
+                    ->first();
+
+                $this->upsertSplitterMapping(
+                    $port->splitter_id,
+                    $inputPortId,
+                    $outputPortId,
+                    $inputFiberId,
+                    $outputFiberId,
+                    null,
+                    $now,
+                );
+            }
+            return;
+        }
+
+        $this->upsertSplitterMapping(
+            $port->splitter_id,
+            $inputPortId,
+            (int) $port->id,
+            $inputFiberId,
+            $fiberId,
+            $note,
+            $now,
+        );
+    }
+
+    private function upsertSplitterMapping(
+        int $splitterId,
+        int $inputPortId,
+        int $outputPortId,
+        ?int $inputFiberId,
+        ?int $outputFiberId,
+        ?string $note,
+        $now
+    ): void {
+        $query = DB::table('splitter_mappings')
+            ->where('splitter_id', $splitterId)
+            ->where('input_port_id', $inputPortId)
+            ->where('output_port_id', $outputPortId);
+        $existing = $query->first(['id', 'notes']);
+        $update = [
+            'input_fiber_id' => $inputFiberId,
+            'output_fiber_id' => $outputFiberId,
+            'updated_at' => $now,
+        ];
+        if ($note !== null) {
+            $update['notes'] = $note;
+        }
+
+        if ($existing) {
+            $query->update($update);
+            return;
+        }
+
+        $insert = array_merge($update, [
+            'splitter_id' => $splitterId,
+            'input_port_id' => $inputPortId,
+            'output_port_id' => $outputPortId,
+            'created_at' => $now,
+            'notes' => $note,
+        ]);
+        DB::table('splitter_mappings')->insert($insert);
     }
 
     private function odfPortSiteId(int $portId): ?int

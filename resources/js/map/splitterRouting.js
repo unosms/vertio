@@ -24,12 +24,17 @@ export function createSplitterRouting(ctx) {
                 const disabled = output.connected ? " is-disabled" : "";
                 const draggable = output.connected ? "false" : "true";
                 const status = output.connected ? "Connected" : "Drag to map";
+                const percentValue = Number.isFinite(output.percent)
+                    ? output.percent
+                    : "";
+                const percentDisabled = output.connected ? " disabled" : "";
                 return `
           <div class="splitter-route-row" data-output-port-id="${output.portId}">
             <button class="splitter-route-chip${disabled}" type="button" draggable="${draggable}" data-route-output="${output.portId}" data-output-no="${output.portNo}"${output.connected ? " aria-disabled=\"true\"" : ""}>
               Out ${output.portNo}
             </button>
             <div class="splitter-route-dest" data-route-dest>${status}</div>
+            <input class="splitter-route-percent" data-route-percent type="number" min="0" max="100" step="1" placeholder="%" value="${percentValue}"${percentDisabled} />
             <button class="btn btn-ghost splitter-route-clear" type="button" data-route-clear${output.connected ? " disabled" : ""}>Clear</button>
           </div>
         `;
@@ -59,6 +64,8 @@ export function createSplitterRouting(ctx) {
             <div class="splitter-output-list">
               ${rows}
             </div>
+            <div class="form-hint" id="splitter-route-total">Total: 0%</div>
+            <div class="form-error" id="splitter-route-error"></div>
             <div class="form-hint">Outputs that are already connected cannot be routed.</div>
           </div>
         </div>
@@ -77,6 +84,40 @@ export function createSplitterRouting(ctx) {
         }
         hint.textContent = text || "Drag outputs onto map pins.";
         hint.dataset.tone = tone;
+    }
+
+    function updateSplitterRouteTotals() {
+        const totalEl = splitterRoutePanel?.querySelector("#splitter-route-total");
+        const errorEl = splitterRoutePanel?.querySelector("#splitter-route-error");
+        if (!splitterRoutePanel || !totalEl) {
+            return true;
+        }
+        let total = 0;
+        let invalid = false;
+        splitterRoutePanel
+            .querySelectorAll(".splitter-route-row[data-output-port-id]")
+            .forEach((row) => {
+                const input = row.querySelector("[data-route-percent]");
+                const value = Number(input?.value ?? "");
+                if (!Number.isFinite(value)) {
+                    invalid = true;
+                    return;
+                }
+                total += value;
+            });
+        totalEl.textContent = `Total: ${Math.round(total)}%`;
+        if (!invalid && Math.abs(total - 100) < 0.01) {
+            if (errorEl) {
+                errorEl.textContent = "";
+            }
+            return true;
+        }
+        if (errorEl) {
+            errorEl.textContent = invalid
+                ? "Enter a percent (0-100) for every output."
+                : `Total percent must equal 100%. Current total: ${Math.round(total)}%.`;
+        }
+        return false;
     }
 
     function setSplitterRouteDestination(portId, asset) {
@@ -156,6 +197,15 @@ export function createSplitterRouting(ctx) {
                 clearSplitterRouteDestination(row);
             };
         });
+
+        const percentInputs = container.querySelectorAll("[data-route-percent]");
+        percentInputs.forEach((input) => {
+            input.addEventListener("input", () => {
+                updateSplitterRouteTotals();
+            });
+        });
+
+        updateSplitterRouteTotals();
     }
 
     function activateSplitterRouteDropZone() {
@@ -337,6 +387,13 @@ export function createSplitterRouting(ctx) {
             portId: port.id,
             portNo: port.port_no,
             connected: ctx.isPortConnected("SPLITTER_PORT", port.id),
+            percent: (() => {
+                const conn = ctx.findConnectionForPort?.("SPLITTER_PORT", port.id);
+                const pct = conn?.note
+                    ? ctx.parsePercentFromNote?.(conn.note)
+                    : null;
+                return Number.isFinite(pct) ? pct : 0;
+            })(),
         }));
         if (!outputs.length) {
             await ctx.showAlert("This splitter has no output ports.", {
@@ -418,15 +475,35 @@ export function createSplitterRouting(ctx) {
                     ".splitter-route-row[data-output-port-id]",
                 ),
             );
+            const totalsOk = updateSplitterRouteTotals();
+            if (!totalsOk) {
+                await ctx.showAlert("Splitter output percents must total 100%.", {
+                    title: "Invalid percent",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return;
+            }
             const selected = [];
             for (const row of rows) {
                 const portId = Number(row.getAttribute("data-output-port-id"));
                 const destValue = row.dataset.dest || "";
                 const dest = ctx.parseAssetValue(destValue);
+                const percent = Number(
+                    row.querySelector("[data-route-percent]")?.value || "",
+                );
+                if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+                    await ctx.showAlert("Enter a percent between 0 and 100 for every output.", {
+                        title: "Invalid percent",
+                        tone: "danger",
+                        confirmText: "OK",
+                    });
+                    return;
+                }
                 if (!dest) {
                     continue;
                 }
-                selected.push({ portId, dest });
+                selected.push({ portId, dest, percent });
             }
             if (!selected.length) {
                 await ctx.showAlert("Select at least one destination to continue.", {
@@ -531,7 +608,9 @@ export function createSplitterRouting(ctx) {
                 await ctx.connectEndpoints(
                     { type: "SPLITTER_PORT", id: output.portId },
                     { type: "FIBER", id: destFiber.id },
-                    null,
+                    Number.isFinite(output.percent)
+                        ? `Power: ${output.percent}%`
+                        : null,
                     ctx.DEFAULT_CONN_COLOR,
                 );
             } catch (err) {

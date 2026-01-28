@@ -140,6 +140,49 @@ class BuildingController extends Controller
                 ->get(['id', 'splitter_id', 'port_no'])
             : collect();
 
+        $expandedSplitterPortIds = $splitterPorts
+            ->pluck('id')
+            ->map(fn($id) => (int) $id)
+            ->values()
+            ->all();
+
+        if ($fiberIds || $expandedSplitterPortIds) {
+            $connections = Connection::query()
+                ->where(function ($query) use ($fiberIds, $expandedSplitterPortIds) {
+                    if ($fiberIds) {
+                        $query->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('a_type', 'FIBER')
+                                ->whereIn('a_id', $fiberIds);
+                        })->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('b_type', 'FIBER')
+                                ->whereIn('b_id', $fiberIds);
+                        });
+                    }
+                    if ($expandedSplitterPortIds) {
+                        $query->orWhere(function ($q) use ($expandedSplitterPortIds) {
+                            $q->where('a_type', 'SPLITTER_PORT')
+                                ->whereIn('a_id', $expandedSplitterPortIds);
+                        })->orWhere(function ($q) use ($expandedSplitterPortIds) {
+                            $q->where('b_type', 'SPLITTER_PORT')
+                                ->whereIn('b_id', $expandedSplitterPortIds);
+                        });
+                    }
+                })
+                ->get(['id', 'a_type', 'a_id', 'b_type', 'b_id', 'note', 'color'])
+                ->map(function ($conn) {
+                    return [
+                        'id' => $conn->id,
+                        'a_type' => $conn->a_type,
+                        'a_id' => (int) $conn->a_id,
+                        'b_type' => $conn->b_type,
+                        'b_id' => (int) $conn->b_id,
+                        'note' => $conn->note,
+                        'color' => $conn->color,
+                    ];
+                })
+                ->values();
+        }
+
         return response()->json([
             'id' => $building->id,
             'name' => $building->name,
