@@ -7026,6 +7026,7 @@ function renderCableCabinetCard(cable, options = {}) {
         <div class="cabinet-card__head">
           <div>
             <div class="cabinet-card__title">${escapeHtml(cableName)}</div>
+            <div class="cable-trace" data-cable-trace="${cable.id}">Loading path...</div>
           </div>
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Tubes: ${tubeCount} | Fibers: ${fibers.length}</div>
@@ -7043,6 +7044,147 @@ function renderCableCabinetCard(cable, options = {}) {
         </div>
       </article>
     `;
+}
+
+function normalizeTraceAssetType(type) {
+    if (!type) {
+        return "";
+    }
+    const upper = String(type).toUpperCase();
+    if (upper === "OLT_PORT") return "OLT";
+    if (upper === "ODF_PORT") return "ODF";
+    return upper;
+}
+
+function buildCableTracePath(trace, assetType, assetId) {
+    const path = trace?.path || [];
+    if (!path.length) {
+        return [];
+    }
+    const allowed = new Set([
+        "SITE",
+        "ODF",
+        "OLT",
+        "TOWER",
+        "MANHOLE",
+        "BUILDING",
+    ]);
+    const normalized = path
+        .map((node) => ({
+            ...node,
+            type: normalizeTraceAssetType(node.type),
+        }))
+        .filter((node) => allowed.has(node.type));
+    if (!normalized.length) {
+        return [];
+    }
+    if (assetType && Number.isFinite(assetId)) {
+        const targetType = normalizeTraceAssetType(assetType);
+        const index = normalized.findIndex(
+            (node) =>
+                node.type === targetType &&
+                Number(node.id) === Number(assetId),
+        );
+        if (index >= 0) {
+            return normalized.slice(0, index + 1);
+        }
+    }
+    return normalized;
+}
+
+function renderCableTraceBreadcrumb(path) {
+    if (!path.length) {
+        return '<span class="cable-trace__empty">No trace path.</span>';
+    }
+    return path
+        .map((node, index) => {
+            const label = node.label || `${node.type} ${node.id}`;
+            const sep =
+                index < path.length - 1
+                    ? '<span class="cable-trace__sep">→</span>'
+                    : "";
+            return `<button class="cable-trace__item" type="button" data-trace-type="${escapeHtml(
+                node.type,
+            )}" data-trace-id="${node.id}">${escapeHtml(label)}</button>${sep}`;
+        })
+        .join("");
+}
+
+async function hydrateCableTraceRows(container) {
+    const rows = Array.from(
+        container.querySelectorAll("[data-cable-trace]"),
+    );
+    if (!rows.length) {
+        return;
+    }
+    const activeType = getActiveCabinetType();
+    const activeId = getActiveCabinetId();
+    await Promise.all(
+        rows.map(async (row) => {
+            if (!row || row.dataset.traceLoaded) {
+                return;
+            }
+            row.dataset.traceLoaded = "true";
+            const cableId = Number(row.getAttribute("data-cable-trace"));
+            if (!Number.isFinite(cableId)) {
+                row.textContent = "Trace unavailable.";
+                return;
+            }
+            try {
+                const trace = await api(`/api/trace?type=CABLE&id=${cableId}`, "GET", null, {
+                    silent: true,
+                });
+                const path = buildCableTracePath(
+                    trace,
+                    activeType,
+                    activeId,
+                );
+                row.innerHTML = renderCableTraceBreadcrumb(path);
+            } catch (err) {
+                console.error(err);
+                row.textContent = "Trace unavailable.";
+            }
+        }),
+    );
+}
+
+function bindCableTraceHandlers(container) {
+    if (!container || container.dataset.cableTraceBound) {
+        return;
+    }
+    container.dataset.cableTraceBound = "true";
+    container.addEventListener("click", (event) => {
+        const target = event.target?.closest?.(".cable-trace__item");
+        if (!target || !container.contains(target)) {
+            return;
+        }
+        event.preventDefault();
+        const type = target.getAttribute("data-trace-type");
+        const id = Number(target.getAttribute("data-trace-id"));
+        if (!type || !Number.isFinite(id)) {
+            return;
+        }
+        if (document.body?.classList.contains("cabinet-standalone")) {
+            const lower = String(type).toLowerCase();
+            if (lower === "site") {
+                window.location.href = `/cabinet/${id}`;
+                return;
+            }
+            if (lower === "tower") {
+                window.location.href = `/towers/${id}/cabinet`;
+                return;
+            }
+            if (lower === "manhole") {
+                window.location.href = `/manholes/${id}/cabinet`;
+                return;
+            }
+            if (lower === "building") {
+                window.location.href = `/buildings/${id}/cabinet`;
+                return;
+            }
+        }
+        runTrace(type, id);
+    });
 }
 
 function renderClosureCabinetCard(closure, labels) {
@@ -7443,6 +7585,8 @@ function renderCabinetModal(site) {
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetPanelActions(contentEl, site);
     bindCabinetCollapseActions(contentEl);
+    bindCableTraceHandlers(contentEl);
+    void hydrateCableTraceRows(contentEl);
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -7622,6 +7766,8 @@ function renderTowerCabinetModal(tower) {
     bindCabinetClosureActions(contentEl, { type: "tower", id: tower.id });
     bindCabinetCableActions(contentEl, { type: "tower", id: tower.id });
     bindCabinetCollapseActions(contentEl);
+    bindCableTraceHandlers(contentEl);
+    void hydrateCableTraceRows(contentEl);
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -7711,6 +7857,8 @@ function renderManholeCabinetModal(manhole) {
     bindCabinetClosureActions(contentEl, { type: "manhole", id: manhole.id });
     bindCabinetCableActions(contentEl, { type: "manhole", id: manhole.id });
     bindCabinetCollapseActions(contentEl);
+    bindCableTraceHandlers(contentEl);
+    void hydrateCableTraceRows(contentEl);
     updatePortDragState();
     schedulePortWireRender();
 }
@@ -7801,6 +7949,8 @@ function renderBuildingCabinetModal(building) {
     bindCabinetClosureActions(contentEl, { type: "building", id: building.id });
     bindCabinetCableActions(contentEl, { type: "building", id: building.id });
     bindCabinetCollapseActions(contentEl);
+    bindCableTraceHandlers(contentEl);
+    void hydrateCableTraceRows(contentEl);
     updatePortDragState();
     schedulePortWireRender();
 }

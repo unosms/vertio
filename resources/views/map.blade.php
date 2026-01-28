@@ -2393,6 +2393,36 @@
       margin-bottom: 4px;
       font-family: "Sora", sans-serif;
     }
+    .cable-trace {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .cable-trace__item {
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.5);
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+    .cable-trace__item:hover {
+      border-color: rgba(15, 118, 110, 0.6);
+      box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.15);
+    }
+    .cable-trace__sep {
+      color: #94a3b8;
+      font-weight: 600;
+    }
+    .cable-trace__empty {
+      color: #94a3b8;
+    }
     .cabinet-card__stats {
       font-size: 9px;
       text-transform: uppercase;
