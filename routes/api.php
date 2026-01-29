@@ -30,6 +30,8 @@ Route::get('/sites/{site}', [SiteController::class, 'show']);
 Route::patch('/sites/{site}', [SiteController::class, 'update']);
 Route::post('/sites/{site}/odfs', [OdfController::class, 'store']);
 Route::post('/sites/{site}/olts', [OltController::class, 'store']);
+Route::patch('/odfs/{odf}', [OdfController::class, 'update']);
+Route::patch('/olts/{olt}', [OltController::class, 'update']);
 Route::post('/odfs/{odf}/trays', [OdfTrayController::class, 'store']);
 Route::patch('/odf-trays/{tray}', [OdfTrayController::class, 'update']);
 Route::delete('/odf-trays/{tray}', [OdfTrayController::class, 'destroy']);

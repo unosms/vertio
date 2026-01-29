@@ -8073,46 +8073,34 @@ function initCabinetModal() {
     });
 }
 
-function renderOdfFormMarkup(defaultName) {
-    return `
-      <div class="asset-form asset-form--modal">
-        <div class="form-card">
-          <div class="form-head">
-            <div>
-              <div class="form-title">Create ODF</div>
-              <div class="form-subtitle">Define cabinet position and port capacity.</div>
-            </div>
-            <span class="form-chip">ODF</span>
-          </div>
-          <div class="form-body">
-            <div class="form-field">
-              <label class="form-label" for="odf-name">Name<span class="form-required">*</span></label>
-              <input id="odf-name" placeholder="ODF-01" value="${escapeHtml(defaultName)}" />
-              <div class="form-hint">Short label shown in the cabinet.</div>
-            </div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label class="form-label" for="odf-rack">Rack</label>
-                <input id="odf-rack" placeholder="Rack A" />
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="odf-u-position">U Position</label>
-                <input id="odf-u-position" placeholder="U12" />
-              </div>
-            </div>
-            <div class="form-field">
-              <label class="form-label" for="odf-notes">Notes</label>
-              <input id="odf-notes" placeholder="Optional notes" />
-            </div>
+function renderOdfFormMarkup(options = {}) {
+    const mode = options.mode || "create";
+    const showCapacity = options.showCapacity !== false;
+    const nameValue = options.name ?? options.defaultName ?? "";
+    const rackValue = options.rack ?? "";
+    const uPositionValue = options.uPosition ?? "";
+    const notesValue = options.notes ?? "";
+    const title = mode === "edit" ? "Edit ODF" : "Create ODF";
+    const subtitle =
+        mode === "edit"
+            ? "Update cabinet details."
+            : "Define cabinet position and port capacity.";
+    const actionLabel = mode === "edit" ? "Save ODF" : "Create ODF";
+    const capacitySection = showCapacity
+        ? `
             <div class="form-grid">
               <div class="form-field">
                 <label class="form-label" for="odf-panels">Panels</label>
-                <input id="odf-panels" type="number" min="0" value="1" />
+                <input id="odf-panels" type="number" min="0" value="${escapeHtml(
+                    String(options.panelsCount ?? 1),
+                )}" />
                 <div class="form-hint">How many panels exist.</div>
               </div>
               <div class="form-field">
                 <label class="form-label" for="odf-ports">Ports per panel</label>
-                <input id="odf-ports" type="number" min="0" value="12" />
+                <input id="odf-ports" type="number" min="0" value="${escapeHtml(
+                    String(options.portsPerPanel ?? 12),
+                )}" />
                 <div class="form-hint">Ports will be created automatically.</div>
               </div>
             </div>
@@ -8136,8 +8124,50 @@ function renderOdfFormMarkup(defaultName) {
               </div>
               <div id="odf-panel-list"></div>
             </div>
+          `
+        : "";
+
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">${escapeHtml(title)}</div>
+              <div class="form-subtitle">${escapeHtml(subtitle)}</div>
+            </div>
+            <span class="form-chip">ODF</span>
+          </div>
+          <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="odf-name">Name<span class="form-required">*</span></label>
+              <input id="odf-name" placeholder="ODF-01" value="${escapeHtml(nameValue)}" />
+              <div class="form-hint">Short label shown in the cabinet.</div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="odf-rack">Rack</label>
+                <input id="odf-rack" placeholder="Rack A" value="${escapeHtml(
+                    rackValue,
+                )}" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="odf-u-position">U Position</label>
+                <input id="odf-u-position" placeholder="U12" value="${escapeHtml(
+                    uPositionValue,
+                )}" />
+              </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="odf-notes">Notes</label>
+              <input id="odf-notes" placeholder="Optional notes" value="${escapeHtml(
+                  notesValue,
+              )}" />
+            </div>
+            ${capacitySection}
             <div class="form-actions">
-              <button class="btn" id="odf-save" type="button">Create ODF</button>
+              <button class="btn" id="odf-save" type="button">${escapeHtml(
+                  actionLabel,
+              )}</button>
               <button class="btn btn-ghost" id="odf-cancel" type="button">Cancel</button>
             </div>
           </div>
@@ -8146,71 +8176,46 @@ function renderOdfFormMarkup(defaultName) {
     `;
 }
 
-function renderOltFormMarkup(defaultName) {
-    return `
-      <div class="asset-form asset-form--modal">
-        <div class="form-card">
-          <div class="form-head">
-            <div>
-              <div class="form-title">Create OLT</div>
-              <div class="form-subtitle">Define chassis details and board capacity.</div>
-            </div>
-            <span class="form-chip">OLT</span>
-          </div>
-          <div class="form-body">
-            <div class="form-field">
-              <label class="form-label" for="olt-name">Name<span class="form-required">*</span></label>
-              <input id="olt-name" placeholder="OLT-01" value="${escapeHtml(defaultName)}" />
-              <div class="form-hint">Short label shown in the cabinet.</div>
-            </div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label class="form-label" for="olt-vendor">Vendor</label>
-                <input id="olt-vendor" placeholder="Huawei" />
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="olt-model">Model</label>
-                <input id="olt-model" placeholder="MA5608T" />
-              </div>
-            </div>
-            <div class="form-field">
-              <label class="form-label" for="olt-mgmt-ip">Management IP</label>
-              <input id="olt-mgmt-ip" placeholder="192.168.1.10" />
-            </div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label class="form-label" for="olt-rack">Rack</label>
-                <input id="olt-rack" placeholder="Rack B" />
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="olt-u-position">U Position</label>
-                <input id="olt-u-position" placeholder="U8" />
-              </div>
-            </div>
-            <div class="form-grid">
-              <div class="form-field">
-                <label class="form-label" for="olt-status">Status</label>
-                <select id="olt-status">
-                  <option value="active">Active</option>
-                  <option value="maintenance">Maintenance</option>
-                  <option value="faulty">Faulty</option>
-                  <option value="retired">Retired</option>
-                </select>
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="olt-notes">Notes</label>
-                <input id="olt-notes" placeholder="Optional notes" />
-              </div>
-            </div>
+function renderOltFormMarkup(options = {}) {
+    const mode = options.mode || "create";
+    const showCapacity = options.showCapacity !== false;
+    const nameValue = options.name ?? options.defaultName ?? "";
+    const vendorValue = options.vendor ?? "";
+    const modelValue = options.model ?? "";
+    const mgmtIpValue = options.mgmtIp ?? "";
+    const rackValue = options.rack ?? "";
+    const uPositionValue = options.uPosition ?? "";
+    const statusValue = options.status ?? "active";
+    const notesValue = options.notes ?? "";
+    const title = mode === "edit" ? "Edit OLT" : "Create OLT";
+    const subtitle =
+        mode === "edit"
+            ? "Update chassis details."
+            : "Define chassis details and board capacity.";
+    const actionLabel = mode === "edit" ? "Save OLT" : "Create OLT";
+    const statusOptions = ["active", "maintenance", "faulty", "retired"]
+        .map((status) => {
+            const selected =
+                String(status) === String(statusValue) ? " selected" : "";
+            const label = status[0].toUpperCase() + status.slice(1);
+            return `<option value="${status}"${selected}>${label}</option>`;
+        })
+        .join("");
+    const capacitySection = showCapacity
+        ? `
             <div class="form-grid">
               <div class="form-field">
                 <label class="form-label" for="olt-boards">Boards</label>
-                <input id="olt-boards" type="number" min="0" value="1" />
+                <input id="olt-boards" type="number" min="0" value="${escapeHtml(
+                    String(options.boardsCount ?? 1),
+                )}" />
                 <div class="form-hint">Number of installed boards.</div>
               </div>
               <div class="form-field">
                 <label class="form-label" for="olt-ports">Ports per board</label>
-                <input id="olt-ports" type="number" min="0" value="16" />
+                <input id="olt-ports" type="number" min="0" value="${escapeHtml(
+                    String(options.portsPerBoard ?? 16),
+                )}" />
                 <div class="form-hint">Ports will be created automatically.</div>
               </div>
             </div>
@@ -8234,8 +8239,78 @@ function renderOltFormMarkup(defaultName) {
               </div>
               <div id="olt-board-list"></div>
             </div>
+          `
+        : "";
+
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">${escapeHtml(title)}</div>
+              <div class="form-subtitle">${escapeHtml(subtitle)}</div>
+            </div>
+            <span class="form-chip">OLT</span>
+          </div>
+          <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="olt-name">Name<span class="form-required">*</span></label>
+              <input id="olt-name" placeholder="OLT-01" value="${escapeHtml(nameValue)}" />
+              <div class="form-hint">Short label shown in the cabinet.</div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="olt-vendor">Vendor</label>
+                <input id="olt-vendor" placeholder="Huawei" value="${escapeHtml(
+                    vendorValue,
+                )}" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="olt-model">Model</label>
+                <input id="olt-model" placeholder="MA5608T" value="${escapeHtml(
+                    modelValue,
+                )}" />
+              </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="olt-mgmt-ip">Management IP</label>
+              <input id="olt-mgmt-ip" placeholder="192.168.1.10" value="${escapeHtml(
+                  mgmtIpValue,
+              )}" />
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="olt-rack">Rack</label>
+                <input id="olt-rack" placeholder="Rack B" value="${escapeHtml(
+                    rackValue,
+                )}" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="olt-u-position">U Position</label>
+                <input id="olt-u-position" placeholder="U8" value="${escapeHtml(
+                    uPositionValue,
+                )}" />
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="olt-status">Status</label>
+                <select id="olt-status">
+                  ${statusOptions}
+                </select>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="olt-notes">Notes</label>
+                <input id="olt-notes" placeholder="Optional notes" value="${escapeHtml(
+                    notesValue,
+                )}" />
+              </div>
+            </div>
+            ${capacitySection}
             <div class="form-actions">
-              <button class="btn" id="olt-save" type="button">Create OLT</button>
+              <button class="btn" id="olt-save" type="button">${escapeHtml(
+                  actionLabel,
+              )}</button>
               <button class="btn btn-ghost" id="olt-cancel" type="button">Cancel</button>
             </div>
           </div>
@@ -10736,6 +10811,7 @@ function renderSiteDetails(site) {
               <div class="small">Panels: ${trayCount} | Ports: ${portCount}</div>
             </div>
             <div class="row row--right">
+              <button class="btn btn-inline" data-odf-edit="${odf.id}">Edit</button>
               <button class="btn btn-inline" data-odf-delete="${odf.id}">Delete</button>
             </div>
           </div>
@@ -10775,6 +10851,7 @@ function renderSiteDetails(site) {
               <div class="small">Boards: ${boardCount} | Ports: ${portCount}</div>
             </div>
             <div class="row row--right">
+              <button class="btn btn-inline" data-olt-edit="${olt.id}">Edit</button>
               <button class="btn btn-inline" data-olt-delete="${olt.id}">Delete</button>
             </div>
           </div>
@@ -10836,7 +10913,9 @@ function renderSiteDetails(site) {
         openFormModal({
             eyebrow: "Create ODF",
             title: "New ODF",
-            content: renderOdfFormMarkup(odfNameDefault),
+            content: renderOdfFormMarkup({
+                defaultName: odfNameDefault,
+            }),
         });
         initCustomList({
             toggleId: "odf-custom-panels",
@@ -10928,11 +11007,56 @@ function renderSiteDetails(site) {
         }
     };
 
+    const openOdfEditForm = (odf) => {
+        if (!odf) {
+            return;
+        }
+        openFormModal({
+            eyebrow: "Edit ODF",
+            title: "Edit ODF",
+            content: renderOdfFormMarkup({
+                mode: "edit",
+                showCapacity: false,
+                name: odf.name || "ODF",
+                rack: odf.rack || "",
+                uPosition: odf.u_position || "",
+                notes: odf.notes || "",
+            }),
+        });
+        const cancelBtn = document.getElementById("odf-cancel");
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
+        }
+        const saveBtn = document.getElementById("odf-save");
+        if (saveBtn) {
+            saveBtn.onclick = async () => {
+                const name =
+                    document.getElementById("odf-name").value ||
+                    odf.name ||
+                    "ODF";
+                const rack = document.getElementById("odf-rack").value;
+                const uPosition =
+                    document.getElementById("odf-u-position").value;
+                const notes = document.getElementById("odf-notes").value;
+                await api(`/api/odfs/${odf.id}`, "PATCH", {
+                    name,
+                    rack: rack || null,
+                    u_position: uPosition || null,
+                    notes: notes || null,
+                });
+                await loadSiteDetails(site.id);
+                closeFormModal();
+            };
+        }
+    };
+
     const openOltForm = () => {
         openFormModal({
             eyebrow: "Create OLT",
             title: "New OLT",
-            content: renderOltFormMarkup(oltNameDefault),
+            content: renderOltFormMarkup({
+                defaultName: oltNameDefault,
+            }),
         });
         initCustomList({
             toggleId: "olt-custom-boards",
@@ -11036,6 +11160,61 @@ function renderSiteDetails(site) {
         }
     };
 
+    const openOltEditForm = (olt) => {
+        if (!olt) {
+            return;
+        }
+        openFormModal({
+            eyebrow: "Edit OLT",
+            title: "Edit OLT",
+            content: renderOltFormMarkup({
+                mode: "edit",
+                showCapacity: false,
+                name: olt.name || "OLT",
+                vendor: olt.vendor || "",
+                model: olt.model || "",
+                mgmtIp: olt.mgmt_ip || "",
+                rack: olt.rack || "",
+                uPosition: olt.u_position || "",
+                status: olt.status || "active",
+                notes: olt.notes || "",
+            }),
+        });
+        const cancelBtn = document.getElementById("olt-cancel");
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
+        }
+        const saveBtn = document.getElementById("olt-save");
+        if (saveBtn) {
+            saveBtn.onclick = async () => {
+                const name =
+                    document.getElementById("olt-name").value ||
+                    olt.name ||
+                    "OLT";
+                const vendor = document.getElementById("olt-vendor").value;
+                const model = document.getElementById("olt-model").value;
+                const mgmtIp = document.getElementById("olt-mgmt-ip").value;
+                const rack = document.getElementById("olt-rack").value;
+                const uPosition =
+                    document.getElementById("olt-u-position").value;
+                const status = document.getElementById("olt-status").value;
+                const notes = document.getElementById("olt-notes").value;
+                await api(`/api/olts/${olt.id}`, "PATCH", {
+                    name,
+                    vendor: vendor || null,
+                    model: model || null,
+                    mgmt_ip: mgmtIp || null,
+                    rack: rack || null,
+                    u_position: uPosition || null,
+                    status: status || null,
+                    notes: notes || null,
+                });
+                await loadSiteDetails(site.id);
+                closeFormModal();
+            };
+        }
+    };
+
     const addBtn = document.getElementById("odf-add-btn");
     if (addBtn) {
         addBtn.onclick = () => openOdfForm();
@@ -11045,6 +11224,30 @@ function renderSiteDetails(site) {
     if (oltAddBtn) {
         oltAddBtn.onclick = () => openOltForm();
     }
+
+    const odfEditButtons = detailsEl.querySelectorAll("[data-odf-edit]");
+    odfEditButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const odfId = Number(btn.getAttribute("data-odf-edit"));
+            const odf = odfs.find((item) => item.id === odfId);
+            if (!odf) {
+                return;
+            }
+            openOdfEditForm(odf);
+        };
+    });
+
+    const oltEditButtons = detailsEl.querySelectorAll("[data-olt-edit]");
+    oltEditButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const oltId = Number(btn.getAttribute("data-olt-edit"));
+            const olt = olts.find((item) => item.id === oltId);
+            if (!olt) {
+                return;
+            }
+            openOltEditForm(olt);
+        };
+    });
 
     const deleteBtn = document.getElementById("site-delete-btn");
     if (deleteBtn) {

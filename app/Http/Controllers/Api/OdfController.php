@@ -85,6 +85,41 @@ class OdfController extends Controller
         return response()->json(['id' => $odf->id], 201);
     }
 
+    public function update(Request $request, Odf $odf)
+    {
+        $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'location_note' => ['nullable', 'string', 'max:255'],
+            'rack' => ['nullable', 'string', 'max:50'],
+            'u_position' => ['nullable', 'string', 'max:20'],
+            'capacity_ports' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $shouldUpdateLocation = array_key_exists('location_note', $data)
+            || array_key_exists('rack', $data)
+            || array_key_exists('u_position', $data);
+
+        if ($shouldUpdateLocation) {
+            $locationNote = $data['location_note'] ?? null;
+            if ($locationNote === null) {
+                $parts = array_filter([
+                    $data['rack'] ?? $odf->rack,
+                    $data['u_position'] ?? $odf->u_position,
+                ], fn($part) => $part !== null && $part !== '');
+                if ($parts) {
+                    $locationNote = trim(implode(' ', $parts));
+                }
+            }
+            $data['location_note'] = $locationNote;
+        }
+
+        $odf->fill($data);
+        $odf->save();
+
+        return response()->json(['ok' => true]);
+    }
+
     public function destroy(Odf $odf)
     {
         $portIds = DB::table('odf_ports')

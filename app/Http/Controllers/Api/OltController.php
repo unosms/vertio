@@ -72,6 +72,25 @@ class OltController extends Controller
         return response()->json(['id' => $olt->id], 201);
     }
 
+    public function update(Request $request, Olt $olt)
+    {
+        $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:100'],
+            'vendor' => ['nullable', 'string', 'max:50'],
+            'model' => ['nullable', 'string', 'max:50'],
+            'mgmt_ip' => ['nullable', 'string', 'max:50'],
+            'rack' => ['nullable', 'string', 'max:50'],
+            'u_position' => ['nullable', 'string', 'max:20'],
+            'status' => ['nullable', 'in:active,maintenance,faulty,retired'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $olt->fill($data);
+        $olt->save();
+
+        return response()->json(['ok' => true]);
+    }
+
     public function destroy(Olt $olt)
     {
         $boardIds = OltBoard::where('olt_id', $olt->id)
