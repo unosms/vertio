@@ -1,0 +1,649 @@
+export function createSplitterRouting(ctx) {
+    let splitterRouteDrag = null;
+    let splitterRouteDropHandlers = null;
+    let splitterRoutePanel = null;
+    let splitterRouteStandaloneActive = false;
+
+    const getState = () =>
+        typeof ctx.getSplitterRouteState === "function"
+            ? ctx.getSplitterRouteState()
+            : null;
+    const setState = (state) => {
+        if (typeof ctx.setSplitterRouteState === "function") {
+            ctx.setSplitterRouteState(state);
+        }
+    };
+
+    function renderSplitterRoutePanelMarkup(options = {}) {
+        const closureName = options.closureName || "Box";
+        const splitter = options.splitter || {};
+        const outputs = options.outputs || [];
+        const showBack = !!options.showBack;
+        const rows = outputs
+            .map((output) => {
+                const disabled = output.connected ? " is-disabled" : "";
+                const draggable = output.connected ? "false" : "true";
+                const status = output.connected ? "Connected" : "Drag to map";
+                const percentValue = Number.isFinite(output.percent)
+                    ? output.percent
+                    : "";
+                const percentDisabled = output.connected ? " disabled" : "";
+                return `
+          <div class="splitter-route-row" data-output-port-id="${output.portId}">
+            <button class="splitter-route-chip${disabled}" type="button" draggable="${draggable}" data-route-output="${output.portId}" data-output-no="${output.portNo}"${output.connected ? " aria-disabled=\"true\"" : ""}>
+              Out ${output.portNo}
+            </button>
+            <div class="splitter-route-dest" data-route-dest>${status}</div>
+            <input class="splitter-route-percent" data-route-percent type="number" min="0" max="100" step="1" placeholder="%" value="${percentValue}"${percentDisabled} />
+            <button class="btn btn-ghost splitter-route-clear" type="button" data-route-clear${output.connected ? " disabled" : ""}>Clear</button>
+          </div>
+        `;
+            })
+            .join("");
+
+        return `
+      <div class="map-planner__panel map-planner__panel--inline">
+        <div class="map-planner__head">
+          <div>
+            <div class="map-planner__eyebrow">Routing</div>
+            <div class="map-planner__title">Route splitter outputs</div>
+          </div>
+          <div class="map-planner__actions">
+            ${showBack ? '<button class="btn btn-ghost" id="splitter-route-back" type="button">Back to Cabinet</button>' : ""}
+            <button class="btn btn-ghost" id="splitter-route-close" type="button">Close</button>
+          </div>
+        </div>
+        <div class="odf-meta">
+          <div>Box: ${ctx.escapeHtml(closureName)}</div>
+          <div>Splitter ${ctx.escapeHtml(splitter.ratio || "")}</div>
+        </div>
+        <div class="map-planner__hint" id="splitter-route-hint">Drag outputs onto map pins.</div>
+        <div class="map-planner__dock">
+          <div class="map-planner__detail">
+            <div class="map-planner__section-title">Outputs</div>
+            <div class="splitter-output-list">
+              ${rows}
+            </div>
+            <div class="form-hint" id="splitter-route-total">Total: 0%</div>
+            <div class="form-error" id="splitter-route-error"></div>
+            <div class="form-hint">Outputs that are already connected cannot be routed.</div>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="btn" id="splitter-route-save" type="button">Start routing</button>
+          <button class="btn btn-ghost" id="splitter-route-cancel" type="button">Cancel</button>
+        </div>
+      </div>
+    `;
+    }
+
+    function updateSplitterRouteHint(text, tone = "default") {
+        const hint = splitterRoutePanel?.querySelector("#splitter-route-hint");
+        if (!hint) {
+            return;
+        }
+        hint.textContent = text || "Drag outputs onto map pins.";
+        hint.dataset.tone = tone;
+    }
+
+    function updateSplitterRouteTotals() {
+        const totalEl = splitterRoutePanel?.querySelector("#splitter-route-total");
+        const errorEl = splitterRoutePanel?.querySelector("#splitter-route-error");
+        if (!splitterRoutePanel || !totalEl) {
+            return true;
+        }
+        let total = 0;
+        let invalid = false;
+        splitterRoutePanel
+            .querySelectorAll(".splitter-route-row[data-output-port-id]")
+            .forEach((row) => {
+                const input = row.querySelector("[data-route-percent]");
+                const value = Number(input?.value ?? "");
+                if (!Number.isFinite(value)) {
+                    invalid = true;
+                    return;
+                }
+                total += value;
+            });
+        totalEl.textContent = `Total: ${Math.round(total)}%`;
+        if (!invalid && Math.abs(total - 100) < 0.01) {
+            if (errorEl) {
+                errorEl.textContent = "";
+            }
+            return true;
+        }
+        if (errorEl) {
+            errorEl.textContent = invalid
+                ? "Enter a percent (0-100) for every output."
+                : `Total percent must equal 100%. Current total: ${Math.round(total)}%.`;
+        }
+        return false;
+    }
+
+    function setSplitterRouteDestination(portId, asset) {
+        if (!asset || !Number.isFinite(portId)) {
+            return;
+        }
+        const row = splitterRoutePanel?.querySelector(
+            `.splitter-route-row[data-output-port-id="${portId}"]`,
+        );
+        if (!row) {
+            return;
+        }
+        row.dataset.dest = `${asset.kind.toUpperCase()}:${asset.id}`;
+        const destEl = row.querySelector("[data-route-dest]");
+        if (destEl) {
+            destEl.textContent = ctx.formatAssetLabel(asset.kind, asset.id);
+            destEl.classList.add("is-set");
+        }
+    }
+
+    function clearSplitterRouteDestination(row) {
+        if (!row) {
+            return;
+        }
+        row.dataset.dest = "";
+        const destEl = row.querySelector("[data-route-dest]");
+        if (destEl) {
+            destEl.textContent = "Drag to map";
+            destEl.classList.remove("is-set");
+        }
+    }
+
+    function bindSplitterRouteDragHandlers(container) {
+        updateSplitterRouteHint();
+        const chips = container.querySelectorAll("[data-route-output]");
+        chips.forEach((chip) => {
+            chip.addEventListener("dragstart", (event) => {
+                if (chip.getAttribute("aria-disabled") === "true") {
+                    return;
+                }
+                const portId = Number(chip.getAttribute("data-route-output"));
+                const outputNo = Number(chip.getAttribute("data-output-no"));
+                if (!Number.isFinite(portId) || !Number.isFinite(outputNo)) {
+                    return;
+                }
+                splitterRouteDrag = {
+                    portId,
+                    outputNo,
+                    hoverAsset: null,
+                };
+                if (event.dataTransfer) {
+                    event.dataTransfer.effectAllowed = "copy";
+                    event.dataTransfer.setData("text/output", String(outputNo));
+                    event.dataTransfer.setData("text/plain", String(outputNo));
+                }
+                ctx.map?.dragPan?.disable();
+                updateSplitterRouteHint(
+                    `Drag output ${outputNo} to a destination asset.`,
+                    "active",
+                );
+            });
+            chip.addEventListener("dragend", () => {
+                splitterRouteDrag = null;
+                ctx.updateDistributionHover(null);
+                ctx.map?.dragPan?.enable();
+                updateSplitterRouteHint();
+            });
+        });
+
+        const clears = container.querySelectorAll("[data-route-clear]");
+        clears.forEach((btn) => {
+            btn.onclick = () => {
+                const row = btn.closest(".splitter-route-row");
+                if (!row) {
+                    return;
+                }
+                clearSplitterRouteDestination(row);
+            };
+        });
+
+        const percentInputs = container.querySelectorAll("[data-route-percent]");
+        percentInputs.forEach((input) => {
+            input.addEventListener("input", () => {
+                updateSplitterRouteTotals();
+            });
+        });
+
+        updateSplitterRouteTotals();
+    }
+
+    function activateSplitterRouteDropZone() {
+        if (
+            !ctx.map ||
+            splitterRouteDropHandlers ||
+            (typeof ctx.isDistributionDropActive === "function" &&
+                ctx.isDistributionDropActive())
+        ) {
+            return;
+        }
+        const canvas = ctx.map.getCanvasContainer();
+        const onDragOver = (event) => {
+            if (!splitterRouteDrag) {
+                return;
+            }
+            event.preventDefault();
+            const point = ctx.getMapPointFromEvent(event);
+            if (!point) {
+                splitterRouteDrag.hoverAsset = null;
+                ctx.updateDistributionHover(null);
+                updateSplitterRouteHint("Drag over a visible asset to assign.");
+                return;
+            }
+            const asset = ctx.getAssetFromPoint(point);
+            if (!asset) {
+                splitterRouteDrag.hoverAsset = null;
+                ctx.updateDistributionHover(null);
+                updateSplitterRouteHint("Drop on an asset pin to assign.");
+                return;
+            }
+            splitterRouteDrag.hoverAsset = asset;
+            ctx.updateDistributionHover(asset);
+            updateSplitterRouteHint(
+                `Drop to assign output ${splitterRouteDrag.outputNo} to ${ctx.formatAssetLabel(
+                    asset.kind,
+                    asset.id,
+                )}.`,
+                "active",
+            );
+        };
+        const onDrop = (event) => {
+            if (!splitterRouteDrag) {
+                return;
+            }
+            event.preventDefault();
+            const point = ctx.getMapPointFromEvent(event);
+            if (!point && !splitterRouteDrag.hoverAsset) {
+                updateSplitterRouteHint(
+                    "Drop on an asset pin to assign.",
+                    "warn",
+                );
+                return;
+            }
+            const asset =
+                (point &&
+                    ctx.getAssetFromPoint(point, { allowDataFallback: true })) ||
+                splitterRouteDrag.hoverAsset;
+            if (!asset) {
+                ctx.updateDistributionHover(null);
+                updateSplitterRouteHint(
+                    "Drop on an asset pin to assign.",
+                    "warn",
+                );
+                return;
+            }
+            const current = ctx.getCurrentAssetEndpoint();
+            if (
+                current &&
+                String(current.type).toUpperCase() ===
+                    String(asset.kind).toUpperCase() &&
+                Number(current.id) === Number(asset.id)
+            ) {
+                ctx.updateDistributionHover(null);
+                updateSplitterRouteHint(
+                    "Destination cannot be the same as the current asset.",
+                    "warn",
+                );
+                return;
+            }
+            setSplitterRouteDestination(splitterRouteDrag.portId, asset);
+            ctx.updateDistributionHover(null);
+            updateSplitterRouteHint(
+                `Assigned output ${splitterRouteDrag.outputNo} to ${ctx.formatAssetLabel(
+                    asset.kind,
+                    asset.id,
+                )}.`,
+                "success",
+            );
+        };
+        const onDragLeave = () => {
+            ctx.updateDistributionHover(null);
+            updateSplitterRouteHint();
+        };
+        canvas.addEventListener("dragover", onDragOver);
+        canvas.addEventListener("drop", onDrop);
+        canvas.addEventListener("dragleave", onDragLeave);
+        splitterRouteDropHandlers = { canvas, onDragOver, onDrop, onDragLeave };
+    }
+
+    function deactivateSplitterRouteDropZone() {
+        if (!splitterRouteDropHandlers) {
+            return;
+        }
+        const { canvas, onDragOver, onDrop, onDragLeave } =
+            splitterRouteDropHandlers;
+        canvas.removeEventListener("dragover", onDragOver);
+        canvas.removeEventListener("drop", onDrop);
+        canvas.removeEventListener("dragleave", onDragLeave);
+        splitterRouteDropHandlers = null;
+        splitterRouteDrag = null;
+        ctx.updateDistributionHover(null);
+        ctx.map?.dragPan?.enable();
+    }
+
+    function closeSplitterRoutePanel(options = {}) {
+        const reopenCabinet = !!options.reopenCabinet;
+        const keepMap = !!options.keepMap;
+        deactivateSplitterRouteDropZone();
+        if (splitterRoutePanel) {
+            splitterRoutePanel.remove();
+            splitterRoutePanel = null;
+        }
+        if (splitterRouteStandaloneActive && !keepMap) {
+            document.body.classList.remove("map-distribute-active");
+            splitterRouteStandaloneActive = false;
+        }
+        if (reopenCabinet && ctx.openCabinetModal) {
+            const data = ctx.getCabinetReopenData?.();
+            if (data?.data) {
+                ctx.openCabinetModal(data.data, data.mode || "site");
+            }
+        }
+    }
+
+    async function openSplitterOutputRouting(closureId, splitterId) {
+        ctx.logUiEvent?.("splitter_route_open", {
+            closureId,
+            splitterId,
+        });
+        if (!ctx.map) {
+            await ctx.showAlert("Open the map view to route splitter outputs.", {
+                title: "Map required",
+                tone: "info",
+                confirmText: "OK",
+            });
+            return;
+        }
+        if (typeof ctx.isRoutingBusy === "function" && ctx.isRoutingBusy()) {
+            await ctx.showAlert("Finish the current routing first.", {
+                title: "Routing in progress",
+                tone: "info",
+                confirmText: "OK",
+            });
+            return;
+        }
+        const closures = ctx.getCabinetClosures();
+        const closure = closures.find((item) => item.id === closureId);
+        if (!closure) {
+            await ctx.showAlert("Box not found in the current cabinet.", {
+                title: "Routing unavailable",
+                tone: "info",
+                confirmText: "OK",
+            });
+            return;
+        }
+        const splitter = (closure.splitters || []).find(
+            (item) => item.id === splitterId,
+        );
+        if (!splitter) {
+            await ctx.showAlert("Splitter not found in this box.", {
+                title: "Routing unavailable",
+                tone: "info",
+                confirmText: "OK",
+            });
+            return;
+        }
+        const outputs = ctx.getSplitterOutputPorts(splitter).map((port) => ({
+            portId: port.id,
+            portNo: port.port_no,
+            connected: ctx.isPortConnected("SPLITTER_PORT", port.id),
+            percent: (() => {
+                const conn = ctx.findConnectionForPort?.("SPLITTER_PORT", port.id);
+                const pct = conn?.note
+                    ? ctx.parsePercentFromNote?.(conn.note)
+                    : null;
+                return Number.isFinite(pct) ? pct : 0;
+            })(),
+        }));
+        if (!outputs.length) {
+            await ctx.showAlert("This splitter has no output ports.", {
+                title: "No outputs",
+                tone: "info",
+                confirmText: "OK",
+            });
+            return;
+        }
+
+        const reopenData = ctx.getCabinetReopenData?.();
+        const cabinetModal = document.getElementById("cabinet-modal");
+        const wasCabinetOpen = !!cabinetModal?.classList.contains("is-open");
+        if (wasCabinetOpen && ctx.closeCabinetModal) {
+            ctx.closeCabinetModal();
+        }
+
+        const mapEl = document.getElementById("map");
+        if (!mapEl) {
+            await ctx.showAlert("Map view is not available here.", {
+                title: "Map not visible",
+                tone: "info",
+                confirmText: "OK",
+            });
+            return;
+        }
+        if (document.body?.classList.contains("cabinet-standalone")) {
+            document.body.classList.add("map-distribute-active");
+            splitterRouteStandaloneActive = true;
+        }
+        if (splitterRoutePanel) {
+            splitterRoutePanel.remove();
+        }
+        splitterRoutePanel = document.createElement("div");
+        splitterRoutePanel.id = "map-splitter-route-panel";
+        splitterRoutePanel.className = "map-planner is-open";
+        splitterRoutePanel.innerHTML = renderSplitterRoutePanelMarkup({
+            closureName: ctx.formatClosureLabel(closure),
+            splitter,
+            outputs,
+            showBack: wasCabinetOpen && !!reopenData,
+        });
+        mapEl.appendChild(splitterRoutePanel);
+        const mapRect = mapEl.getBoundingClientRect();
+        if (!mapRect.width || !mapRect.height) {
+            await ctx.showAlert("Map is hidden. Close the cabinet to route outputs.", {
+                title: "Map not visible",
+                tone: "info",
+                confirmText: "OK",
+            });
+        }
+        window.requestAnimationFrame(() => {
+            ctx.map.resize();
+        });
+
+        activateSplitterRouteDropZone();
+        bindSplitterRouteDragHandlers(splitterRoutePanel);
+
+        const backBtn = splitterRoutePanel.querySelector("#splitter-route-back");
+        const closeBtn = splitterRoutePanel.querySelector("#splitter-route-close");
+        const cancelBtn = splitterRoutePanel.querySelector("#splitter-route-cancel");
+        const saveBtn = splitterRoutePanel.querySelector("#splitter-route-save");
+
+        if (backBtn) {
+            backBtn.onclick = () => closeSplitterRoutePanel({ reopenCabinet: true });
+        }
+        if (closeBtn) {
+            closeBtn.onclick = () => closeSplitterRoutePanel();
+        }
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeSplitterRoutePanel();
+        }
+        if (!saveBtn) {
+            return;
+        }
+        saveBtn.onclick = async () => {
+            const rows = Array.from(
+                splitterRoutePanel.querySelectorAll(
+                    ".splitter-route-row[data-output-port-id]",
+                ),
+            );
+            const totalsOk = updateSplitterRouteTotals();
+            if (!totalsOk) {
+                await ctx.showAlert("Splitter output percents must total 100%.", {
+                    title: "Invalid percent",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return;
+            }
+            const selected = [];
+            for (const row of rows) {
+                const portId = Number(row.getAttribute("data-output-port-id"));
+                const destValue = row.dataset.dest || "";
+                const dest = ctx.parseAssetValue(destValue);
+                const percent = Number(
+                    row.querySelector("[data-route-percent]")?.value || "",
+                );
+                if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+                    await ctx.showAlert("Enter a percent between 0 and 100 for every output.", {
+                        title: "Invalid percent",
+                        tone: "danger",
+                        confirmText: "OK",
+                    });
+                    return;
+                }
+                if (!dest) {
+                    continue;
+                }
+                selected.push({ portId, dest, percent });
+            }
+            if (!selected.length) {
+                await ctx.showAlert("Select at least one destination to continue.", {
+                    title: "No destinations",
+                    tone: "info",
+                    confirmText: "OK",
+                });
+                return;
+            }
+            ctx.logUiEvent?.("splitter_route_start", {
+                closureId,
+                splitterId,
+                outputs: selected.map((item) => item.portId),
+            });
+
+            setState({
+                closureId,
+                splitterId,
+                outputs: selected,
+                destCableMap: new Map(),
+            });
+
+            const usedNames = new Set(ctx.getExistingCableNames());
+            const makeJobName = () => {
+                const name = ctx.nextIncrementalName(
+                    "Cable",
+                    Array.from(usedNames),
+                    { maxDigits: 5 },
+                );
+                usedNames.add(name);
+                return name;
+            };
+            const start = ctx.getCurrentAssetEndpoint();
+            const jobs = selected.map((output) => {
+                const destLabel = ctx.formatAssetLabel(
+                    output.dest.type.toLowerCase(),
+                    output.dest.id,
+                );
+                return {
+                    name: makeJobName(),
+                    start,
+                    end: output.dest,
+                    endLabel: destLabel,
+                    customTubes: [{ tube_no: 1, cores: 1 }],
+                    onCreated: (cableId) => {
+                        const state = getState();
+                        state?.destCableMap.set(output.portId, cableId);
+                    },
+                };
+            });
+
+            const keepMap =
+                document.body?.classList.contains("cabinet-standalone") || false;
+            closeSplitterRoutePanel({ keepMap });
+            await ctx.showAlert(
+                "Start drawing each cable route. When you finish one, the next output will start automatically.",
+                {
+                    title: "Output routing",
+                    tone: "info",
+                    confirmText: "Start",
+                },
+            );
+            ctx.queueCableJobs(jobs);
+        };
+    }
+
+    async function applySplitterRouteConnections(state) {
+        if (!state) {
+            return;
+        }
+        const { closureId, outputs, destCableMap } = state;
+        for (const output of outputs) {
+            const cableId = destCableMap.get(output.portId);
+            if (!cableId) {
+                continue;
+            }
+            const data = await ctx.api(`/api/cables/${cableId}`);
+            const fibers = (data.fibers || [])
+                .slice()
+                .sort((a, b) => Number(a.fiber_no) - Number(b.fiber_no));
+            const destFiber = fibers[0];
+            if (!destFiber) {
+                await ctx.showAlert("No fibers found in the routed cable.", {
+                    title: "Routing failed",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                continue;
+            }
+            try {
+                await ctx.assignFiberToClosure(closureId, destFiber);
+            } catch (err) {
+                console.error(err);
+                await ctx.showAlert("Failed to assign routed fiber to the box.", {
+                    title: "Assignment failed",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                continue;
+            }
+            try {
+                await ctx.connectEndpoints(
+                    { type: "SPLITTER_PORT", id: output.portId },
+                    { type: "FIBER", id: destFiber.id },
+                    Number.isFinite(output.percent)
+                        ? `Power: ${output.percent}%`
+                        : null,
+                    ctx.DEFAULT_CONN_COLOR,
+                );
+            } catch (err) {
+                console.error(err);
+                await ctx.showAlert("Failed to connect splitter output.", {
+                    title: "Connection failed",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+            }
+        }
+        await ctx.reloadCabinetAfterAssignment();
+        setState(null);
+        ctx.logUiEvent?.("splitter_route_complete", {
+            closureId,
+            outputs: outputs?.length || 0,
+        });
+        if (
+            document.body?.classList.contains("cabinet-standalone") &&
+            splitterRouteStandaloneActive
+        ) {
+            document.body.classList.remove("map-distribute-active");
+            splitterRouteStandaloneActive = false;
+            ctx.openCurrentCabinetModal?.();
+            window.requestAnimationFrame(() => {
+                ctx.map?.resize?.();
+            });
+        }
+    }
+
+    return {
+        openSplitterOutputRouting,
+        applySplitterRouteConnections,
+        deactivateSplitterRouteDropZone,
+    };
+}

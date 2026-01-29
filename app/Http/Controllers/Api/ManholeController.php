@@ -1,0 +1,342 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Cable;
+use App\Models\Connection;
+use App\Models\Manhole;
+use App\Support\Gis;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class ManholeController extends Controller
+{
+    public function show(Manhole $manhole)
+    {
+        $manhole->load(['closures.splitters.ports', 'closures.fibers.tube.cable']);
+
+        $closureIds = $manhole->closures->pluck('id')->all();
+        $closureFiberIds = $closureIds
+            ? DB::table('closure_fibers')
+                ->whereIn('closure_id', $closureIds)
+                ->pluck('fiber_id')
+                ->all()
+            : [];
+        $closureCableIds = $manhole->closures
+            ->flatMap(fn($closure) => $closure->fibers->pluck('cable_id'))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $endpointCableIds = Cable::query()
+            ->where(function ($query) use ($manhole) {
+                $query->where('a_type', 'MANHOLE')
+                    ->where('a_id', $manhole->id);
+            })
+            ->orWhere(function ($query) use ($manhole) {
+                $query->where('b_type', 'MANHOLE')
+                    ->where('b_id', $manhole->id);
+            })
+            ->pluck('id')
+            ->all();
+        $allCableIds = array_values(
+            array_unique(array_merge($closureCableIds, $endpointCableIds)),
+        );
+        $cables = $allCableIds
+            ? Cable::query()
+                ->whereIn('id', $allCableIds)
+                ->with([
+                    'fibers' => fn($query) => $query
+                        ->orderBy('fiber_no')
+                        ->with('tube'),
+                ])
+                ->orderBy('id')
+                ->get()
+            : collect();
+        $cableFiberIds = $cables
+            ->flatMap(fn($cable) => $cable->fibers->pluck('id'))
+            ->unique()
+            ->values()
+            ->all();
+        $fiberClosureMap = $cableFiberIds
+            ? DB::table('closure_fibers')
+                ->whereIn('fiber_id', $cableFiberIds)
+                ->pluck('closure_id', 'fiber_id')
+                ->all()
+            : [];
+        $fiberIds = array_values(
+            array_unique(array_merge($closureFiberIds, $cableFiberIds)),
+        );
+        $splitterPortIds = $closureIds
+            ? DB::table('splitter_ports')
+                ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+                ->whereIn('splitters.closure_id', $closureIds)
+                ->pluck('splitter_ports.id')
+                ->all()
+            : [];
+
+        $connections = [];
+        if ($fiberIds || $splitterPortIds) {
+            $connections = Connection::query()
+                ->where(function ($query) use ($fiberIds, $splitterPortIds) {
+                    if ($fiberIds) {
+                        $query->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('a_type', 'FIBER')
+                                ->whereIn('a_id', $fiberIds);
+                        })->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('b_type', 'FIBER')
+                                ->whereIn('b_id', $fiberIds);
+                        });
+                    }
+                    if ($splitterPortIds) {
+                        $query->orWhere(function ($q) use ($splitterPortIds) {
+                            $q->where('a_type', 'SPLITTER_PORT')
+                                ->whereIn('a_id', $splitterPortIds);
+                        })->orWhere(function ($q) use ($splitterPortIds) {
+                            $q->where('b_type', 'SPLITTER_PORT')
+                                ->whereIn('b_id', $splitterPortIds);
+                        });
+                    }
+                })
+                ->get(['id', 'a_type', 'a_id', 'b_type', 'b_id', 'note', 'color'])
+                ->map(function ($conn) {
+                    return [
+                        'id' => $conn->id,
+                        'a_type' => $conn->a_type,
+                        'a_id' => (int) $conn->a_id,
+                        'b_type' => $conn->b_type,
+                        'b_id' => (int) $conn->b_id,
+                        'note' => $conn->note,
+                        'color' => $conn->color,
+                    ];
+                })
+                ->values();
+        }
+
+        $connectedSplitterPortIds = $connections instanceof \Illuminate\Support\Collection
+            ? $connections->flatMap(function ($conn) {
+                $ids = [];
+                if (($conn['a_type'] ?? null) === 'SPLITTER_PORT') {
+                    $ids[] = (int) $conn['a_id'];
+                }
+                if (($conn['b_type'] ?? null) === 'SPLITTER_PORT') {
+                    $ids[] = (int) $conn['b_id'];
+                }
+                return $ids;
+            })->filter()->unique()->values()->all()
+            : [];
+        $splitterIds = $connectedSplitterPortIds
+            ? DB::table('splitter_ports')
+                ->whereIn('id', $connectedSplitterPortIds)
+                ->pluck('splitter_id')
+                ->unique()
+                ->values()
+                ->all()
+            : [];
+        $splitterPorts = $splitterIds
+            ? DB::table('splitter_ports')
+                ->whereIn('splitter_id', $splitterIds)
+                ->get(['id', 'splitter_id', 'port_no'])
+            : collect();
+
+        $expandedSplitterPortIds = $splitterPorts
+            ->pluck('id')
+            ->map(fn($id) => (int) $id)
+            ->values()
+            ->all();
+
+        if ($fiberIds || $expandedSplitterPortIds) {
+            $connections = Connection::query()
+                ->where(function ($query) use ($fiberIds, $expandedSplitterPortIds) {
+                    if ($fiberIds) {
+                        $query->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('a_type', 'FIBER')
+                                ->whereIn('a_id', $fiberIds);
+                        })->orWhere(function ($q) use ($fiberIds) {
+                            $q->where('b_type', 'FIBER')
+                                ->whereIn('b_id', $fiberIds);
+                        });
+                    }
+                    if ($expandedSplitterPortIds) {
+                        $query->orWhere(function ($q) use ($expandedSplitterPortIds) {
+                            $q->where('a_type', 'SPLITTER_PORT')
+                                ->whereIn('a_id', $expandedSplitterPortIds);
+                        })->orWhere(function ($q) use ($expandedSplitterPortIds) {
+                            $q->where('b_type', 'SPLITTER_PORT')
+                                ->whereIn('b_id', $expandedSplitterPortIds);
+                        });
+                    }
+                })
+                ->get(['id', 'a_type', 'a_id', 'b_type', 'b_id', 'note', 'color'])
+                ->map(function ($conn) {
+                    return [
+                        'id' => $conn->id,
+                        'a_type' => $conn->a_type,
+                        'a_id' => (int) $conn->a_id,
+                        'b_type' => $conn->b_type,
+                        'b_id' => (int) $conn->b_id,
+                        'note' => $conn->note,
+                        'color' => $conn->color,
+                    ];
+                })
+                ->values();
+        }
+
+        return response()->json([
+            'id' => $manhole->id,
+            'name' => $manhole->name,
+            'description' => $manhole->description,
+            'connections' => $connections,
+            'splitter_ports' => $splitterPorts->map(fn($port) => [
+                'id' => (int) $port->id,
+                'splitter_id' => (int) $port->splitter_id,
+                'port_no' => (int) $port->port_no,
+            ])->values(),
+            'cables' => $cables->map(function ($cable) use ($fiberClosureMap) {
+                $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
+                    return [
+                        'id' => $fiber->id,
+                        'fiber_no' => $fiber->fiber_no,
+                        'color' => $fiber->color,
+                        'status' => $fiber->status,
+                        'tube_id' => $fiber->tube_id,
+                        'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
+                        'closure_id' => $fiberClosureMap[$fiber->id] ?? null,
+                        'cable_id' => $cable->id,
+                        'cable_name' => $cable->name,
+                    ];
+                })->values();
+
+                return [
+                    'id' => $cable->id,
+                    'name' => $cable->name,
+                    'fiber_count' => $cable->fiber_count,
+                    'tube_count' => $cable->tube_count,
+                    'a_type' => $cable->a_type,
+                    'a_id' => $cable->a_id,
+                    'b_type' => $cable->b_type,
+                    'b_id' => $cable->b_id,
+                    'fibers' => $fibers,
+                ];
+            })->values(),
+            'closures' => $manhole->closures->map(function ($closure) {
+                return [
+                    'id' => $closure->id,
+                    'name' => $closure->name,
+                    'type' => $closure->type,
+                    'fibers' => $closure->fibers->map(function ($fiber) {
+                        return [
+                            'id' => $fiber->id,
+                            'fiber_no' => $fiber->fiber_no,
+                            'color' => $fiber->color,
+                            'status' => $fiber->status,
+                            'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
+                            'cable_id' => $fiber->cable_id,
+                            'cable_name' => $fiber->tube?->cable?->name,
+                        ];
+                    })->values(),
+                    'splitters' => $closure->splitters->map(function ($splitter) {
+                        return [
+                            'id' => $splitter->id,
+                            'ratio' => $splitter->ratio,
+                            'in_port_label' => $splitter->in_port_label,
+                            'ports' => $splitter->ports->map(fn($port) => [
+                                'id' => $port->id,
+                                'port_no' => $port->port_no,
+                                'status' => $port->status,
+                            ])->values(),
+                        ];
+                    })->values(),
+                ];
+            })->values(),
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            'name' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'lng'  => ['required', 'numeric'],
+            'lat'  => ['required', 'numeric'],
+        ], [
+            'lng.required' => 'lng is required',
+            'lng.numeric' => 'lng must be numeric',
+            'lat.required' => 'lat is required',
+            'lat.numeric' => 'lat must be numeric',
+        ]);
+
+        $lng = (float)$data['lng'];
+        $lat = (float)$data['lat'];
+
+        $m = new Manhole();
+        $m->name = $data['name'] ?? null;
+        $m->description = $data['description'] ?? null;
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $m->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        } else {
+            $m->lng = $lng;
+            $m->lat = $lat;
+        }
+        $m->save();
+
+        return response()->json(['id' => $m->id], 201);
+    }
+
+    public function update(Request $request, Manhole $manhole)
+    {
+        $data = $request->validate([
+            'lng'  => ['required', 'numeric'],
+            'lat'  => ['required', 'numeric'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
+        ], [
+            'lng.required' => 'lng is required',
+            'lng.numeric' => 'lng must be numeric',
+            'lat.required' => 'lat is required',
+            'lat.numeric' => 'lat must be numeric',
+        ]);
+
+        $lng = (float)$data['lng'];
+        $lat = (float)$data['lat'];
+
+        $driver = DB::getDriverName();
+        if ($driver === 'pgsql') {
+            $manhole->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
+        } else {
+            $manhole->lng = $lng;
+            $manhole->lat = $lat;
+        }
+        if (array_key_exists('description', $data)) {
+            $manhole->description = $data['description'];
+        }
+
+        $manhole->save();
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function destroy(Manhole $manhole)
+    {
+        Cable::deleteAttachedTo('MANHOLE', $manhole->id);
+        $portIds = DB::table('splitter_ports')
+            ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+            ->join('closures', 'closures.id', '=', 'splitters.closure_id')
+            ->where('closures.manhole_id', $manhole->id)
+            ->pluck('splitter_ports.id')
+            ->all();
+
+        Connection::deleteForTypeIds('SPLITTER_PORT', $portIds);
+
+        $fiberIds = DB::table('closure_fibers')
+            ->join('closures', 'closures.id', '=', 'closure_fibers.closure_id')
+            ->where('closures.manhole_id', $manhole->id)
+            ->pluck('closure_fibers.fiber_id')
+            ->all();
+        Connection::deleteForTypeIds('FIBER', $fiberIds);
+        $manhole->delete();
+
+        return response()->json(['ok' => true]);
+    }
+}
