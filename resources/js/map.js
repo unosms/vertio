@@ -4572,9 +4572,20 @@ function setSplitterPortMeta(ports = []) {
         if (!Number.isFinite(portId) || !Number.isFinite(splitterId)) {
             return;
         }
+        const customer = port.customer || {};
+        const customerName =
+            customer.name ||
+            customer.username ||
+            customer.external_id ||
+            port.customer_name ||
+            port.customer_username ||
+            port.customer_external_id ||
+            "";
         splitterPortMeta.set(portId, {
             splitterId,
             portNo,
+            hasCustomer: Boolean(customerName),
+            customerName,
         });
         splitterIdByPortId.set(portId, splitterId);
         if (portNo === 0) {
@@ -4721,6 +4732,12 @@ function getFiberPowerDisplay(fiberId) {
 }
 
 function isPortConnected(type, id) {
+    if (type === "SPLITTER_PORT") {
+        const meta = splitterPortMeta.get(Number(id));
+        if (meta?.hasCustomer) {
+            return true;
+        }
+    }
     return connectedPortKeys.has(portKey(type, id));
 }
 
@@ -6751,6 +6768,12 @@ function renderSplitterPorts(splitter, options = {}) {
         .map((port) => {
             const status = portStatusClass(port.status);
             const isInput = port.port_no === 0;
+            const customer = port.customer || {};
+            const customerName =
+                customer.name ||
+                customer.username ||
+                customer.external_id ||
+                "";
             const portLabel = isInput
                 ? `Splitter ${splitter.ratio} ${splitter.in_port_label || "IN"}`
                 : `Splitter ${splitter.ratio} Port ${port.port_no}`;
@@ -6758,7 +6781,11 @@ function renderSplitterPorts(splitter, options = {}) {
                 ? splitter.in_port_label || "IN"
                 : port.port_no;
             const inputClass = isInput ? "port--splitter-input" : "";
-            return `<div class="odf-port port port--splitter ${inputClass} ${status} traceable" title="${escapeHtml(status)}"${closureAttr} data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${escapeHtml(portText)}</span></div>`;
+            const titleParts = [status];
+            if (!isInput && customerName) {
+                titleParts.push(`Customer: ${customerName}`);
+            }
+            return `<div class="odf-port port port--splitter ${inputClass} ${status} traceable" title="${escapeHtml(titleParts.join(" | "))}"${closureAttr} data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${escapeHtml(portText)}</span></div>`;
         })
         .join("");
 
@@ -7197,6 +7224,22 @@ function renderClosureCabinetCard(closure, labels) {
                       closureId: closure.id,
                   });
                   const portCount = (splitter.ports || []).length;
+                  const assignedCustomersHtml = (splitter.ports || [])
+                      .filter((port) => Number(port.port_no) > 0)
+                      .map((port) => {
+                          const customer = port.customer || {};
+                          const customerName =
+                              customer.name ||
+                              customer.username ||
+                              customer.external_id ||
+                              "";
+                          if (!customerName) {
+                              return "";
+                          }
+                          return `<div class="small">Port ${port.port_no}: ${escapeHtml(customerName)}</div>`;
+                      })
+                      .filter(Boolean)
+                      .join("");
                   return `
             <div class="panel-frame">
               <div class="panel-strip">
@@ -7204,6 +7247,10 @@ function renderClosureCabinetCard(closure, labels) {
                 <span class="panel-strip__meta">${portCount} ports</span>
               </div>
               <div class="panel-ports">${portsHtml}</div>
+              ${
+                  assignedCustomersHtml ||
+                  '<div class="small">No customer assignments yet.</div>'
+              }
               <div class="panel-actions panel-actions--mini">
                 <button class="btn btn-inline" data-splitter-route="${splitter.id}" data-closure-id="${closure.id}" onclick="window.routeSplitterOutputs && window.routeSplitterOutputs(event, ${closure.id}, ${splitter.id})">Route outputs</button>
                 <button class="btn btn-inline" data-splitter-config="${splitter.id}" data-closure-id="${closure.id}">Configure outputs</button>

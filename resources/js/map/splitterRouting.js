@@ -383,18 +383,26 @@ export function createSplitterRouting(ctx) {
             });
             return;
         }
-        const outputs = ctx.getSplitterOutputPorts(splitter).map((port) => ({
-            portId: port.id,
-            portNo: port.port_no,
-            connected: ctx.isPortConnected("SPLITTER_PORT", port.id),
-            percent: (() => {
-                const conn = ctx.findConnectionForPort?.("SPLITTER_PORT", port.id);
-                const pct = conn?.note
-                    ? ctx.parsePercentFromNote?.(conn.note)
-                    : null;
-                return Number.isFinite(pct) ? pct : 0;
-            })(),
-        }));
+        const outputs = ctx.getSplitterOutputPorts(splitter).map((port) => {
+            const customer = port.customer || {};
+            const hasAssignedCustomer = Boolean(
+                customer.name || customer.username || customer.external_id,
+            );
+            return {
+                portId: port.id,
+                portNo: port.port_no,
+                connected:
+                    ctx.isPortConnected("SPLITTER_PORT", port.id) ||
+                    hasAssignedCustomer,
+                percent: (() => {
+                    const conn = ctx.findConnectionForPort?.("SPLITTER_PORT", port.id);
+                    const pct = conn?.note
+                        ? ctx.parsePercentFromNote?.(conn.note)
+                        : null;
+                    return Number.isFinite(pct) ? pct : 0;
+                })(),
+            };
+        });
         if (!outputs.length) {
             await ctx.showAlert("This splitter has no output ports.", {
                 title: "No outputs",

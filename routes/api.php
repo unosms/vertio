@@ -72,3 +72,4 @@ Route::get('/trace/options', [TraceController::class, 'options']);
 Route::get('/trace', [TraceController::class, 'trace']);
 Route::post('/logs', [ActivityLogController::class, 'store']);
 Route::get('/radius/boxes', [RadiusController::class, 'boxes']);
+Route::post('/radius/splitter-customers', [RadiusController::class, 'syncSplitterCustomers']);

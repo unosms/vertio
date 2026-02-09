@@ -137,7 +137,18 @@ class ManholeController extends Controller
         $splitterPorts = $splitterIds
             ? DB::table('splitter_ports')
                 ->whereIn('splitter_id', $splitterIds)
-                ->get(['id', 'splitter_id', 'port_no'])
+                ->get([
+                    'id',
+                    'splitter_id',
+                    'port_no',
+                    'status',
+                    'customer_external_id',
+                    'customer_name',
+                    'customer_username',
+                    'customer_status',
+                    'customer_assigned_at',
+                    'customer_synced_at',
+                ])
             : collect();
 
         $expandedSplitterPortIds = $splitterPorts
@@ -192,6 +203,15 @@ class ManholeController extends Controller
                 'id' => (int) $port->id,
                 'splitter_id' => (int) $port->splitter_id,
                 'port_no' => (int) $port->port_no,
+                'status' => $port->status,
+                'customer' => [
+                    'external_id' => $port->customer_external_id,
+                    'name' => $port->customer_name,
+                    'username' => $port->customer_username,
+                    'status' => $port->customer_status,
+                    'assigned_at' => $port->customer_assigned_at,
+                    'synced_at' => $port->customer_synced_at,
+                ],
             ])->values(),
             'cables' => $cables->map(function ($cable) use ($fiberClosureMap) {
                 $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
@@ -245,6 +265,14 @@ class ManholeController extends Controller
                                 'id' => $port->id,
                                 'port_no' => $port->port_no,
                                 'status' => $port->status,
+                                'customer' => [
+                                    'external_id' => $port->customer_external_id,
+                                    'name' => $port->customer_name,
+                                    'username' => $port->customer_username,
+                                    'status' => $port->customer_status,
+                                    'assigned_at' => $port->customer_assigned_at,
+                                    'synced_at' => $port->customer_synced_at,
+                                ],
                             ])->values(),
                         ];
                     })->values(),
