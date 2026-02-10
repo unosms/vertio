@@ -174,6 +174,10 @@ class SiteController extends Controller
                 ];
             })->values(),
             'olts' => $site->olts->map(function ($olt) {
+                $boards = $olt->relationLoaded('boards')
+                    ? $olt->getRelation('boards')
+                    : $olt->boards()->get();
+
                 return [
                     'id' => $olt->id,
                     'name' => $olt->name,
@@ -184,7 +188,11 @@ class SiteController extends Controller
                     'u_position' => $olt->u_position,
                     'status' => $olt->status,
                     'notes' => $olt->notes,
-                    'boards' => $olt->boards->map(function ($board) {
+                    'boards' => collect($boards)->map(function ($board) {
+                        $ports = $board->relationLoaded('ports')
+                            ? $board->getRelation('ports')
+                            : $board->ports()->get();
+
                         return [
                             'id' => $board->id,
                             'slot_number' => $board->slot_number,
@@ -194,7 +202,7 @@ class SiteController extends Controller
                             'serial_number' => $board->serial_number,
                             'status' => $board->status,
                             'notes' => $board->notes,
-                            'ports' => $board->ports->map(fn($port) => [
+                            'ports' => collect($ports)->map(fn($port) => [
                                 'id' => $port->id,
                                 'port_number' => $port->port_number,
                                 'port_role' => $port->port_role,
