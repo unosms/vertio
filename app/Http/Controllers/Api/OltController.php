@@ -10,6 +10,7 @@ use App\Models\OltPort;
 use App\Models\Site;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class OltController extends Controller
 {
@@ -32,7 +33,7 @@ class OltController extends Controller
         $portsPerBoard = (int)($data['ports_per_board'] ?? 0);
 
         $olt = DB::transaction(function () use ($site, $data, $boardsCount, $portsPerBoard) {
-            $olt = Olt::create([
+            $payload = [
                 'site_id' => $site->id,
                 'name' => $data['name'],
                 'vendor' => $data['vendor'] ?? null,
@@ -42,7 +43,14 @@ class OltController extends Controller
                 'u_position' => $data['u_position'] ?? null,
                 'status' => $data['status'] ?? 'active',
                 'notes' => $data['notes'] ?? null,
-            ]);
+            ];
+
+            // Backward compatibility: some older deployments still have legacy "ip" column.
+            if (Schema::hasColumn('olts', 'ip')) {
+                $payload['ip'] = $data['mgmt_ip'] ?? null;
+            }
+
+            $olt = Olt::create($payload);
 
             if ($boardsCount > 0) {
                 for ($slot = 1; $slot <= $boardsCount; $slot++) {
@@ -86,6 +94,9 @@ class OltController extends Controller
         ]);
 
         $olt->fill($data);
+        if (Schema::hasColumn('olts', 'ip') && array_key_exists('mgmt_ip', $data)) {
+            $olt->ip = $data['mgmt_ip'];
+        }
         $olt->save();
 
         return response()->json(['ok' => true]);

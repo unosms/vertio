@@ -11,6 +11,7 @@ class Olt extends Model
     protected $fillable = [
         'site_id',
         'name',
+        'ip',
         'vendor',
         'model',
         'mgmt_ip',
