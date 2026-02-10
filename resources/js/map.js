@@ -46,7 +46,7 @@ import {
     TOOL_LABELS,
 } from "./map/constants.js";
 import { initAssetSearch, initLocationSearch } from "./map/search.js";
-import { createApi } from "./map/api.js";
+import { createApi, resolveApiUrl } from "./map/api.js";
 import { createSplitterRouting } from "./map/splitterRouting.js";
 import { escapeHtml } from "./map/utils.js";
 
@@ -798,6 +798,7 @@ function logUiEvent(action, meta = {}) {
     if (!action) {
         return;
     }
+    const logsUrl = resolveApiUrl("/api/logs");
     const payload = {
         event_type: "ui.event",
         action,
@@ -812,13 +813,13 @@ function logUiEvent(action, meta = {}) {
     try {
         if (navigator?.sendBeacon) {
             const blob = new Blob([body], { type: "application/json" });
-            navigator.sendBeacon("/api/logs", blob);
+            navigator.sendBeacon(logsUrl, blob);
             return;
         }
     } catch (err) {
         console.warn("log beacon failed", err);
     }
-    fetch("/api/logs", {
+    fetch(logsUrl, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",

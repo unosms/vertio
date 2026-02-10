@@ -1,7 +1,14 @@
+import { resolveAppUrl } from "../shared/url.js";
+
+export function resolveApiUrl(url) {
+    return resolveAppUrl(url);
+}
+
 export function createApi(showAlert) {
     return async function api(url, method = "GET", body = null, options = {}) {
         const silent = options.silent === true;
-        const res = await fetch(url, {
+        const requestUrl = resolveApiUrl(url);
+        const res = await fetch(requestUrl, {
             method,
             headers: {
                 "Content-Type": "application/json",
@@ -12,9 +19,9 @@ export function createApi(showAlert) {
 
         if (!res.ok) {
             const txt = await res.text();
-            console.error("API error:", url, txt);
+            console.error("API error:", requestUrl, txt);
             if (!silent) {
-                await showAlert(`API error:\n${url}\n${txt.slice(0, 300)}`, {
+                await showAlert(`API error:\n${requestUrl}\n${txt.slice(0, 300)}`, {
                     title: "API error",
                     tone: "danger",
                     eyebrow: "Request failed",

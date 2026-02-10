@@ -1,5 +1,6 @@
-﻿import mermaid from 'mermaid';
+import mermaid from 'mermaid';
 import './styles.css';
+import { resolveAppUrl } from '../shared/url.js';
 
 const START_TYPE_OPTIONS = [
     { value: 'SITE', label: 'Site' },
@@ -76,14 +77,15 @@ function renderStartNodes(type) {
 }
 
 async function fetchOptions() {
-    const res = await fetch('/api/trace/options', { headers: { Accept: 'application/json' } });
+    const res = await fetch(resolveAppUrl('/api/trace/options'), { headers: { Accept: 'application/json' } });
     if (!res.ok) throw new Error('Failed to load trace options');
     state.options = await res.json();
 }
 
 async function fetchTrace(params) {
     const query = new URLSearchParams(params);
-    const res = await fetch(`/api/trace?${query.toString()}`, { headers: { Accept: 'application/json' } });
+    const traceUrl = resolveAppUrl(`/api/trace?${query.toString()}`);
+    const res = await fetch(traceUrl, { headers: { Accept: 'application/json' } });
     if (!res.ok) {
         const text = await res.text();
         throw new Error(text || 'Trace failed');
@@ -283,3 +285,4 @@ if (elements.startType && elements.button) {
         alert(err.message || 'Failed to initialize trace UI');
     });
 }
+
