@@ -24,6 +24,8 @@ class TraceController extends Controller
         'CABLE',
         'ODF_PORT',
         'ODF',
+        'ONU_PORT',
+        'ONU',
         'SPLITTER_PORT',
         'SPLITTER',
         'CLOSURE',
@@ -241,6 +243,34 @@ class TraceController extends Controller
                 return ['id' => (int)$port->id, 'label' => 'OLT Port: ' . $label];
             })->values();
 
+        $onus = DB::table('onus')
+            ->select('id', 'name')
+            ->orderBy('id')
+            ->get()
+            ->map(function ($onu) {
+                $label = $onu->name ?: ('ONU-' . $onu->id);
+                return ['id' => (int) $onu->id, 'label' => 'ONU: ' . $label];
+            })->values();
+
+        $onuPorts = DB::table('onu_ports')
+            ->join('onus', 'onus.id', '=', 'onu_ports.onu_id')
+            ->select(
+                'onu_ports.id',
+                'onu_ports.port_number',
+                'onu_ports.port_role',
+                'onus.name as onu_name'
+            )
+            ->orderBy('onu_ports.id')
+            ->get()
+            ->map(function ($port) {
+                $role = strtoupper((string) ($port->port_role ?: 'PON'));
+                $label = ($port->onu_name ?: 'ONU') . ' P' . $port->port_number;
+                if ($role !== '') {
+                    $label .= ' (' . $role . ')';
+                }
+                return ['id' => (int) $port->id, 'label' => 'ONU Port: ' . $label];
+            })->values();
+
         $boxPorts = DB::table('box_ports')
             ->join('closures', 'closures.id', '=', 'box_ports.closure_id')
             ->select('box_ports.id', 'box_ports.port_no', 'closures.name as closure_name')
@@ -267,6 +297,8 @@ class TraceController extends Controller
             'fibers' => $fibers,
             'odf_ports' => $odfPorts,
             'olt_ports' => $oltPorts,
+            'onus' => $onus,
+            'onu_ports' => $onuPorts,
             'box_ports' => $boxPorts,
             'terminal_ports' => $terminalPorts,
         ]);
@@ -333,6 +365,25 @@ class TraceController extends Controller
             $portIds = SplitterPort::where('splitter_id', $id)->pluck('id');
             foreach ($portIds as $portId) {
                 $neighbors[] = ['type' => 'SPLITTER_PORT', 'id' => (int)$portId];
+            }
+        }
+
+        if ($type === 'ONU_PORT') {
+            $onuId = DB::table('onu_ports')
+                ->where('id', $id)
+                ->value('onu_id');
+            if ($onuId) {
+                $neighbors[] = ['type' => 'ONU', 'id' => (int) $onuId];
+            }
+        }
+
+        if ($type === 'ONU') {
+            $portIds = DB::table('onu_ports')
+                ->where('onu_id', $id)
+                ->pluck('id')
+                ->all();
+            foreach ($portIds as $portId) {
+                $neighbors[] = ['type' => 'ONU_PORT', 'id' => (int) $portId];
             }
         }
 
@@ -586,6 +637,43 @@ class TraceController extends Controller
                     }
                 }
                 break;
+            case 'ONU':
+                $onu = DB::table('onus')
+                    ->leftJoin('sites', 'sites.id', '=', 'onus.site_id')
+                    ->select('onus.name', 'sites.name as site_name')
+                    ->where('onus.id', $id)
+                    ->first();
+                if ($onu) {
+                    $label = 'ONU: ' . ($onu->name ?: ('ONU-' . $id));
+                    if (!empty($onu->site_name)) {
+                        $label .= ' (' . $onu->site_name . ')';
+                    }
+                }
+                break;
+            case 'ONU_PORT':
+                $port = DB::table('onu_ports')
+                    ->join('onus', 'onus.id', '=', 'onu_ports.onu_id')
+                    ->leftJoin('sites', 'sites.id', '=', 'onus.site_id')
+                    ->select(
+                        'onu_ports.port_number',
+                        'onu_ports.port_role',
+                        'onus.name as onu_name',
+                        'sites.name as site_name'
+                    )
+                    ->where('onu_ports.id', $id)
+                    ->first();
+                if ($port) {
+                    $role = strtoupper((string) ($port->port_role ?: 'PON'));
+                    $onuName = $port->onu_name ?: 'ONU';
+                    $label = 'ONU Port: ' . $onuName . ' P' . $port->port_number;
+                    if ($role !== '') {
+                        $label .= ' (' . $role . ')';
+                    }
+                    if (!empty($port->site_name)) {
+                        $label .= ' (' . $port->site_name . ')';
+                    }
+                }
+                break;
             case 'SPLITTER_PORT':
                 $port = DB::table('splitter_ports')
                     ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
@@ -721,6 +809,9 @@ class TraceController extends Controller
         if ($aType === 'OLT_PORT' || $bType === 'OLT_PORT') {
             return 'terminate';
         }
+        if ($aType === 'ONU_PORT' || $bType === 'ONU_PORT') {
+            return 'terminate';
+        }
         if ($aType === 'CABLE' || $bType === 'CABLE') {
             return 'cable_end';
         }
@@ -801,11 +892,17 @@ class TraceController extends Controller
             case 'ODF_PORT':
                 $geometry = $this->odfPortGeometry($id);
                 break;
+            case 'ONU_PORT':
+                $geometry = $this->onuPortGeometry($id);
+                break;
             case 'SPLITTER_PORT':
                 $geometry = $this->splitterPortGeometry($id);
                 break;
             case 'ODF':
                 $geometry = $this->odfGeometry($id);
+                break;
+            case 'ONU':
+                $geometry = $this->onuGeometry($id);
                 break;
             case 'CLOSURE':
                 $geometry = $this->closureGeometry($id);
@@ -932,6 +1029,16 @@ class TraceController extends Controller
         return $this->pointGeometryFromJoin($query, 'sites', $driver);
     }
 
+    private function onuGeometry(int $id): ?array
+    {
+        $driver = DB::getDriverName();
+        $query = DB::table('onus')
+            ->join('sites', 'sites.id', '=', 'onus.site_id')
+            ->where('onus.id', $id);
+
+        return $this->pointGeometryFromJoin($query, 'sites', $driver);
+    }
+
     private function closureGeometry(int $id): ?array
     {
         $driver = DB::getDriverName();
@@ -1001,6 +1108,17 @@ class TraceController extends Controller
             ->join('odfs', 'odfs.id', '=', 'odf_trays.odf_id')
             ->join('sites', 'sites.id', '=', 'odfs.site_id')
             ->where('odf_ports.id', $id);
+
+        return $this->pointGeometryFromJoin($query, 'sites', $driver);
+    }
+
+    private function onuPortGeometry(int $id): ?array
+    {
+        $driver = DB::getDriverName();
+        $query = DB::table('onu_ports')
+            ->join('onus', 'onus.id', '=', 'onu_ports.onu_id')
+            ->join('sites', 'sites.id', '=', 'onus.site_id')
+            ->where('onu_ports.id', $id);
 
         return $this->pointGeometryFromJoin($query, 'sites', $driver);
     }

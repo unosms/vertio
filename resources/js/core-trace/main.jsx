@@ -10,6 +10,8 @@ const START_TYPE_OPTIONS = [
     { value: 'FIBER', label: 'Fiber/Core' },
     { value: 'ODF_PORT', label: 'ODF Port' },
     { value: 'OLT_PORT', label: 'OLT Port' },
+    { value: 'ONU_PORT', label: 'ONU Port' },
+    { value: 'ONU', label: 'ONU' },
     { value: 'BOX_PORT', label: 'Box Port' },
     { value: 'TERMINAL_PORT', label: 'Terminal Port' },
 ];
@@ -57,6 +59,10 @@ function optionListForType(type) {
             return state.options.odf_ports;
         case 'OLT_PORT':
             return state.options.olt_ports;
+        case 'ONU_PORT':
+            return state.options.onu_ports;
+        case 'ONU':
+            return state.options.onus;
         case 'BOX_PORT':
             return state.options.box_ports;
         case 'TERMINAL_PORT':

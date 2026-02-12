@@ -226,7 +226,7 @@ class TraceService
             if (count($nextOptions) > 1) {
                 $warnings[] = [
                     'code' => 'branch',
-                    'message' => 'Multiple continuation paths found. Select a branch to continue.',
+                    'message' => 'Multiple continuation paths found. Continuing with default branch ordering.',
                     'node' => $nodes[$current],
                     'candidates' => array_map(function ($item) use ($nodes) {
                         return [
@@ -235,7 +235,6 @@ class TraceService
                         ];
                     }, $nextOptions),
                 ];
-                break;
             }
 
             $choice = $nextOptions[0];
@@ -349,14 +348,46 @@ class TraceService
             ];
         }
 
+        // Prefer continuity/signal edges over containment edges when both exist.
+        // This avoids false "branch" stops at device ports (e.g., OLT/ODF/ONU ports).
+        if (count($options) > 1) {
+            $nonDeviceOptions = array_values(array_filter($options, function ($option) use ($edges) {
+                $edge = $edges[$option['edge_id']] ?? null;
+                return ($edge['kind'] ?? null) !== 'device_port';
+            }));
+            if ($nonDeviceOptions) {
+                $options = $nonDeviceOptions;
+            }
+        }
+
         return $this->sortOptions($options, $edges);
     }
 
     private function sortOptions(array $options, array $edges): array
     {
-        usort($options, function ($a, $b) use ($edges) {
+        $priority = [
+            'patch' => 1,
+            'connection' => 2,
+            'splice' => 3,
+            'split' => 4,
+            'fiber_cable' => 5,
+            'box_port_fiber' => 5,
+            'terminal_port_fiber' => 5,
+            'cable_segment' => 6,
+            'segment_endpoint' => 7,
+            'device_port' => 99,
+        ];
+
+        usort($options, function ($a, $b) use ($edges, $priority) {
             $edgeA = $edges[$a['edge_id']] ?? null;
             $edgeB = $edges[$b['edge_id']] ?? null;
+            $kindA = strtolower((string) ($edgeA['kind'] ?? ''));
+            $kindB = strtolower((string) ($edgeB['kind'] ?? ''));
+            $orderA = $priority[$kindA] ?? 50;
+            $orderB = $priority[$kindB] ?? 50;
+            if ($orderA !== $orderB) {
+                return $orderA <=> $orderB;
+            }
             $labelA = $edgeA['label'] ?? '';
             $labelB = $edgeB['label'] ?? '';
             return strcmp($labelA, $labelB);
@@ -395,7 +426,7 @@ class TraceService
             return in_array($type, ['OLT_PORT', 'OLT'], true);
         }
 
-        return in_array($type, ['BUILDING', 'SITE'], true);
+        return in_array($type, ['BUILDING', 'ONU'], true);
     }
 
     private function graph(): array
@@ -508,10 +539,18 @@ class TraceService
 
         $odfs = DB::table('odfs')->select('id', 'site_id', 'name')->get();
         foreach ($odfs as $odf) {
-            $addNode('ODF', (int)$odf->id, 'ODF: ' . ($odf->name ?: ('ODF-' . $odf->id)), [
+            $odfKey = $addNode('ODF', (int)$odf->id, 'ODF: ' . ($odf->name ?: ('ODF-' . $odf->id)), [
                 'odf_name' => $odf->name,
                 'site_id' => $odf->site_id,
             ]);
+            if (!empty($odf->site_id)) {
+                $siteKey = $this->nodeKey('SITE', (int) $odf->site_id);
+                $addEdge($siteKey, $odfKey, 'device_site', [
+                    'label' => 'ODF at site',
+                    'site_id' => (int) $odf->site_id,
+                    'odf_id' => (int) $odf->id,
+                ]);
+            }
         }
 
         $odfPorts = DB::table('odf_ports')
@@ -545,10 +584,18 @@ class TraceService
 
         $olts = DB::table('olts')->select('id', 'site_id', 'name')->get();
         foreach ($olts as $olt) {
-            $addNode('OLT', (int)$olt->id, 'OLT: ' . ($olt->name ?: ('OLT-' . $olt->id)), [
+            $oltKey = $addNode('OLT', (int)$olt->id, 'OLT: ' . ($olt->name ?: ('OLT-' . $olt->id)), [
                 'olt_name' => $olt->name,
                 'site_id' => $olt->site_id,
             ]);
+            if (!empty($olt->site_id)) {
+                $siteKey = $this->nodeKey('SITE', (int) $olt->site_id);
+                $addEdge($siteKey, $oltKey, 'device_site', [
+                    'label' => 'OLT at site',
+                    'site_id' => (int) $olt->site_id,
+                    'olt_id' => (int) $olt->id,
+                ]);
+            }
         }
 
         $oltPorts = DB::table('olt_ports')
@@ -577,6 +624,57 @@ class TraceService
                 'label' => 'OLT Port',
                 'olt_id' => $port->olt_id,
                 'port_no' => $port->port_number,
+            ]);
+        }
+
+        $onus = DB::table('onus')->select('id', 'site_id', 'name')->get();
+        foreach ($onus as $onu) {
+            $onuKey = $addNode('ONU', (int)$onu->id, 'ONU: ' . ($onu->name ?: ('ONU-' . $onu->id)), [
+                'onu_name' => $onu->name,
+                'site_id' => $onu->site_id,
+            ]);
+            if (!empty($onu->site_id)) {
+                $siteKey = $this->nodeKey('SITE', (int) $onu->site_id);
+                $addEdge($siteKey, $onuKey, 'device_site', [
+                    'label' => 'ONU at site',
+                    'site_id' => (int) $onu->site_id,
+                    'onu_id' => (int) $onu->id,
+                ]);
+            }
+        }
+
+        $onuPorts = DB::table('onu_ports')
+            ->join('onus', 'onus.id', '=', 'onu_ports.onu_id')
+            ->select(
+                'onu_ports.id',
+                'onu_ports.port_number',
+                'onu_ports.port_role',
+                'onu_ports.status',
+                'onu_ports.label',
+                'onus.id as onu_id',
+                'onus.name as onu_name'
+            )
+            ->get();
+        foreach ($onuPorts as $port) {
+            $portRole = strtoupper((string) ($port->port_role ?: 'PON'));
+            $label = 'ONU Port: ' . ($port->onu_name ?: 'ONU') . ' P' . $port->port_number;
+            if ($portRole !== '') {
+                $label .= ' (' . $portRole . ')';
+            }
+            $portKey = $addNode('ONU_PORT', (int)$port->id, $label, [
+                'onu_id' => $port->onu_id,
+                'onu_name' => $port->onu_name,
+                'port_no' => $port->port_number,
+                'port_role' => $portRole,
+                'status' => $port->status,
+                'label' => $port->label,
+            ]);
+            $onuKey = $this->nodeKey('ONU', (int)$port->onu_id);
+            $addEdge($onuKey, $portKey, 'device_port', [
+                'label' => 'ONU Port',
+                'onu_id' => $port->onu_id,
+                'port_no' => $port->port_number,
+                'port_role' => $portRole,
             ]);
         }
 
@@ -756,6 +854,14 @@ class TraceService
             ];
             $addEdge($inputKey, $outputKey, 'split', $meta, self::FLOW_DOWNSTREAM);
             $addEdge($outputKey, $inputKey, 'split', $meta, self::FLOW_UPSTREAM);
+
+            // If mappings carry fiber continuity, allow tracing directly fiber-to-fiber.
+            if (!empty($map->input_fiber_id) && !empty($map->output_fiber_id)) {
+                $inputFiberKey = $this->nodeKey('FIBER', (int) $map->input_fiber_id);
+                $outputFiberKey = $this->nodeKey('FIBER', (int) $map->output_fiber_id);
+                $addEdge($inputFiberKey, $outputFiberKey, 'split', $meta, self::FLOW_DOWNSTREAM);
+                $addEdge($outputFiberKey, $inputFiberKey, 'split', $meta, self::FLOW_UPSTREAM);
+            }
         }
 
         $boxPorts = DB::table('box_ports')

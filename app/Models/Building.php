@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Building extends Model
 {
-    protected $fillable = ['name', 'customers_count', 'description'];
+    protected $fillable = ['name', 'customers_count', 'description', 'lng', 'lat'];
 
     public function closures(): HasMany
     {

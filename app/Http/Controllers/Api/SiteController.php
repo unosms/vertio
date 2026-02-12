@@ -54,7 +54,7 @@ class SiteController extends Controller
 
     public function show(Site $site)
     {
-        $site->load(['odfs.trays.ports', 'olts.boards.ports']);
+        $site->load(['odfs.trays.ports', 'olts.boards.ports', 'onus.ports']);
         $cables = Cable::query()
             ->where(function ($query) use ($site) {
                 $query->where('a_type', 'SITE')
@@ -86,6 +86,12 @@ class SiteController extends Controller
             ->pluck('olt_ports.id')
             ->all();
 
+        $onuPortIds = DB::table('onu_ports')
+            ->join('onus', 'onus.id', '=', 'onu_ports.onu_id')
+            ->where('onus.site_id', $site->id)
+            ->pluck('onu_ports.id')
+            ->all();
+
         $fiberIds = $cables
             ->flatMap(fn($cable) => $cable->fibers->pluck('id'))
             ->unique()
@@ -99,9 +105,9 @@ class SiteController extends Controller
             : [];
 
         $connections = [];
-        if ($odfPortIds || $oltPortIds || $fiberIds) {
+        if ($odfPortIds || $oltPortIds || $onuPortIds || $fiberIds) {
             $connections = Connection::query()
-                ->where(function ($query) use ($odfPortIds, $oltPortIds, $fiberIds) {
+                ->where(function ($query) use ($odfPortIds, $oltPortIds, $onuPortIds, $fiberIds) {
                     if ($odfPortIds) {
                         $query->orWhere(function ($q) use ($odfPortIds) {
                             $q->where('a_type', 'ODF_PORT')
@@ -118,6 +124,15 @@ class SiteController extends Controller
                         })->orWhere(function ($q) use ($oltPortIds) {
                             $q->where('b_type', 'OLT_PORT')
                                 ->whereIn('b_id', $oltPortIds);
+                        });
+                    }
+                    if ($onuPortIds) {
+                        $query->orWhere(function ($q) use ($onuPortIds) {
+                            $q->where('a_type', 'ONU_PORT')
+                                ->whereIn('a_id', $onuPortIds);
+                        })->orWhere(function ($q) use ($onuPortIds) {
+                            $q->where('b_type', 'ONU_PORT')
+                                ->whereIn('b_id', $onuPortIds);
                         });
                     }
                     if ($fiberIds) {
@@ -214,6 +229,31 @@ class SiteController extends Controller
                     })->values(),
                 ];
             })->values(),
+            'onus' => $site->onus->map(function ($onu) {
+                $ports = $onu->relationLoaded('ports')
+                    ? $onu->getRelation('ports')
+                    : $onu->ports()->get();
+
+                return [
+                    'id' => $onu->id,
+                    'name' => $onu->name,
+                    'vendor' => $onu->vendor,
+                    'model' => $onu->model,
+                    'mgmt_ip' => $onu->mgmt_ip,
+                    'rack' => $onu->rack,
+                    'u_position' => $onu->u_position,
+                    'status' => $onu->status,
+                    'notes' => $onu->notes,
+                    'ports' => collect($ports)->map(fn($port) => [
+                        'id' => $port->id,
+                        'port_number' => $port->port_number,
+                        'port_role' => $port->port_role,
+                        'label' => $port->label,
+                        'status' => $port->status,
+                        'notes' => $port->notes,
+                    ])->values(),
+                ];
+            })->values(),
             'cables' => $cables->map(function ($cable) use ($fiberClosureMap) {
                 $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
                     return [
@@ -297,6 +337,12 @@ class SiteController extends Controller
             ->all();
 
         Connection::deleteForTypeIds('OLT_PORT', $oltPortIds);
+        $onuPortIds = DB::table('onu_ports')
+            ->join('onus', 'onus.id', '=', 'onu_ports.onu_id')
+            ->where('onus.site_id', $site->id)
+            ->pluck('onu_ports.id')
+            ->all();
+        Connection::deleteForTypeIds('ONU_PORT', $onuPortIds);
         $site->delete();
 
         return response()->json(['ok' => true]);

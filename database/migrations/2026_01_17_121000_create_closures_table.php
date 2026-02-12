@@ -9,7 +9,7 @@ return new class extends Migration {
     {
         Schema::create('closures', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('manhole_id')->constrained('manholes')->cascadeOnDelete();
+            $table->foreignId('manhole_id')->nullable()->constrained('manholes')->cascadeOnDelete();
             $table->string('name');
             $table->timestamps();
         });

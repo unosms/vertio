@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Site extends Model
 {
-    protected $fillable = ['name', 'type', 'description'];
+    protected $fillable = ['name', 'type', 'description', 'lng', 'lat'];
 
     public function odfs(): HasMany
     {
@@ -17,5 +17,10 @@ class Site extends Model
     public function olts(): HasMany
     {
         return $this->hasMany(Olt::class);
+    }
+
+    public function onus(): HasMany
+    {
+        return $this->hasMany(Onu::class);
     }
 }

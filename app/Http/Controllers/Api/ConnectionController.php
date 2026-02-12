@@ -24,6 +24,7 @@ class ConnectionController extends Controller
         'SPLITTER',
         'SPLITTER_PORT',
         'OLT_PORT',
+        'ONU_PORT',
         'BOX_PORT',
         'TERMINAL_PORT',
         'CUSTOMER',
@@ -200,7 +201,7 @@ class ConnectionController extends Controller
             return false;
         }
 
-        $allowedOtherTypes = ['OLT_PORT', 'FIBER'];
+        $allowedOtherTypes = ['OLT_PORT', 'ONU_PORT', 'FIBER'];
         if (!in_array($otherType, $allowedOtherTypes, true)) {
             return true;
         }
@@ -278,11 +279,32 @@ class ConnectionController extends Controller
             return;
         }
 
-        $allowedPair = ($aType === 'FIBER' && in_array($bType, ['FIBER', 'SPLITTER_PORT'], true))
-            || ($bType === 'FIBER' && in_array($aType, ['FIBER', 'SPLITTER_PORT'], true));
+        $isFiberOnu =
+            ($aType === 'FIBER' && $bType === 'ONU_PORT') ||
+            ($bType === 'FIBER' && $aType === 'ONU_PORT');
+        if ($isFiberOnu) {
+            $fiberId = $aType === 'FIBER' ? $aId : $bId;
+            $onuPortId = $aType === 'ONU_PORT' ? $aId : $bId;
+            if ($this->fiberClosureIds($fiberId)) {
+                throw ValidationException::withMessages([
+                    'a_id' => 'Fibers assigned to a box cannot connect to ONU ports',
+                ]);
+            }
+            $siteId = $this->onuPortSiteId($onuPortId);
+            $cableSiteIds = $this->fiberCableSiteIds($fiberId);
+            if (!$siteId || !in_array($siteId, $cableSiteIds, true)) {
+                throw ValidationException::withMessages([
+                    'a_id' => 'Fiber must belong to a cable connected to this site',
+                ]);
+            }
+            return;
+        }
+
+        $allowedPair = ($aType === 'FIBER' && in_array($bType, ['FIBER', 'SPLITTER_PORT', 'ONU_PORT'], true))
+            || ($bType === 'FIBER' && in_array($aType, ['FIBER', 'SPLITTER_PORT', 'ONU_PORT'], true));
         if (!$allowedPair) {
             throw ValidationException::withMessages([
-                'a_id' => 'Fibers can only connect to fibers, splitter ports, or ODF/OLT ports',
+                'a_id' => 'Fibers can only connect to fibers, splitter ports, ONU ports, or ODF/OLT ports',
             ]);
         }
 
@@ -504,6 +526,14 @@ class ConnectionController extends Controller
             ->join('olts', 'olts.id', '=', 'olt_boards.olt_id')
             ->where('olt_ports.id', $portId)
             ->value('olts.site_id');
+    }
+
+    private function onuPortSiteId(int $portId): ?int
+    {
+        return DB::table('onu_ports')
+            ->join('onus', 'onus.id', '=', 'onu_ports.onu_id')
+            ->where('onu_ports.id', $portId)
+            ->value('onus.site_id');
     }
 
     private function fiberCableSiteIds(int $fiberId): array
