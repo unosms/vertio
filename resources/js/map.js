@@ -2241,6 +2241,8 @@ function formatTraceNodeType(type) {
     if (value === "CLOSURE") return "Box";
     if (value === "ODF_PORT") return "ODF Port";
     if (value === "OLT_PORT") return "OLT Port";
+    if (value === "ONU_PORT") return "ONU Port";
+    if (value === "ONU") return "ONU";
     if (value === "ODF") return "ODF";
     if (value === "SPLITTER") return "Splitter";
     if (value === "SPLITTER_PORT") return "Splitter Port";
@@ -2254,6 +2256,8 @@ function traceNodeGlyph(type) {
     if (value === "CLOSURE") return "BX";
     if (value === "ODF_PORT") return "ODF";
     if (value === "OLT_PORT") return "OLT";
+    if (value === "ONU_PORT") return "ONU";
+    if (value === "ONU") return "ONU";
     if (value === "SPLITTER_PORT") return "SP";
     if (value === "SPLITTER") return "SP";
     if (value === "CABLE") return "CB";
@@ -4801,7 +4805,7 @@ function canAcceptConnection(type, id, otherType) {
     if (!otherType) {
         return connections.length < 2;
     }
-    const allowedTypes = new Set(["OLT_PORT", "FIBER"]);
+    const allowedTypes = new Set(["OLT_PORT", "ONU_PORT", "FIBER"]);
     if (!allowedTypes.has(otherType)) {
         return false;
     }
@@ -5168,10 +5172,13 @@ function getFiberConnectionScopeError(a, b) {
     const isFiberOlt =
         (aType === "FIBER" && bType === "OLT_PORT") ||
         (bType === "FIBER" && aType === "OLT_PORT");
-    if (isFiberOdf || isFiberOlt) {
+    const isFiberOnu =
+        (aType === "FIBER" && bType === "ONU_PORT") ||
+        (bType === "FIBER" && aType === "ONU_PORT");
+    if (isFiberOdf || isFiberOlt || isFiberOnu) {
         const fiber = aType === "FIBER" ? a : b;
         if (fiber?.closureId) {
-            return "Fibers assigned to a box cannot connect to ODF/OLT ports.";
+            return "Fibers assigned to a box cannot connect to ODF/OLT/ONU ports.";
         }
         return null;
     }
@@ -6290,12 +6297,21 @@ async function deleteOltBoard(olt, boardId, siteId) {
     await refreshSiteDetails(siteId);
 }
 
+async function addOnuPort(onu, siteId) {
+    if (!onu) {
+        return;
+    }
+    await api(`/api/onus/${onu.id}/ports`, "POST", {});
+    await refreshSiteDetails(siteId);
+}
+
 function bindCabinetPanelActions(container, site) {
     if (!container || !site) {
         return;
     }
     const odfs = site.odfs || [];
     const olts = site.olts || [];
+    const onus = site.onus || [];
     const siteId = site.id;
 
     const trayAddButtons = container.querySelectorAll("[data-odf-tray-add]");
@@ -6439,6 +6455,18 @@ function bindCabinetPanelActions(container, site) {
                 return;
             }
             await deleteOltBoard(olt, boardId, siteId);
+        };
+    });
+
+    const onuPortAddButtons = container.querySelectorAll("[data-onu-port-add]");
+    onuPortAddButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const onuId = Number(btn.getAttribute("data-onu-port-add"));
+            const onu = onus.find((item) => item.id === onuId);
+            if (!onu) {
+                return;
+            }
+            await addOnuPort(onu, siteId);
         };
     });
 
@@ -6970,6 +6998,68 @@ function renderOltCabinetCard(olt) {
         </div>
         <div class="cabinet-card__body">
           ${boardsHtml}
+        </div>
+      </article>
+    `;
+}
+
+function renderOnuCabinetCard(onu) {
+    const ports = onu.ports || [];
+    const portCount = ports.length;
+    const vendorModel = [onu.vendor, onu.model].filter(Boolean).join(" ");
+    const metaLine = buildMetaLine([
+        vendorModel || null,
+        onu.mgmt_ip ? `IP ${onu.mgmt_ip}` : null,
+        onu.rack ? `Rack ${onu.rack}` : null,
+        onu.u_position ? `U ${onu.u_position}` : null,
+        onu.status ? `Status ${onu.status}` : null,
+    ]);
+    const notes = onu.notes
+        ? `<div class="small">${escapeHtml(onu.notes)}</div>`
+        : "";
+    const portsHtml = ports.length
+        ? ports
+              .map((port) => {
+                  const status = portStatusClass(port.status);
+                  const title =
+                      port.label ||
+                      port.port_role ||
+                      status ||
+                      "free";
+                  const portLabel = `${onu.name} / Port ${port.port_number}`;
+                  return `<div class="odf-port port port--onu ${status} traceable" title="${escapeHtml(title)}" data-trace-type="ONU_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${port.port_number}</span></div>`;
+              })
+              .join("")
+        : '<div class="small">No ports yet.</div>';
+
+    return `
+      <article class="cabinet-card cabinet-card--onu" data-cabinet-onu-id="${onu.id}">
+        <div class="cabinet-card__head">
+          <div>
+            <div class="cabinet-card__title">${escapeHtml(onu.name)}</div>
+            ${metaLine}
+            ${notes}
+          </div>
+          <div class="cabinet-card__actions">
+            <div class="cabinet-card__stats">Ports: ${portCount}</div>
+            <button class="btn btn-inline" data-onu-port-add="${onu.id}">Add Port</button>
+          </div>
+        </div>
+        <div class="cabinet-card__body">
+          <div class="odf-tray board-frame">
+            <div class="panel-strip panel-strip--board">
+              <span class="panel-strip__title">PON Ports</span>
+              <span class="panel-strip__meta">${portCount} ports</span>
+            </div>
+            <div class="panel-face panel-face--board">
+              <div class="panel-face__label">ONU</div>
+              ${
+                  ports.length
+                      ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
+                      : portsHtml
+              }
+            </div>
+          </div>
         </div>
       </article>
     `;
@@ -7547,6 +7637,7 @@ function renderCabinetModal(site) {
 
     const odfs = site.odfs || [];
     const olts = site.olts || [];
+    const onus = site.onus || [];
     const cables = site.cables || [];
     const cableCards = cables.length
         ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
@@ -7557,6 +7648,9 @@ function renderCabinetModal(site) {
     const oltCards = olts.length
         ? olts.map((olt) => renderOltCabinetCard(olt)).join("")
         : '<div class="small">No OLTs yet.</div>';
+    const onuCards = onus.length
+        ? onus.map((onu) => renderOnuCabinetCard(onu)).join("")
+        : '<div class="small">No ONUs yet.</div>';
 
     titleEl.textContent = site.name || `Site ${site.id}`;
     if (eyebrowEl) {
@@ -7568,6 +7662,7 @@ function renderCabinetModal(site) {
       <div class="cabinet-meta__item">Cables: ${cables.length}</div>
       <div class="cabinet-meta__item">ODFs: ${odfs.length}</div>
       <div class="cabinet-meta__item">OLTs: ${olts.length}</div>
+      <div class="cabinet-meta__item">ONUs: ${onus.length}</div>
     `;
 
     const gridClass = cables.length
@@ -7602,6 +7697,13 @@ function renderCabinetModal(site) {
             <span class="chip">${olts.length} total</span>
           </div>
           ${oltCards}
+        </section>
+        <section class="cabinet-section cabinet-section--onu">
+          <div class="cabinet-section__head">
+            <h3>ONUs</h3>
+            <span class="chip">${onus.length} total</span>
+          </div>
+          ${onuCards}
         </section>
       </div>
     `;
@@ -7994,7 +8096,9 @@ function scrollCabinetToAsset(type, id) {
     const selector =
         type === "olt"
             ? `[data-cabinet-olt-id="${id}"]`
-            : `[data-cabinet-odf-id="${id}"]`;
+            : type === "onu"
+              ? `[data-cabinet-onu-id="${id}"]`
+              : `[data-cabinet-odf-id="${id}"]`;
     const card = contentEl.querySelector(selector);
     if (!card) {
         return;
@@ -8360,6 +8464,120 @@ function renderOltFormMarkup(options = {}) {
                   actionLabel,
               )}</button>
               <button class="btn btn-ghost" id="olt-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function renderOnuFormMarkup(options = {}) {
+    const mode = options.mode || "create";
+    const showCapacity = options.showCapacity !== false;
+    const nameValue = options.name ?? options.defaultName ?? "";
+    const vendorValue = options.vendor ?? "";
+    const modelValue = options.model ?? "";
+    const mgmtIpValue = options.mgmtIp ?? "";
+    const rackValue = options.rack ?? "";
+    const uPositionValue = options.uPosition ?? "";
+    const statusValue = options.status ?? "active";
+    const notesValue = options.notes ?? "";
+    const title = mode === "edit" ? "Edit ONU" : "Create ONU";
+    const subtitle =
+        mode === "edit"
+            ? "Update site ONU details."
+            : "Define ONU details and initial PON ports.";
+    const actionLabel = mode === "edit" ? "Save ONU" : "Create ONU";
+    const statusOptions = ["active", "maintenance", "faulty", "retired"]
+        .map((status) => {
+            const selected =
+                String(status) === String(statusValue) ? " selected" : "";
+            const label = status[0].toUpperCase() + status.slice(1);
+            return `<option value="${status}"${selected}>${label}</option>`;
+        })
+        .join("");
+    const capacitySection = showCapacity
+        ? `
+            <div class="form-field">
+              <label class="form-label" for="onu-ports-count">PON Ports</label>
+              <input id="onu-ports-count" type="number" min="0" max="256" value="${escapeHtml(
+                  String(options.portsCount ?? 1),
+              )}" />
+              <div class="form-hint">How many ONU ports to create now.</div>
+            </div>
+          `
+        : "";
+
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">${escapeHtml(title)}</div>
+              <div class="form-subtitle">${escapeHtml(subtitle)}</div>
+            </div>
+            <span class="form-chip">ONU</span>
+          </div>
+          <div class="form-body">
+            <div class="form-field">
+              <label class="form-label" for="onu-name">Name<span class="form-required">*</span></label>
+              <input id="onu-name" placeholder="ONU-01" value="${escapeHtml(nameValue)}" />
+              <div class="form-hint">Short label shown in cabinet and trace.</div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="onu-vendor">Vendor</label>
+                <input id="onu-vendor" placeholder="Huawei" value="${escapeHtml(
+                    vendorValue,
+                )}" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="onu-model">Model</label>
+                <input id="onu-model" placeholder="ONU model" value="${escapeHtml(
+                    modelValue,
+                )}" />
+              </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="onu-mgmt-ip">Management IP</label>
+              <input id="onu-mgmt-ip" placeholder="192.168.1.20" value="${escapeHtml(
+                  mgmtIpValue,
+              )}" />
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="onu-rack">Rack</label>
+                <input id="onu-rack" placeholder="Rack B" value="${escapeHtml(
+                    rackValue,
+                )}" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="onu-u-position">U Position</label>
+                <input id="onu-u-position" placeholder="U9" value="${escapeHtml(
+                    uPositionValue,
+                )}" />
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="onu-status">Status</label>
+                <select id="onu-status">
+                  ${statusOptions}
+                </select>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="onu-notes">Notes</label>
+                <input id="onu-notes" placeholder="Optional notes" value="${escapeHtml(
+                    notesValue,
+                )}" />
+              </div>
+            </div>
+            ${capacitySection}
+            <div class="form-actions">
+              <button class="btn" id="onu-save" type="button">${escapeHtml(
+                  actionLabel,
+              )}</button>
+              <button class="btn btn-ghost" id="onu-cancel" type="button">Cancel</button>
             </div>
           </div>
         </div>
@@ -10825,6 +11043,7 @@ function renderSiteDetails(site) {
     setSiteConnections(site.connections || []);
     const odfs = site.odfs || [];
     const olts = site.olts || [];
+    const onus = site.onus || [];
     const odfNameDefault = nextIncrementalName(
         "ODF",
         odfs.map((odf) => odf.name),
@@ -10832,6 +11051,10 @@ function renderSiteDetails(site) {
     const oltNameDefault = nextIncrementalName(
         "OLT",
         olts.map((olt) => olt.name),
+    );
+    const onuNameDefault = nextIncrementalName(
+        "ONU",
+        onus.map((onu) => onu.name),
     );
     const odfItems = odfs.length
         ? odfs
@@ -10859,6 +11082,7 @@ function renderSiteDetails(site) {
               <div class="small">Panels: ${trayCount} | Ports: ${portCount}</div>
             </div>
             <div class="row row--right">
+              <button class="btn btn-inline" data-odf-cabinet="${odf.id}">Cabinet</button>
               <button class="btn btn-inline" data-odf-edit="${odf.id}">Edit</button>
               <button class="btn btn-inline" data-odf-delete="${odf.id}">Delete</button>
             </div>
@@ -10899,6 +11123,7 @@ function renderSiteDetails(site) {
               <div class="small">Boards: ${boardCount} | Ports: ${portCount}</div>
             </div>
             <div class="row row--right">
+              <button class="btn btn-inline" data-olt-cabinet="${olt.id}">Cabinet</button>
               <button class="btn btn-inline" data-olt-edit="${olt.id}">Edit</button>
               <button class="btn btn-inline" data-olt-delete="${olt.id}">Delete</button>
             </div>
@@ -10907,6 +11132,42 @@ function renderSiteDetails(site) {
               })
               .join("")
         : '<div class="small">No OLTs yet.</div>';
+    const onuItems = onus.length
+        ? onus
+              .map((onu) => {
+                  const ports = onu.ports || [];
+                  const portCount = ports.length;
+                  const vendorModel = [onu.vendor, onu.model]
+                      .filter(Boolean)
+                      .join(" ");
+                  const metaLine = buildMetaLine([
+                      vendorModel || null,
+                      onu.mgmt_ip ? `IP ${onu.mgmt_ip}` : null,
+                      onu.rack ? `Rack ${onu.rack}` : null,
+                      onu.u_position ? `U ${onu.u_position}` : null,
+                      onu.status ? `Status ${onu.status}` : null,
+                  ]);
+                  const notes = onu.notes
+                      ? `<div class="small">${escapeHtml(onu.notes)}</div>`
+                      : "";
+                  return `
+            <div class="odf-item">
+            <div>
+              <div><b>${escapeHtml(onu.name)}</b></div>
+              ${metaLine}
+              ${notes}
+              <div class="small">Ports: ${portCount}</div>
+            </div>
+            <div class="row row--right">
+              <button class="btn btn-inline" data-onu-cabinet="${onu.id}">Cabinet</button>
+              <button class="btn btn-inline" data-onu-edit="${onu.id}">Edit</button>
+              <button class="btn btn-inline" data-onu-delete="${onu.id}">Delete</button>
+            </div>
+          </div>
+        `;
+              })
+              .join("")
+        : '<div class="small">No ONUs yet.</div>';
     const siteDescription = site.description
         ? `<div class="small">${escapeHtml(site.description)}</div>`
         : "";
@@ -10936,6 +11197,7 @@ function renderSiteDetails(site) {
           <div class="action-block__actions">
             <button class="btn" id="odf-add-btn">Add ODF</button>
             <button class="btn" id="olt-add-btn">Add OLT</button>
+            <button class="btn" id="onu-add-btn">Add ONU</button>
           </div>
         </div>
         <div class="action-block action-block--danger">
@@ -10954,6 +11216,9 @@ function renderSiteDetails(site) {
       <h4 class="section-title">OLTs</h4>
       <div id="olt-list">${oltItems}</div>
       <div id="olt-view"></div>
+      <h4 class="section-title">ONUs</h4>
+      <div id="onu-list">${onuItems}</div>
+      <div id="onu-view"></div>
       <div id="trace"></div>
     `;
 
@@ -11263,6 +11528,109 @@ function renderSiteDetails(site) {
         }
     };
 
+    const openOnuForm = () => {
+        openFormModal({
+            eyebrow: "Create ONU",
+            title: "New ONU",
+            content: renderOnuFormMarkup({
+                defaultName: onuNameDefault,
+            }),
+        });
+        const cancelBtn = document.getElementById("onu-cancel");
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
+        }
+        const saveBtn = document.getElementById("onu-save");
+        if (saveBtn) {
+            saveBtn.onclick = async () => {
+                const name =
+                    document.getElementById("onu-name").value || "ONU";
+                const vendor = document.getElementById("onu-vendor").value;
+                const model = document.getElementById("onu-model").value;
+                const mgmtIp = document.getElementById("onu-mgmt-ip").value;
+                const rack = document.getElementById("onu-rack").value;
+                const uPosition =
+                    document.getElementById("onu-u-position").value;
+                const status = document.getElementById("onu-status").value;
+                const notes = document.getElementById("onu-notes").value;
+                const portsCount = getNumericInputValue(
+                    document.getElementById("onu-ports-count"),
+                    1,
+                );
+
+                await api(`/api/sites/${site.id}/onus`, "POST", {
+                    name,
+                    vendor: vendor || null,
+                    model: model || null,
+                    mgmt_ip: mgmtIp || null,
+                    rack: rack || null,
+                    u_position: uPosition || null,
+                    status: status || null,
+                    notes: notes || null,
+                    ports_count: portsCount,
+                });
+
+                await loadSiteDetails(site.id);
+                closeFormModal();
+            };
+        }
+    };
+
+    const openOnuEditForm = (onu) => {
+        if (!onu) {
+            return;
+        }
+        openFormModal({
+            eyebrow: "Edit ONU",
+            title: "Edit ONU",
+            content: renderOnuFormMarkup({
+                mode: "edit",
+                showCapacity: false,
+                name: onu.name || "ONU",
+                vendor: onu.vendor || "",
+                model: onu.model || "",
+                mgmtIp: onu.mgmt_ip || "",
+                rack: onu.rack || "",
+                uPosition: onu.u_position || "",
+                status: onu.status || "active",
+                notes: onu.notes || "",
+            }),
+        });
+        const cancelBtn = document.getElementById("onu-cancel");
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
+        }
+        const saveBtn = document.getElementById("onu-save");
+        if (saveBtn) {
+            saveBtn.onclick = async () => {
+                const name =
+                    document.getElementById("onu-name").value ||
+                    onu.name ||
+                    "ONU";
+                const vendor = document.getElementById("onu-vendor").value;
+                const model = document.getElementById("onu-model").value;
+                const mgmtIp = document.getElementById("onu-mgmt-ip").value;
+                const rack = document.getElementById("onu-rack").value;
+                const uPosition =
+                    document.getElementById("onu-u-position").value;
+                const status = document.getElementById("onu-status").value;
+                const notes = document.getElementById("onu-notes").value;
+                await api(`/api/onus/${onu.id}`, "PATCH", {
+                    name,
+                    vendor: vendor || null,
+                    model: model || null,
+                    mgmt_ip: mgmtIp || null,
+                    rack: rack || null,
+                    u_position: uPosition || null,
+                    status: status || null,
+                    notes: notes || null,
+                });
+                await loadSiteDetails(site.id);
+                closeFormModal();
+            };
+        }
+    };
+
     const addBtn = document.getElementById("odf-add-btn");
     if (addBtn) {
         addBtn.onclick = () => openOdfForm();
@@ -11271,6 +11639,11 @@ function renderSiteDetails(site) {
     const oltAddBtn = document.getElementById("olt-add-btn");
     if (oltAddBtn) {
         oltAddBtn.onclick = () => openOltForm();
+    }
+
+    const onuAddBtn = document.getElementById("onu-add-btn");
+    if (onuAddBtn) {
+        onuAddBtn.onclick = () => openOnuForm();
     }
 
     const odfEditButtons = detailsEl.querySelectorAll("[data-odf-edit]");
@@ -11297,11 +11670,23 @@ function renderSiteDetails(site) {
         };
     });
 
+    const onuEditButtons = detailsEl.querySelectorAll("[data-onu-edit]");
+    onuEditButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const onuId = Number(btn.getAttribute("data-onu-edit"));
+            const onu = onus.find((item) => item.id === onuId);
+            if (!onu) {
+                return;
+            }
+            openOnuEditForm(onu);
+        };
+    });
+
     const deleteBtn = document.getElementById("site-delete-btn");
     if (deleteBtn) {
         deleteBtn.onclick = async () => {
             const confirmed = await confirmDanger(
-                "Delete this site and its ODFs/OLTs?",
+                "Delete this site and its ODFs/OLTs/ONUs?",
             );
             if (!confirmed) {
                 return;
@@ -11326,6 +11711,14 @@ function renderSiteDetails(site) {
         btn.onclick = () => {
             const oltId = Number(btn.getAttribute("data-olt-cabinet"));
             openCabinetWithFocus("olt", oltId);
+        };
+    });
+
+    const onuButtons = detailsEl.querySelectorAll("[data-onu-cabinet]");
+    onuButtons.forEach((btn) => {
+        btn.onclick = () => {
+            const onuId = Number(btn.getAttribute("data-onu-cabinet"));
+            openCabinetWithFocus("onu", onuId);
         };
     });
 
@@ -11355,6 +11748,21 @@ function renderSiteDetails(site) {
                 return;
             }
             await api(`/api/olts/${oltId}`, "DELETE");
+            await loadSiteDetails(site.id);
+        };
+    });
+
+    const onuDeleteButtons = detailsEl.querySelectorAll("[data-onu-delete]");
+    onuDeleteButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const onuId = Number(btn.getAttribute("data-onu-delete"));
+            const confirmed = await confirmDanger(
+                "Delete this ONU and its ports?",
+            );
+            if (!confirmed) {
+                return;
+            }
+            await api(`/api/onus/${onuId}`, "DELETE");
             await loadSiteDetails(site.id);
         };
     });

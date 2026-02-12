@@ -1632,6 +1632,32 @@
       background: var(--port-ring);
       box-shadow: 0 0 8px var(--port-glow);
     }
+    .port--onu {
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #fff7ed, #fdba74);
+      border-color: #fb923c;
+      color: #7c2d12;
+    }
+    .port--onu .port-num {
+      color: #431407;
+      text-shadow: 0 1px 1px rgba(255, 255, 255, 0.45);
+    }
+    .port--onu::before {
+      border-color: #ea580c;
+      background: #1f2937;
+      box-shadow: 0 0 6px rgba(234, 88, 12, 0.5);
+    }
+    .port--onu::after {
+      content: "";
+      position: absolute;
+      bottom: 6px;
+      left: 6px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #ea580c;
+      box-shadow: 0 0 8px rgba(234, 88, 12, 0.5);
+    }
     .port--splitter {
       background: linear-gradient(145deg, #1e293b, #334155);
       border-color: #475569;
@@ -2344,6 +2370,9 @@
     .cabinet-section--olt {
       background: var(--surface);
     }
+    .cabinet-section--onu {
+      background: rgba(251, 146, 60, 0.08);
+    }
     .cabinet-section--cable {
       background: rgba(14, 116, 144, 0.08);
     }
@@ -2368,6 +2397,9 @@
       box-shadow: var(--shadow-soft);
     }
     .cabinet-card--olt {
+      background: var(--card-bg);
+    }
+    .cabinet-card--onu {
       background: var(--card-bg);
     }
     .cabinet-card--cable {
@@ -4161,7 +4193,7 @@
               <h4 class="section-title">Tips</h4>
               <ul class="help-list">
                 <li>Draw cable: click start, click route points, then click end.</li>
-                <li>Click ODF, OLT, or splitter ports to trace a path.</li>
+                <li>Click ODF, OLT, ONU, or splitter ports to trace a path.</li>
                 <li>Press Esc or right-click to cancel the active tool.</li>
                 <li>Use Clear to exit the current tool.</li>
               </ul>
@@ -4259,7 +4291,7 @@
               <div class="manual-card">
                 <div class="manual-card__title">3) Connect ports in cabinet view</div>
                 <div class="manual-card__desc">
-                  Open the cabinet view from a site or tower, then connect ODF/OLT ports
+                  Open the cabinet view from a site or tower, then connect ODF/OLT/ONU ports
                   by dragging between them.
                 </div>
                 <div class="manual-steps">
