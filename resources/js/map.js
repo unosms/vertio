@@ -132,6 +132,8 @@ let activeSidebarTool = "info";
 let clusterEventsBound = false;
 
 const MAX_MAP_ZOOM = 24;
+const DEFAULT_MAP_CENTER = [38.9968, 34.8021];
+const DEFAULT_MAP_ZOOM = 6;
 const DEFAULT_MERGE_THRESHOLDS = [
     { zoomMin: 0, zoomMax: 6, clusterRadiusPx: 90 },
     { zoomMin: 6, zoomMax: 10, clusterRadiusPx: 60 },
@@ -901,8 +903,8 @@ loadBasemapModeFromStorage();
 const map = new maplibregl.Map({
     container: "map",
     style: getBasemapStyle(basemapMode),
-    center: [35.84, 34.43],
-    zoom: 14,
+    center: DEFAULT_MAP_CENTER,
+    zoom: DEFAULT_MAP_ZOOM,
 });
 
 map.addControl(new maplibregl.NavigationControl(), "top-right");
@@ -4953,8 +4955,16 @@ function canAcceptConnection(type, id, otherType) {
     return !connections.some((conn) => conn.otherType === otherType);
 }
 
+function getSiteCabinetViewMode() {
+    const value = String(cabinetView || "").trim().toLowerCase();
+    if (value === "odf-cable" || value === "onu-olt") {
+        return value;
+    }
+    return "site";
+}
+
 function isOdfCableViewActive() {
-    return cabinetView === "odf-cable";
+    return getSiteCabinetViewMode() === "odf-cable";
 }
 
 function isOdfCableEndpointAllowed(type) {
@@ -6616,17 +6626,36 @@ function bindCabinetCollapseActions(container) {
     }
     container.dataset.cabinetCollapseBound = "true";
     container.addEventListener("click", (event) => {
-        const cableBtn = event.target.closest("[data-cable-toggle]");
-        if (cableBtn) {
+        const sectionBtn = event.target.closest("[data-cabinet-section-toggle]");
+        if (sectionBtn) {
             event.preventDefault();
             event.stopPropagation();
-            const card = cableBtn.closest(".cabinet-card--cable");
+            const section = sectionBtn.closest(".cabinet-section");
+            if (!section) {
+                return;
+            }
+            section.classList.toggle("is-collapsed");
+            const expanded = !section.classList.contains("is-collapsed");
+            sectionBtn.setAttribute(
+                "aria-expanded",
+                expanded ? "true" : "false",
+            );
+            schedulePortWireRender();
+            return;
+        }
+        const cardBtn = event.target.closest(
+            "[data-cabinet-card-toggle], [data-cable-toggle]",
+        );
+        if (cardBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            const card = cardBtn.closest(".cabinet-card");
             if (!card) {
                 return;
             }
             card.classList.toggle("is-collapsed");
             const expanded = !card.classList.contains("is-collapsed");
-            cableBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+            cardBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
             schedulePortWireRender();
             return;
         }
@@ -6641,6 +6670,25 @@ function bindCabinetCollapseActions(container) {
             group.classList.toggle("is-collapsed");
             const expanded = !group.classList.contains("is-collapsed");
             tubeBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+            schedulePortWireRender();
+            return;
+        }
+        const assignmentsBtn = event.target.closest(
+            "[data-splitter-customers-toggle]",
+        );
+        if (assignmentsBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            const panel = assignmentsBtn.closest(".splitter-customers");
+            if (!panel) {
+                return;
+            }
+            panel.classList.toggle("is-collapsed");
+            const expanded = !panel.classList.contains("is-collapsed");
+            assignmentsBtn.setAttribute(
+                "aria-expanded",
+                expanded ? "true" : "false",
+            );
             schedulePortWireRender();
         }
     });
@@ -7102,9 +7150,16 @@ function renderSplitterCustomerAssignments(splitter, options = {}) {
       <div class="splitter-customers">
         <div class="splitter-customers__head">
           <div class="splitter-customers__title">${escapeHtml(panelTitle)}</div>
-          <div class="splitter-customers__stats">
-            <span class="splitter-customers__stat splitter-customers__stat--assigned">Assigned ${assignedCount}</span>
-            <span class="splitter-customers__stat splitter-customers__stat--empty">Empty ${emptyCount}</span>
+          <div class="splitter-customers__controls">
+            <div class="splitter-customers__stats">
+              <span class="splitter-customers__stat splitter-customers__stat--assigned">Assigned ${assignedCount}</span>
+              <span class="splitter-customers__stat splitter-customers__stat--empty">Empty ${emptyCount}</span>
+            </div>
+            <button class="cabinet-toggle cabinet-toggle--mini splitter-customers__toggle" type="button" data-splitter-customers-toggle aria-expanded="true" title="Collapse assignments">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-chevron-down"></use>
+              </svg>
+            </button>
           </div>
         </div>
         <div class="splitter-customers__grid">
@@ -7199,6 +7254,11 @@ function renderOdfCabinetCard(odf) {
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Panels: ${trayCount} | Ports: ${portCount}</div>
             <button class="btn btn-inline" data-odf-tray-add="${odf.id}">Add Panel</button>
+            <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle aria-expanded="true" title="Collapse card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-chevron-down"></use>
+              </svg>
+            </button>
           </div>
         </div>
         <div class="cabinet-card__body">
@@ -7304,6 +7364,11 @@ function renderOltCabinetCard(olt) {
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Boards: ${boardCount} | Ports: ${portCount}</div>
             <button class="btn btn-inline" data-olt-board-add="${olt.id}">Add Board</button>
+            <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle aria-expanded="true" title="Collapse card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-chevron-down"></use>
+              </svg>
+            </button>
           </div>
         </div>
         <div class="cabinet-card__body">
@@ -7353,6 +7418,11 @@ function renderOnuCabinetCard(onu) {
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Ports: ${portCount}</div>
             <button class="btn btn-inline" data-onu-port-add="${onu.id}">Add Port</button>
+            <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle aria-expanded="true" title="Collapse card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-chevron-down"></use>
+              </svg>
+            </button>
           </div>
         </div>
         <div class="cabinet-card__body">
@@ -7484,7 +7554,7 @@ function renderCableCabinetCard(cable, options = {}) {
             <div class="cabinet-card__stats">Tubes: ${tubeCount} | Fibers: ${fibers.length}</div>
             ${dropButton}
             ${planButton}
-            <button class="cabinet-toggle" type="button" data-cable-toggle aria-expanded="true" title="Collapse cable">
+            <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle data-cable-toggle aria-expanded="true" title="Collapse cable">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#icon-chevron-down"></use>
               </svg>
@@ -7673,6 +7743,11 @@ function renderClosureCabinetCard(closure, labels) {
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Fibers: ${fibers.length}</div>
             <button class="btn btn-inline" data-closure-fiber-add="${closure.id}">Manage Fibers</button>
+            <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle aria-expanded="true" title="Collapse card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-chevron-down"></use>
+              </svg>
+            </button>
           </div>
         </div>
         <div class="cabinet-card__hint">Type: ${escapeHtml(typeInfo.label)} - ${escapeHtml(typeInfo.hint)}</div>
@@ -7980,7 +8055,15 @@ function renderCabinetWorkspace(options = {}) {
           </section>
         </aside>
         <div class="cabinet-workspace__main">
-          ${hint ? `<div class="cabinet-hint">${escapeHtml(hint)}</div>` : ""}
+          ${
+              hint
+                  ? `<div class="cabinet-hint">${escapeHtml(hint)}</div>`
+                  : ""
+          }
+          <div class="cabinet-view-actions">
+            <button class="btn btn-inline btn-ghost" type="button" data-cabinet-collapse-all>Collapse all</button>
+            <button class="btn btn-inline btn-ghost" type="button" data-cabinet-expand-all>Expand all</button>
+          </div>
           ${mainHtml}
         </div>
       </div>
@@ -8508,6 +8591,7 @@ function bindCabinetWorkspaceTools(contentEl) {
     if (!contentEl) {
         return;
     }
+    bindCabinetViewActions(contentEl);
     bindCabinetConnectAssistant(contentEl);
     bindCabinetNavigator(contentEl);
 }
@@ -8523,6 +8607,87 @@ function refreshCabinetWorkspaceTools() {
     }
     refreshCabinetConnectAssistant(contentEl);
     renderCabinetNavigatorList(contentEl);
+}
+
+function setCabinetCollapsedState(contentEl, collapsed) {
+    if (!contentEl) {
+        return;
+    }
+    const isCollapsed = !!collapsed;
+    contentEl.querySelectorAll("[data-cabinet-section-toggle]").forEach((btn) => {
+        const section = btn.closest(".cabinet-section");
+        if (!section) {
+            return;
+        }
+        section.classList.toggle("is-collapsed", isCollapsed);
+        btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+    });
+    contentEl
+        .querySelectorAll("[data-cabinet-card-toggle], [data-cable-toggle]")
+        .forEach((btn) => {
+            const card = btn.closest(".cabinet-card");
+            if (!card) {
+                return;
+            }
+            card.classList.toggle("is-collapsed", isCollapsed);
+            btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+        });
+    contentEl.querySelectorAll("[data-tube-toggle]").forEach((btn) => {
+        const group = btn.closest(".cabinet-fiber-group");
+        if (!group) {
+            return;
+        }
+        group.classList.toggle("is-collapsed", isCollapsed);
+        btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+    });
+    contentEl
+        .querySelectorAll("[data-splitter-customers-toggle]")
+        .forEach((btn) => {
+            const panel = btn.closest(".splitter-customers");
+            if (!panel) {
+                return;
+            }
+            panel.classList.toggle("is-collapsed", isCollapsed);
+            btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+        });
+    schedulePortWireRender();
+}
+
+function bindCabinetViewActions(contentEl) {
+    if (!contentEl || contentEl.dataset.cabinetViewActionsBound) {
+        return;
+    }
+    contentEl.dataset.cabinetViewActionsBound = "true";
+    const collapseAllBtn = contentEl.querySelector("[data-cabinet-collapse-all]");
+    const expandAllBtn = contentEl.querySelector("[data-cabinet-expand-all]");
+    if (collapseAllBtn) {
+        collapseAllBtn.onclick = () => setCabinetCollapsedState(contentEl, true);
+    }
+    if (expandAllBtn) {
+        expandAllBtn.onclick = () => setCabinetCollapsedState(contentEl, false);
+    }
+}
+
+function renderCabinetSection(title, count, bodyHtml, className = "") {
+    const sectionClass = ["cabinet-section", className].filter(Boolean).join(" ");
+    return `
+      <section class="${sectionClass}">
+        <div class="cabinet-section__head">
+          <h3>${escapeHtml(title)}</h3>
+          <div class="cabinet-section__controls">
+            <span class="chip">${count} total</span>
+            <button class="cabinet-toggle cabinet-toggle--mini cabinet-section__toggle" type="button" data-cabinet-section-toggle aria-expanded="true" title="Collapse section">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-chevron-down"></use>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="cabinet-section__body">
+          ${bodyHtml}
+        </div>
+      </section>
+    `;
 }
 
 function renderCabinetModal(site) {
@@ -8569,41 +8734,30 @@ function renderCabinetModal(site) {
         ? "cabinet-grid cabinet-grid--with-cables"
         : "cabinet-grid";
     const cableSection = cables.length
-        ? `
-        <section class="cabinet-section cabinet-section--cable">
-          <div class="cabinet-section__head">
-            <h3>Cable Terminations</h3>
-            <span class="chip">${cables.length} total</span>
-          </div>
-          ${cableCards}
-        </section>
-      `
+        ? renderCabinetSection(
+              "Cable Terminations",
+              cables.length,
+              cableCards,
+              "cabinet-section--cable",
+          )
         : "";
 
     const mainHtml = `
       <div class="${gridClass}">
         ${cableSection}
-        <section class="cabinet-section">
-          <div class="cabinet-section__head">
-            <h3>ODF Cabinets</h3>
-            <span class="chip">${odfs.length} total</span>
-          </div>
-          ${odfCards}
-        </section>
-        <section class="cabinet-section cabinet-section--olt">
-          <div class="cabinet-section__head">
-            <h3>OLT Frames</h3>
-            <span class="chip">${olts.length} total</span>
-          </div>
-          ${oltCards}
-        </section>
-        <section class="cabinet-section cabinet-section--onu">
-          <div class="cabinet-section__head">
-            <h3>ONUs</h3>
-            <span class="chip">${onus.length} total</span>
-          </div>
-          ${onuCards}
-        </section>
+        ${renderCabinetSection("ODF Cabinets", odfs.length, odfCards)}
+        ${renderCabinetSection(
+            "OLT Frames",
+            olts.length,
+            oltCards,
+            "cabinet-section--olt",
+        )}
+        ${renderCabinetSection(
+            "ONUs",
+            onus.length,
+            onuCards,
+            "cabinet-section--onu",
+        )}
       </div>
     `;
     contentEl.innerHTML = renderCabinetWorkspace({
@@ -8662,27 +8816,18 @@ function renderCableOdfCabinetModal(site) {
         ? "cabinet-grid cabinet-grid--odf-cable"
         : "cabinet-grid";
     const cableSection = cables.length
-        ? `
-        <section class="cabinet-section cabinet-section--cable">
-          <div class="cabinet-section__head">
-            <h3>Cable Terminations</h3>
-            <span class="chip">${cables.length} total</span>
-          </div>
-          ${cableCards}
-        </section>
-      `
+        ? renderCabinetSection(
+              "Cable Terminations",
+              cables.length,
+              cableCards,
+              "cabinet-section--cable",
+          )
         : "";
 
     const mainHtml = `
       <div class="${gridClass}">
         ${cableSection}
-        <section class="cabinet-section">
-          <div class="cabinet-section__head">
-            <h3>ODF Cabinets</h3>
-            <span class="chip">${odfs.length} total</span>
-          </div>
-          ${odfCards}
-        </section>
+        ${renderCabinetSection("ODF Cabinets", odfs.length, odfCards)}
       </div>
     `;
     contentEl.innerHTML = renderCabinetWorkspace({
@@ -8691,6 +8836,71 @@ function renderCableOdfCabinetModal(site) {
     });
 
     applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
+    clearCabinetWireScope();
+    clearCabinetWireObserver();
+    observeCabinetWires(contentEl);
+    armCabinetWireScope(contentEl);
+    bindCabinetWireScopes(contentEl);
+    bindCabinetSortHandlers(contentEl);
+    bindTraceHandlers(contentEl, { connectDrag: true });
+    bindCabinetPanelActions(contentEl, site);
+    bindCabinetCollapseActions(contentEl);
+    updatePortDragState();
+    bindCabinetWorkspaceTools(contentEl);
+    schedulePortWireRender();
+}
+
+function renderOnuOltCabinetModal(site) {
+    const modal = document.getElementById("cabinet-modal");
+    const titleEl = document.getElementById("cabinet-title");
+    const eyebrowEl = document.getElementById("cabinet-eyebrow");
+    const metaEl = document.getElementById("cabinet-meta");
+    const contentEl = document.getElementById("cabinet-content");
+    if (!modal || !titleEl || !metaEl || !contentEl || !site) {
+        return;
+    }
+
+    const olts = site.olts || [];
+    const onus = site.onus || [];
+    const oltCards = olts.length
+        ? olts.map((olt) => renderOltCabinetCard(olt)).join("")
+        : '<div class="small">No OLTs yet.</div>';
+    const onuCards = onus.length
+        ? onus.map((onu) => renderOnuCabinetCard(onu)).join("")
+        : '<div class="small">No ONUs yet.</div>';
+
+    titleEl.textContent = site.name || `Site ${site.id}`;
+    if (eyebrowEl) {
+        eyebrowEl.textContent = "OLT + ONU View";
+    }
+    metaEl.innerHTML = `
+      <div class="cabinet-meta__item">ID: ${site.id}</div>
+      <div class="cabinet-meta__item">Type: ${escapeHtml(site.type)}</div>
+      <div class="cabinet-meta__item">OLTs: ${olts.length}</div>
+      <div class="cabinet-meta__item">ONUs: ${onus.length}</div>
+    `;
+
+    const mainHtml = `
+      <div class="cabinet-grid">
+        ${renderCabinetSection(
+            "OLT Frames",
+            olts.length,
+            oltCards,
+            "cabinet-section--olt",
+        )}
+        ${renderCabinetSection(
+            "ONUs",
+            onus.length,
+            onuCards,
+            "cabinet-section--onu",
+        )}
+      </div>
+    `;
+    contentEl.innerHTML = renderCabinetWorkspace({
+        hint: "Focused site view for OLT and ONU assets. Drag between ports to connect, or use Connect Assistant.",
+        mainHtml,
+    });
+
     clearCabinetWireScope();
     clearCabinetWireObserver();
     observeCabinetWires(contentEl);
@@ -8771,27 +8981,23 @@ function renderTowerCabinetModal(tower) {
         ? "cabinet-grid cabinet-grid--cable-closure"
         : "cabinet-grid cabinet-grid--single";
     const cableSection = cables.length
-        ? `
-        <section class="cabinet-section cabinet-section--cable">
-          <div class="cabinet-section__head">
-            <h3>Passing Cables</h3>
-            <span class="chip">${cables.length} total</span>
-          </div>
-          ${cableCards}
-        </section>
-      `
+        ? renderCabinetSection(
+              "Passing Cables",
+              cables.length,
+              cableCards,
+              "cabinet-section--cable",
+          )
         : "";
 
     const mainHtml = `
       <div class="${gridClass}">
         ${cableSection}
-        <section class="cabinet-section cabinet-section--closure">
-          <div class="cabinet-section__head">
-            <h3>Tower Boxes</h3>
-            <span class="chip">${closures.length} total</span>
-          </div>
-          ${cardsHtml}
-        </section>
+        ${renderCabinetSection(
+            "Tower Boxes",
+            closures.length,
+            cardsHtml,
+            "cabinet-section--closure",
+        )}
       </div>
     `;
     contentEl.innerHTML = renderCabinetWorkspace({
@@ -8866,27 +9072,23 @@ function renderManholeCabinetModal(manhole) {
         ? "cabinet-grid cabinet-grid--cable-closure"
         : "cabinet-grid cabinet-grid--single";
     const cableSection = cables.length
-        ? `
-        <section class="cabinet-section cabinet-section--cable">
-          <div class="cabinet-section__head">
-            <h3>Passing Cables</h3>
-            <span class="chip">${cables.length} total</span>
-          </div>
-          ${cableCards}
-        </section>
-      `
+        ? renderCabinetSection(
+              "Passing Cables",
+              cables.length,
+              cableCards,
+              "cabinet-section--cable",
+          )
         : "";
 
     const mainHtml = `
       <div class="${gridClass}">
         ${cableSection}
-        <section class="cabinet-section cabinet-section--closure">
-          <div class="cabinet-section__head">
-            <h3>Manhole Closures</h3>
-            <span class="chip">${closures.length} total</span>
-          </div>
-          ${cardsHtml}
-        </section>
+        ${renderCabinetSection(
+            "Manhole Closures",
+            closures.length,
+            cardsHtml,
+            "cabinet-section--closure",
+        )}
       </div>
     `;
     contentEl.innerHTML = renderCabinetWorkspace({
@@ -8963,27 +9165,23 @@ function renderBuildingCabinetModal(building) {
         ? "cabinet-grid cabinet-grid--cable-closure"
         : "cabinet-grid cabinet-grid--single";
     const cableSection = cables.length
-        ? `
-        <section class="cabinet-section cabinet-section--cable">
-          <div class="cabinet-section__head">
-            <h3>Passing Cables</h3>
-            <span class="chip">${cables.length} total</span>
-          </div>
-          ${cableCards}
-        </section>
-      `
+        ? renderCabinetSection(
+              "Passing Cables",
+              cables.length,
+              cableCards,
+              "cabinet-section--cable",
+          )
         : "";
 
     const mainHtml = `
       <div class="${gridClass}">
         ${cableSection}
-        <section class="cabinet-section cabinet-section--closure">
-          <div class="cabinet-section__head">
-            <h3>Building Boxes</h3>
-            <span class="chip">${closures.length} total</span>
-          </div>
-          ${cardsHtml}
-        </section>
+        ${renderCabinetSection(
+            "Building Boxes",
+            closures.length,
+            cardsHtml,
+            "cabinet-section--closure",
+        )}
       </div>
     `;
     contentEl.innerHTML = renderCabinetWorkspace({
@@ -9052,10 +9250,12 @@ function openCabinetWithFocus(type, id) {
 }
 
 function openCabinetModal(data, mode = "site") {
-    const target =
-        data || (mode === "site" ? currentSite : null);
+    const isSiteMode =
+        mode === "site" || mode === "odf-cable" || mode === "onu-olt";
+    const target = data || (isSiteMode ? currentSite : null);
     if (!target) return;
-    const resolvedMode = mode === "odf-cable" ? "site" : mode;
+    const resolvedMode =
+        mode === "odf-cable" || mode === "onu-olt" ? "site" : mode;
     setActiveCabinetContext(resolvedMode, target.id);
     logUiEvent("cabinet_open", {
         assetType: resolvedMode,
@@ -9072,6 +9272,8 @@ function openCabinetModal(data, mode = "site") {
         renderBuildingCabinetModal(target);
     } else if (mode === "odf-cable") {
         renderCableOdfCabinetModal(target);
+    } else if (mode === "onu-olt") {
+        renderOnuOltCabinetModal(target);
     } else {
         renderCabinetModal(target);
     }
@@ -9123,7 +9325,7 @@ function getCabinetReopenData() {
         return { data: currentBuilding, mode: "building" };
     }
     if (currentSite) {
-        const mode = cabinetView === "odf-cable" ? "odf-cable" : "site";
+        const mode = getSiteCabinetViewMode();
         return { data: currentSite, mode };
     }
     return null;
@@ -10711,7 +10913,7 @@ function openCurrentCabinetModal() {
         return;
     }
     if (currentSite) {
-        const mode = cabinetView === "odf-cable" ? "odf-cable" : "site";
+        const mode = getSiteCabinetViewMode();
         openCabinetModal(currentSite, mode);
     }
 }
@@ -12119,6 +12321,7 @@ function renderSiteDetails(site) {
         <div class="details-actions-inline">
           <a class="btn btn-ghost" id="site-cabinet-page" href="/cabinet/${site.id}" target="_blank" rel="noopener">Cabinet Page</a>
           <a class="btn btn-ghost" id="site-odf-cable-page" href="/cabinet/${site.id}/odf-cable" target="_blank" rel="noopener">ODF + Cable</a>
+          <a class="btn btn-ghost" id="site-onu-olt-page" href="/cabinet/${site.id}/onu-olt" target="_blank" rel="noopener">OLT + ONU</a>
         </div>
       </div>
       <div class="odf-meta">
@@ -16174,7 +16377,7 @@ map.on("load", async () => {
             await loadManholeCabinet(cabinetAssetId);
         } else {
             await loadSiteDetails(cabinetAssetId);
-            const mode = cabinetView === "odf-cable" ? "odf-cable" : "site";
+            const mode = getSiteCabinetViewMode();
             openCabinetModal(currentSite, mode);
         }
     }

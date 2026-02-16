@@ -30,6 +30,8 @@ function createSearchController({
 
     let searchDebounce = null;
     let searchMarker = null;
+    let searchMarkerTimer = null;
+    let markerDismissBound = false;
     let searchToken = 0;
     let searchResults = [];
 
@@ -76,9 +78,47 @@ function createSearchController({
         resultsEl.classList.remove("is-open");
     }
 
+    function clearSearchMarker() {
+        if (searchMarkerTimer) {
+            window.clearTimeout(searchMarkerTimer);
+            searchMarkerTimer = null;
+        }
+        if (searchMarker) {
+            searchMarker.remove();
+            searchMarker = null;
+        }
+    }
+
+    function scheduleSearchMarkerClear(delayMs = 6000) {
+        if (searchMarkerTimer) {
+            window.clearTimeout(searchMarkerTimer);
+        }
+        searchMarkerTimer = window.setTimeout(() => {
+            clearSearchMarker();
+        }, delayMs);
+    }
+
+    function bindMarkerDismissHandlers() {
+        if (!map || markerDismissBound) {
+            return;
+        }
+        markerDismissBound = true;
+        const dismiss = () => clearSearchMarker();
+        [
+            "dragstart",
+            "zoomstart",
+            "rotatestart",
+            "pitchstart",
+            "click",
+        ].forEach((eventName) => {
+            map.on(eventName, dismiss);
+        });
+    }
+
     function setSearchMarker(lng, lat) {
         if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
         if (!maplibregl || !map || !markerColor) return;
+        bindMarkerDismissHandlers();
         if (!searchMarker) {
             searchMarker = new maplibregl.Marker({ color: markerColor });
         }
@@ -97,6 +137,16 @@ function createSearchController({
                 zoom: Math.max(map.getZoom(), 16),
             });
             setSearchMarker(lng, lat);
+            let autoClearArmed = false;
+            const armAutoClear = () => {
+                if (autoClearArmed) {
+                    return;
+                }
+                autoClearArmed = true;
+                scheduleSearchMarkerClear(3200);
+            };
+            map.once("moveend", armAutoClear);
+            window.setTimeout(armAutoClear, 1700);
         }
         if (onSelectResult) {
             try {
@@ -164,6 +214,7 @@ function createSearchController({
         const query = input.value.trim();
         if (!query) {
             clearSearchResults();
+            clearSearchMarker();
             return;
         }
         if (searchDebounce) {
@@ -185,6 +236,7 @@ function createSearchController({
         }
         if (event.key === "Escape") {
             clearSearchResults();
+            clearSearchMarker();
         }
     });
 
