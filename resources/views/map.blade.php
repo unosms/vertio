@@ -1718,6 +1718,9 @@
     }
     .odf-port.traceable { cursor:pointer; }
     .odf-port.traceable:hover { box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.4); }
+    .odf-port.is-jump-target-port {
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.42);
+    }
     .odf-port[draggable="true"] { cursor: grab; }
     .odf-port.port-dragging { opacity: 0.6; border-style: dashed; }
     .odf-port.port-drop-target { border-color: var(--accent-2); box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25); }
@@ -2335,6 +2338,116 @@
       overflow: auto;
     }
     #cabinet-content { position: relative; }
+    .cabinet-workspace {
+      display: grid;
+      grid-template-columns: minmax(280px, 320px) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    .cabinet-workspace__tools {
+      position: sticky;
+      top: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: calc(100vh - 180px);
+      overflow: auto;
+      padding-right: 4px;
+    }
+    .cabinet-workspace__main { min-width: 0; }
+    .cabinet-tool-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--card-bg);
+      box-shadow: var(--shadow-soft);
+    }
+    .cabinet-tool-card__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cabinet-tool-card__head h3 {
+      margin: 0;
+      font-size: 12px;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+    .cabinet-assistant__field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cabinet-assistant__field .btn {
+      margin: 0;
+      width: auto;
+      align-self: flex-start;
+    }
+    .cabinet-assistant__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .cabinet-assistant__actions .btn {
+      margin: 0;
+      width: auto;
+    }
+    .cabinet-nav__list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 320px;
+      overflow: auto;
+      padding-right: 2px;
+    }
+    .cabinet-nav__item {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      column-gap: 8px;
+      width: 100%;
+      text-align: left;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 8px;
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+    }
+    .cabinet-nav__item:hover {
+      border-color: rgba(15, 118, 110, 0.55);
+      box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
+      transform: translateY(-1px);
+    }
+    .cabinet-nav__item.is-active {
+      border-color: rgba(37, 99, 235, 0.6);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+      background: rgba(37, 99, 235, 0.08);
+    }
+    .cabinet-nav__tag {
+      font-size: 9px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      padding: 3px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--chip-bg);
+      color: var(--chip-text);
+      font-weight: 700;
+    }
+    .cabinet-nav__label {
+      font-size: 12px;
+      color: var(--text);
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
     .cabinet-hint {
       font-size: 11px;
       color: var(--muted);
@@ -2396,6 +2509,10 @@
       border-radius: 16px;
       padding: 14px;
       box-shadow: var(--shadow-soft);
+    }
+    .cabinet-card.is-jump-target {
+      border-color: rgba(37, 99, 235, 0.6);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18), var(--shadow-soft);
     }
     .cabinet-card--olt {
       background: var(--card-bg);
@@ -2578,6 +2695,15 @@
       to { opacity: 1; transform: translateY(0); }
     }
     @media (max-width: 980px) {
+      .cabinet-workspace {
+        grid-template-columns: 1fr;
+      }
+      .cabinet-workspace__tools {
+        position: static;
+        max-height: none;
+        overflow: visible;
+        padding-right: 0;
+      }
       .cabinet-grid { grid-template-columns: 1fr; }
       .cabinet-closure__sections { grid-template-columns: 1fr; }
       .cabinet-modal__panel {

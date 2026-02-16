@@ -70,6 +70,12 @@ let cabinetWireObserver = null;
 let cabinetPointer = null;
 let cabinetSortDrag = null;
 let lastPointerDown = null;
+let cabinetAssistantSourceKey = "";
+let cabinetAssistantTargetKey = "";
+let cabinetAssistantFilter = "";
+let cabinetNavigatorFilter = "";
+let cabinetNavigatorActiveKey = "";
+let cabinetJumpHighlightTimer = null;
 let moveDrag = null;
 let pendingCableJob = null;
 let cableJobQueue = [];
@@ -4547,6 +4553,7 @@ function setSiteConnections(connections) {
     updateConnectionIndex(siteConnections);
     fiberPowerCache = new Map();
     updatePortDragState();
+    refreshCabinetWorkspaceTools();
     schedulePortWireRender();
 }
 
@@ -7625,6 +7632,596 @@ async function openSplitterOutputConfig(closureId, splitterId) {
     }
 }
 
+function renderCabinetWorkspace(options = {}) {
+    const hint = String(options.hint || "").trim();
+    const mainHtml = options.mainHtml || "";
+    return `
+      <div class="cabinet-workspace">
+        <aside class="cabinet-workspace__tools">
+          <section class="cabinet-tool-card">
+            <div class="cabinet-tool-card__head">
+              <h3>Connect Assistant</h3>
+              <span class="chip">Click + drag</span>
+            </div>
+            <div class="small">Pick source and target ports, then connect. Drag-and-connect is still enabled in the cabinet.</div>
+            <div class="cabinet-assistant__field">
+              <label class="form-label" for="cabinet-connect-filter">Filter ports</label>
+              <input id="cabinet-connect-filter" type="search" placeholder="Search by device or port" />
+            </div>
+            <div class="cabinet-assistant__field">
+              <label class="form-label" for="cabinet-connect-source">Source port</label>
+              <select id="cabinet-connect-source"></select>
+              <button class="btn btn-inline btn-ghost" type="button" data-cabinet-connect-jump-source>Jump to source</button>
+            </div>
+            <div class="cabinet-assistant__field">
+              <label class="form-label" for="cabinet-connect-target">Target port</label>
+              <select id="cabinet-connect-target"></select>
+              <button class="btn btn-inline btn-ghost" type="button" data-cabinet-connect-jump-target>Jump to target</button>
+            </div>
+            <div class="cabinet-assistant__actions">
+              <button class="btn btn-inline" type="button" data-cabinet-connect-run>Connect selected</button>
+              <button class="btn btn-inline btn-ghost" type="button" data-cabinet-connect-clear>Clear</button>
+            </div>
+            <div class="chip" data-connect-status>No port selected.</div>
+          </section>
+          <section class="cabinet-tool-card">
+            <div class="cabinet-tool-card__head">
+              <h3>Device Navigator</h3>
+              <span class="chip">Quick jump</span>
+            </div>
+            <div class="cabinet-assistant__field">
+              <label class="form-label" for="cabinet-navigator-search">Find device</label>
+              <input id="cabinet-navigator-search" type="search" placeholder="Search OLT, ONU, ODF, box..." />
+            </div>
+            <div class="cabinet-nav__list" id="cabinet-navigator-list"></div>
+          </section>
+        </aside>
+        <div class="cabinet-workspace__main">
+          ${hint ? `<div class="cabinet-hint">${escapeHtml(hint)}</div>` : ""}
+          ${mainHtml}
+        </div>
+      </div>
+    `;
+}
+
+function getCabinetCardNavigatorMeta(card) {
+    if (!card || !card.dataset) {
+        return null;
+    }
+    const idFrom = (value) => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : null;
+    };
+    const oltId = idFrom(card.dataset.cabinetOltId);
+    const onuId = idFrom(card.dataset.cabinetOnuId);
+    const odfId = idFrom(card.dataset.cabinetOdfId);
+    const closureId = idFrom(card.dataset.closureId);
+    const cableId = idFrom(card.dataset.cableId);
+
+    let kind = "";
+    let id = null;
+    if (oltId !== null) {
+        kind = "olt";
+        id = oltId;
+    } else if (onuId !== null) {
+        kind = "onu";
+        id = onuId;
+    } else if (odfId !== null) {
+        kind = "odf";
+        id = odfId;
+    } else if (closureId !== null) {
+        kind = "closure";
+        id = closureId;
+    } else if (cableId !== null) {
+        kind = "cable";
+        id = cableId;
+    } else {
+        return null;
+    }
+
+    const typeLabels = {
+        olt: "OLT",
+        onu: "ONU",
+        odf: "ODF",
+        closure: "BOX",
+        cable: "CABLE",
+    };
+    const kindLabel = typeLabels[kind] || "ASSET";
+    const titleText =
+        card.querySelector(".cabinet-card__title")?.textContent
+            ?.replace(/\s+/g, " ")
+            .trim() || `${kindLabel} ${id}`;
+    const key = `${kind}:${id}`;
+    return {
+        key,
+        id,
+        kind,
+        kindLabel,
+        title: titleText,
+        search: `${kindLabel} ${titleText} ${id}`.toLowerCase(),
+        node: card,
+    };
+}
+
+function getCabinetNavigatorItems(contentEl) {
+    if (!contentEl) {
+        return [];
+    }
+    const order = {
+        olt: 1,
+        onu: 2,
+        odf: 3,
+        closure: 4,
+        cable: 5,
+    };
+    return Array.from(contentEl.querySelectorAll(".cabinet-card"))
+        .map((card) => getCabinetCardNavigatorMeta(card))
+        .filter(Boolean)
+        .sort((a, b) => {
+            const aOrder = order[a.kind] || 99;
+            const bOrder = order[b.kind] || 99;
+            if (aOrder !== bOrder) {
+                return aOrder - bOrder;
+            }
+            return a.title.localeCompare(b.title);
+        });
+}
+
+function renderCabinetNavigatorList(contentEl) {
+    if (!contentEl) {
+        return;
+    }
+    const listEl = contentEl.querySelector("#cabinet-navigator-list");
+    if (!listEl) {
+        return;
+    }
+    const query = String(cabinetNavigatorFilter || "").trim().toLowerCase();
+    const items = getCabinetNavigatorItems(contentEl).filter((item) =>
+        query ? item.search.includes(query) : true,
+    );
+    if (!items.length) {
+        listEl.innerHTML = '<div class="small">No matching devices.</div>';
+        return;
+    }
+    listEl.innerHTML = items
+        .map((item) => {
+            const activeClass =
+                item.key === cabinetNavigatorActiveKey ? " is-active" : "";
+            return `<button class="cabinet-nav__item${activeClass}" type="button" data-nav-key="${escapeHtml(item.key)}">
+              <span class="cabinet-nav__tag">${escapeHtml(item.kindLabel)}</span>
+              <span class="cabinet-nav__label">${escapeHtml(item.title)}</span>
+            </button>`;
+        })
+        .join("");
+}
+
+function highlightCabinetJumpTarget(node) {
+    if (!node) {
+        return;
+    }
+    const contentEl = document.getElementById("cabinet-content");
+    if (contentEl) {
+        contentEl
+            .querySelectorAll(".cabinet-card.is-jump-target")
+            .forEach((card) => card.classList.remove("is-jump-target"));
+    }
+    node.classList.add("is-jump-target");
+    if (cabinetJumpHighlightTimer) {
+        window.clearTimeout(cabinetJumpHighlightTimer);
+    }
+    cabinetJumpHighlightTimer = window.setTimeout(() => {
+        node.classList.remove("is-jump-target");
+        cabinetJumpHighlightTimer = null;
+    }, 1400);
+}
+
+function bindCabinetNavigator(contentEl) {
+    if (!contentEl) {
+        return;
+    }
+    const searchInput = contentEl.querySelector("#cabinet-navigator-search");
+    const listEl = contentEl.querySelector("#cabinet-navigator-list");
+    if (!searchInput || !listEl) {
+        return;
+    }
+    searchInput.value = cabinetNavigatorFilter;
+    searchInput.oninput = () => {
+        cabinetNavigatorFilter = searchInput.value || "";
+        renderCabinetNavigatorList(contentEl);
+    };
+    listEl.onclick = (event) => {
+        const btn = event.target?.closest?.("[data-nav-key]");
+        if (!btn || !listEl.contains(btn)) {
+            return;
+        }
+        const key = btn.getAttribute("data-nav-key");
+        if (!key) {
+            return;
+        }
+        const item = getCabinetNavigatorItems(contentEl).find(
+            (entry) => entry.key === key,
+        );
+        if (!item?.node) {
+            return;
+        }
+        cabinetNavigatorActiveKey = key;
+        renderCabinetNavigatorList(contentEl);
+        item.node.scrollIntoView({ behavior: "smooth", block: "center" });
+        highlightCabinetJumpTarget(item.node);
+    };
+    renderCabinetNavigatorList(contentEl);
+}
+
+function buildCabinetAssistantEndpoints(contentEl) {
+    if (!contentEl) {
+        return { list: [], byKey: new Map() };
+    }
+    const list = [];
+    const byKey = new Map();
+    const seen = new Set();
+    const nodes = contentEl.querySelectorAll(
+        ".odf-port[data-trace-type][data-trace-id]",
+    );
+    nodes.forEach((node) => {
+        const data = getPortData(node);
+        if (!data || !isConnectableType(data.type) || !Number.isFinite(data.id)) {
+            return;
+        }
+        if (isOdfCableViewActive() && !isOdfCableEndpointAllowed(data.type)) {
+            return;
+        }
+        const key = portKey(data.type, data.id);
+        if (seen.has(key)) {
+            return;
+        }
+        seen.add(key);
+        const traceLabel =
+            data.label ||
+            node.getAttribute("data-trace-label") ||
+            `${data.type} ${data.id}`;
+        const cardTitle =
+            node.closest(".cabinet-card")
+                ?.querySelector(".cabinet-card__title")
+                ?.textContent?.replace(/\s+/g, " ")
+                .trim() || "";
+        const label = cardTitle
+            ? `${cardTitle} - ${traceLabel}`
+            : traceLabel;
+        const endpoint = {
+            ...data,
+            key,
+            label,
+            traceLabel,
+            node,
+            search: `${label} ${data.type} ${data.id}`.toLowerCase(),
+        };
+        list.push(endpoint);
+        byKey.set(key, endpoint);
+    });
+    list.sort((a, b) => a.label.localeCompare(b.label));
+    return { list, byKey };
+}
+
+function isAssistantEndpointAllowed(source, target) {
+    if (!source || !target || !source.type || !target.type) {
+        return false;
+    }
+    if (source.type === target.type && source.id === target.id) {
+        return false;
+    }
+    if (isOdfCableViewActive() && !isOdfCablePairAllowed(source.type, target.type)) {
+        return false;
+    }
+    const scopeError = getFiberConnectionScopeError(source, target);
+    if (scopeError && !canAutoAssignFiber(source, target)) {
+        return false;
+    }
+    if (
+        source.closureId &&
+        target.closureId &&
+        source.closureId !== target.closureId
+    ) {
+        return false;
+    }
+    if (!canAcceptConnection(source.type, source.id, target.type)) {
+        return false;
+    }
+    if (!canAcceptConnection(target.type, target.id, source.type)) {
+        return false;
+    }
+    if (source.type === "FIBER" && target.type === "FIBER") {
+        const closureId = source.closureId || target.closureId;
+        if (closureId) {
+            const rule = getClosureRuleById(closureId);
+            if (!rule.allowSplice) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+function setSelectOptions(selectEl, options, placeholderText, selectedValue) {
+    if (!selectEl) {
+        return "";
+    }
+    const fragment = document.createDocumentFragment();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = placeholderText;
+    fragment.appendChild(placeholder);
+    (options || []).forEach((entry) => {
+        const option = document.createElement("option");
+        option.value = entry.value;
+        option.textContent = entry.label;
+        fragment.appendChild(option);
+    });
+    selectEl.innerHTML = "";
+    selectEl.appendChild(fragment);
+    const hasSelected = (options || []).some(
+        (entry) => entry.value === selectedValue,
+    );
+    selectEl.value = hasSelected ? selectedValue : "";
+    return selectEl.value || "";
+}
+
+function scrollToCabinetEndpoint(contentEl, endpoint) {
+    if (!contentEl || !endpoint) {
+        return;
+    }
+    const selector = `.odf-port[data-trace-type="${endpoint.type}"][data-trace-id="${endpoint.id}"]`;
+    const node = contentEl.querySelector(selector);
+    if (!node) {
+        return;
+    }
+    node.scrollIntoView({ behavior: "smooth", block: "center" });
+    node.classList.add("is-jump-target-port");
+    window.setTimeout(() => {
+        node.classList.remove("is-jump-target-port");
+    }, 1200);
+}
+
+function refreshCabinetConnectAssistant(contentEl) {
+    if (!contentEl) {
+        return;
+    }
+    const filterInput = contentEl.querySelector("#cabinet-connect-filter");
+    const sourceSelect = contentEl.querySelector("#cabinet-connect-source");
+    const targetSelect = contentEl.querySelector("#cabinet-connect-target");
+    const sourceJumpBtn = contentEl.querySelector(
+        "[data-cabinet-connect-jump-source]",
+    );
+    const targetJumpBtn = contentEl.querySelector(
+        "[data-cabinet-connect-jump-target]",
+    );
+    const runBtn = contentEl.querySelector("[data-cabinet-connect-run]");
+    const statusEl = contentEl.querySelector("[data-connect-status]");
+    if (!sourceSelect || !targetSelect) {
+        return;
+    }
+    if (filterInput && filterInput.value !== cabinetAssistantFilter) {
+        filterInput.value = cabinetAssistantFilter;
+    }
+
+    const query = String(cabinetAssistantFilter || "").trim().toLowerCase();
+    const { list, byKey } = buildCabinetAssistantEndpoints(contentEl);
+    const sourceCandidates = list.filter((entry) => {
+        if (!canSelectEndpoint(entry.type, entry.id)) {
+            return false;
+        }
+        return query ? entry.search.includes(query) : true;
+    });
+
+    let nextSourceKey = cabinetAssistantSourceKey || "";
+    if (!nextSourceKey && pendingConnection) {
+        const pendingKey = portKey(pendingConnection.type, pendingConnection.id);
+        if (sourceCandidates.some((entry) => entry.key === pendingKey)) {
+            nextSourceKey = pendingKey;
+        }
+    }
+    nextSourceKey = setSelectOptions(
+        sourceSelect,
+        sourceCandidates.map((entry) => ({
+            value: entry.key,
+            label: entry.label,
+        })),
+        sourceCandidates.length
+            ? "Choose source port"
+            : "No available source ports",
+        nextSourceKey,
+    );
+    cabinetAssistantSourceKey = nextSourceKey;
+    const selectedSource = byKey.get(cabinetAssistantSourceKey) || null;
+
+    const targetCandidates = selectedSource
+        ? list.filter((entry) => {
+              if (!isAssistantEndpointAllowed(selectedSource, entry)) {
+                  return false;
+              }
+              return query ? entry.search.includes(query) : true;
+          })
+        : [];
+    const nextTargetKey = setSelectOptions(
+        targetSelect,
+        targetCandidates.map((entry) => ({
+            value: entry.key,
+            label: entry.label,
+        })),
+        selectedSource
+            ? targetCandidates.length
+                ? "Choose target port"
+                : "No valid target ports"
+            : "Choose source first",
+        cabinetAssistantTargetKey,
+    );
+    cabinetAssistantTargetKey = nextTargetKey;
+    const selectedTarget = byKey.get(cabinetAssistantTargetKey) || null;
+
+    if (runBtn) {
+        runBtn.disabled = !(selectedSource && selectedTarget);
+    }
+    if (sourceJumpBtn) {
+        sourceJumpBtn.disabled = !selectedSource;
+    }
+    if (targetJumpBtn) {
+        targetJumpBtn.disabled = !selectedTarget;
+    }
+    if (statusEl) {
+        if (!selectedSource && !sourceCandidates.length) {
+            statusEl.textContent =
+                "No source ports are available. Disconnect or free a port first.";
+        } else if (!selectedSource) {
+            statusEl.textContent =
+                "Pick source and target ports, or drag directly between ports.";
+        } else if (!selectedTarget) {
+            statusEl.textContent = `Source: ${formatEndpointLabel(
+                selectedSource.type,
+                selectedSource.id,
+                selectedSource.traceLabel,
+            )}`;
+        } else {
+            statusEl.textContent = `Ready: ${formatEndpointLabel(
+                selectedSource.type,
+                selectedSource.id,
+                selectedSource.traceLabel,
+            )} -> ${formatEndpointLabel(
+                selectedTarget.type,
+                selectedTarget.id,
+                selectedTarget.traceLabel,
+            )}`;
+        }
+    }
+}
+
+function bindCabinetConnectAssistant(contentEl) {
+    if (!contentEl) {
+        return;
+    }
+    const filterInput = contentEl.querySelector("#cabinet-connect-filter");
+    const sourceSelect = contentEl.querySelector("#cabinet-connect-source");
+    const targetSelect = contentEl.querySelector("#cabinet-connect-target");
+    const sourceJumpBtn = contentEl.querySelector(
+        "[data-cabinet-connect-jump-source]",
+    );
+    const targetJumpBtn = contentEl.querySelector(
+        "[data-cabinet-connect-jump-target]",
+    );
+    const runBtn = contentEl.querySelector("[data-cabinet-connect-run]");
+    const clearBtn = contentEl.querySelector("[data-cabinet-connect-clear]");
+    if (!sourceSelect || !targetSelect || !runBtn || !clearBtn) {
+        return;
+    }
+
+    if (filterInput) {
+        filterInput.value = cabinetAssistantFilter;
+        filterInput.oninput = () => {
+            cabinetAssistantFilter = filterInput.value || "";
+            refreshCabinetConnectAssistant(contentEl);
+        };
+    }
+
+    sourceSelect.onchange = () => {
+        cabinetAssistantSourceKey = sourceSelect.value || "";
+        cabinetAssistantTargetKey = "";
+        clearPendingConnection();
+        refreshCabinetConnectAssistant(contentEl);
+    };
+    targetSelect.onchange = () => {
+        cabinetAssistantTargetKey = targetSelect.value || "";
+        refreshCabinetConnectAssistant(contentEl);
+    };
+
+    if (sourceJumpBtn) {
+        sourceJumpBtn.onclick = () => {
+            const { byKey } = buildCabinetAssistantEndpoints(contentEl);
+            const endpoint = byKey.get(cabinetAssistantSourceKey);
+            if (!endpoint) {
+                return;
+            }
+            scrollToCabinetEndpoint(contentEl, endpoint);
+        };
+    }
+    if (targetJumpBtn) {
+        targetJumpBtn.onclick = () => {
+            const { byKey } = buildCabinetAssistantEndpoints(contentEl);
+            const endpoint = byKey.get(cabinetAssistantTargetKey);
+            if (!endpoint) {
+                return;
+            }
+            scrollToCabinetEndpoint(contentEl, endpoint);
+        };
+    }
+
+    clearBtn.onclick = () => {
+        cabinetAssistantSourceKey = "";
+        cabinetAssistantTargetKey = "";
+        clearPendingConnection();
+        refreshCabinetConnectAssistant(contentEl);
+    };
+
+    runBtn.onclick = async () => {
+        const { byKey } = buildCabinetAssistantEndpoints(contentEl);
+        const source = byKey.get(cabinetAssistantSourceKey);
+        const target = byKey.get(cabinetAssistantTargetKey);
+        if (!source || !target) {
+            refreshCabinetConnectAssistant(contentEl);
+            return;
+        }
+        const originalLabel = runBtn.textContent;
+        runBtn.disabled = true;
+        runBtn.textContent = "Connecting...";
+        try {
+            clearPendingConnection();
+            await handleConnectClick(
+                source.type,
+                source.id,
+                source.traceLabel,
+                source.closureId,
+            );
+            if (
+                !pendingConnection ||
+                pendingConnection.type !== source.type ||
+                pendingConnection.id !== source.id
+            ) {
+                return;
+            }
+            await handleConnectClick(
+                target.type,
+                target.id,
+                target.traceLabel,
+                target.closureId,
+            );
+            cabinetAssistantTargetKey = "";
+        } finally {
+            runBtn.textContent = originalLabel;
+            refreshCabinetConnectAssistant(contentEl);
+        }
+    };
+
+    refreshCabinetConnectAssistant(contentEl);
+}
+
+function bindCabinetWorkspaceTools(contentEl) {
+    if (!contentEl) {
+        return;
+    }
+    bindCabinetConnectAssistant(contentEl);
+    bindCabinetNavigator(contentEl);
+}
+
+function refreshCabinetWorkspaceTools() {
+    const contentEl = document.getElementById("cabinet-content");
+    if (!contentEl) {
+        return;
+    }
+    const navSearchInput = contentEl.querySelector("#cabinet-navigator-search");
+    if (navSearchInput && navSearchInput.value !== cabinetNavigatorFilter) {
+        navSearchInput.value = cabinetNavigatorFilter;
+    }
+    refreshCabinetConnectAssistant(contentEl);
+    renderCabinetNavigatorList(contentEl);
+}
+
 function renderCabinetModal(site) {
     const modal = document.getElementById("cabinet-modal");
     const titleEl = document.getElementById("cabinet-title");
@@ -7680,8 +8277,7 @@ function renderCabinetModal(site) {
       `
         : "";
 
-    contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a panel or board header to reorder. Drag a port or fiber onto another to connect. Right-click a connected port to disconnect.</div>
+    const mainHtml = `
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section">
@@ -7707,6 +8303,10 @@ function renderCabinetModal(site) {
         </section>
       </div>
     `;
+    contentEl.innerHTML = renderCabinetWorkspace({
+        hint: "Drag panel headers to reorder. Drag between ports to connect, or use Connect Assistant for distant devices. Right-click a connected port to disconnect.",
+        mainHtml,
+    });
 
     applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
     clearCabinetWireScope();
@@ -7721,6 +8321,7 @@ function renderCabinetModal(site) {
     bindCableTraceHandlers(contentEl);
     void hydrateCableTraceRows(contentEl);
     updatePortDragState();
+    bindCabinetWorkspaceTools(contentEl);
     schedulePortWireRender();
 }
 
@@ -7769,8 +8370,7 @@ function renderCableOdfCabinetModal(site) {
       `
         : "";
 
-    contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto an ODF port to connect. Right-click a connected port to disconnect.</div>
+    const mainHtml = `
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section">
@@ -7782,6 +8382,10 @@ function renderCableOdfCabinetModal(site) {
         </section>
       </div>
     `;
+    contentEl.innerHTML = renderCabinetWorkspace({
+        hint: "Connect fibers to ODF ports by drag-and-drop or with Connect Assistant. Right-click a connected port to disconnect.",
+        mainHtml,
+    });
 
     applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
     clearCabinetWireScope();
@@ -7794,6 +8398,7 @@ function renderCableOdfCabinetModal(site) {
     bindCabinetPanelActions(contentEl, site);
     bindCabinetCollapseActions(contentEl);
     updatePortDragState();
+    bindCabinetWorkspaceTools(contentEl);
     schedulePortWireRender();
 }
 
@@ -7874,8 +8479,7 @@ function renderTowerCabinetModal(tower) {
       `
         : "";
 
-    contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
+    const mainHtml = `
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -7887,6 +8491,10 @@ function renderTowerCabinetModal(tower) {
         </section>
       </div>
     `;
+    contentEl.innerHTML = renderCabinetWorkspace({
+        hint: "Drag fibers to splice, use Drop & Split or Distribute for planning, and use Connect Assistant for long-distance port jumps.",
+        mainHtml,
+    });
 
     applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
     clearCabinetWireScope();
@@ -7902,6 +8510,7 @@ function renderTowerCabinetModal(tower) {
     bindCableTraceHandlers(contentEl);
     void hydrateCableTraceRows(contentEl);
     updatePortDragState();
+    bindCabinetWorkspaceTools(contentEl);
     schedulePortWireRender();
 }
 
@@ -7965,8 +8574,7 @@ function renderManholeCabinetModal(manhole) {
       `
         : "";
 
-    contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
+    const mainHtml = `
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -7978,6 +8586,10 @@ function renderManholeCabinetModal(manhole) {
         </section>
       </div>
     `;
+    contentEl.innerHTML = renderCabinetWorkspace({
+        hint: "Drag fibers to splice and use Drop & Split or Distribute when needed. For crowded layouts, use Device Navigator and Connect Assistant.",
+        mainHtml,
+    });
 
     applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
     clearCabinetWireScope();
@@ -7993,6 +8605,7 @@ function renderManholeCabinetModal(manhole) {
     bindCableTraceHandlers(contentEl);
     void hydrateCableTraceRows(contentEl);
     updatePortDragState();
+    bindCabinetWorkspaceTools(contentEl);
     schedulePortWireRender();
 }
 
@@ -8057,8 +8670,7 @@ function renderBuildingCabinetModal(building) {
       `
         : "";
 
-    contentEl.innerHTML = `
-      <div class="cabinet-hint">Drag a fiber onto another fiber to splice. Use Drop & Split for quick single-core drops, or Distribute to route tubes and split outputs. Right-click a connected port to disconnect.</div>
+    const mainHtml = `
       <div class="${gridClass}">
         ${cableSection}
         <section class="cabinet-section cabinet-section--closure">
@@ -8070,6 +8682,10 @@ function renderBuildingCabinetModal(building) {
         </section>
       </div>
     `;
+    contentEl.innerHTML = renderCabinetWorkspace({
+        hint: "Drag fibers to splice, or use Connect Assistant to connect distant ports without manual scrolling.",
+        mainHtml,
+    });
 
     applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
     clearCabinetWireScope();
@@ -8085,6 +8701,7 @@ function renderBuildingCabinetModal(building) {
     bindCableTraceHandlers(contentEl);
     void hydrateCableTraceRows(contentEl);
     updatePortDragState();
+    bindCabinetWorkspaceTools(contentEl);
     schedulePortWireRender();
 }
 
@@ -8170,6 +8787,15 @@ function closeCabinetModal() {
     modal.setAttribute("aria-hidden", "true");
     clearCabinetWireScope();
     clearCabinetWireObserver();
+    cabinetAssistantSourceKey = "";
+    cabinetAssistantTargetKey = "";
+    cabinetAssistantFilter = "";
+    cabinetNavigatorFilter = "";
+    cabinetNavigatorActiveKey = "";
+    if (cabinetJumpHighlightTimer) {
+        window.clearTimeout(cabinetJumpHighlightTimer);
+        cabinetJumpHighlightTimer = null;
+    }
     updateModalLock();
     updatePortDragState();
     logUiEvent("cabinet_close", {
@@ -13734,24 +14360,42 @@ function clearDragState() {
 }
 
 function updateConnectStatus(message) {
-    const statusEl = document.getElementById("connect-status");
-    if (!statusEl) return;
+    const statusNodes = [];
+    const defaultStatusEl = document.getElementById("connect-status");
+    if (defaultStatusEl) {
+        statusNodes.push(defaultStatusEl);
+    }
+    document
+        .querySelectorAll("[data-connect-status]")
+        .forEach((node) => {
+            if (!statusNodes.includes(node)) {
+                statusNodes.push(node);
+            }
+        });
+    if (!statusNodes.length) {
+        return;
+    }
+    const setText = (text) => {
+        statusNodes.forEach((node) => {
+            node.textContent = text;
+        });
+    };
 
     if (message) {
-        statusEl.textContent = message;
+        setText(message);
         return;
     }
 
     if (!pendingConnection) {
-        statusEl.textContent = "No port selected.";
+        setText("No port selected.");
         return;
     }
 
-    statusEl.textContent = `Selected: ${formatEndpointLabel(
+    setText(`Selected: ${formatEndpointLabel(
         pendingConnection.type,
         pendingConnection.id,
         pendingConnection.label,
-    )}`;
+    )}`);
 }
 
 function clearPendingConnection() {
