@@ -6959,6 +6959,178 @@ function renderSplitterPorts(splitter, options = {}) {
     return `<div class="odf-grid">${portsHtml}</div>`;
 }
 
+function normalizeCustomerStatus(value) {
+    const status = String(value || "active").trim().toLowerCase();
+    if (!status) {
+        return "active";
+    }
+    if (["active", "online", "connected"].includes(status)) {
+        return "active";
+    }
+    if (["suspended", "hold", "paused"].includes(status)) {
+        return "suspended";
+    }
+    if (["inactive", "disabled", "disconnected", "offline"].includes(status)) {
+        return "inactive";
+    }
+    return "unknown";
+}
+
+function formatAssignedAt(value) {
+    const raw = String(value || "").trim();
+    if (!raw) {
+        return "";
+    }
+    const normalized = raw.includes("T") ? raw : raw.replace(" ", "T");
+    const parsed = new Date(normalized);
+    if (Number.isNaN(parsed.getTime())) {
+        return raw;
+    }
+    return parsed.toLocaleString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+    });
+}
+
+function getPortCustomerDetails(port) {
+    const customer = port?.customer || {};
+    const username =
+        customer.username ||
+        port?.customer_username ||
+        "";
+    const name =
+        customer.name ||
+        port?.customer_name ||
+        "";
+    const externalId =
+        customer.external_id ||
+        port?.customer_external_id ||
+        "";
+    const display = username || externalId || name;
+    if (!display) {
+        return null;
+    }
+    return {
+        display,
+        username,
+        name,
+        externalId,
+        status: normalizeCustomerStatus(
+            customer.status || port?.customer_status || "active",
+        ),
+        assignedAt: formatAssignedAt(
+            customer.assigned_at || port?.customer_assigned_at || "",
+        ),
+    };
+}
+
+function renderSplitterCustomerAssignments(splitter, options = {}) {
+    const outputs = getSplitterOutputPorts(splitter);
+    const cards = outputs.map((port) => {
+        const details = getPortCustomerDetails(port);
+        const portLabel = `Port ${port.port_no}`;
+        if (!details) {
+            return {
+                html: `
+                  <article class="splitter-customer-card splitter-customer-card--empty">
+                    <div class="splitter-customer-card__top">
+                      <span class="splitter-customer-card__port">${escapeHtml(portLabel)}</span>
+                      <span class="splitter-customer-card__status splitter-customer-card__status--empty">Available</span>
+                    </div>
+                    <div class="splitter-customer-card__identity splitter-customer-card__identity--muted">Empty</div>
+                    <div class="splitter-customer-card__sub">Ready for assignment</div>
+                  </article>
+                `,
+                assigned: false,
+            };
+        }
+
+        const secondaryName =
+            details.username &&
+            details.name &&
+            details.name.toLowerCase() !== details.username.toLowerCase()
+                ? details.name
+                : "";
+        const statusLabel =
+            details.status === "active"
+                ? "Active"
+                : details.status === "suspended"
+                  ? "Suspended"
+                  : details.status === "inactive"
+                    ? "Inactive"
+                    : "Unknown";
+        return {
+            html: `
+              <article class="splitter-customer-card splitter-customer-card--assigned">
+                <div class="splitter-customer-card__top">
+                  <span class="splitter-customer-card__port">${escapeHtml(portLabel)}</span>
+                  <span class="splitter-customer-card__status splitter-customer-card__status--${escapeHtml(details.status)}">${escapeHtml(statusLabel)}</span>
+                </div>
+                <div class="splitter-customer-card__identity">${escapeHtml(details.display)}</div>
+                <div class="splitter-customer-card__sub">
+                  ${secondaryName ? `Name: ${escapeHtml(secondaryName)}` : "Assigned customer"}
+                  ${details.assignedAt ? ` | ${escapeHtml(details.assignedAt)}` : ""}
+                </div>
+              </article>
+            `,
+            assigned: true,
+        };
+    });
+
+    const assignedCount = cards.filter((item) => item.assigned).length;
+    const totalCount = outputs.length;
+    const emptyCount = Math.max(0, totalCount - assignedCount);
+    const panelTitle = options.customerBox
+        ? "Customer Assignments"
+        : "Port Assignments";
+
+    if (!totalCount) {
+        return `
+          <div class="splitter-customers">
+            <div class="splitter-customers__head">
+              <div class="splitter-customers__title">${escapeHtml(panelTitle)}</div>
+            </div>
+            <div class="small">No output ports yet.</div>
+          </div>
+        `;
+    }
+
+    return `
+      <div class="splitter-customers">
+        <div class="splitter-customers__head">
+          <div class="splitter-customers__title">${escapeHtml(panelTitle)}</div>
+          <div class="splitter-customers__stats">
+            <span class="splitter-customers__stat splitter-customers__stat--assigned">Assigned ${assignedCount}</span>
+            <span class="splitter-customers__stat splitter-customers__stat--empty">Empty ${emptyCount}</span>
+          </div>
+        </div>
+        <div class="splitter-customers__grid">
+          ${cards.map((item) => item.html).join("")}
+        </div>
+      </div>
+    `;
+}
+
+function countAssignedCustomersInClosures(closures = []) {
+    let total = 0;
+    (closures || []).forEach((closure) => {
+        (closure?.splitters || []).forEach((splitter) => {
+            (splitter?.ports || []).forEach((port) => {
+                if (Number(port?.port_no) <= 0) {
+                    return;
+                }
+                if (getPortCustomerDetails(port)) {
+                    total += 1;
+                }
+            });
+        });
+    });
+    return total;
+}
+
 function renderOdfCabinetCard(odf) {
     const trays = odf.trays || [];
     const trayCount = trays.length;
@@ -7429,6 +7601,9 @@ function bindCableTraceHandlers(container) {
 function renderClosureCabinetCard(closure, labels) {
     const fibers = closure.fibers || [];
     const typeInfo = getClosureTypeInfo(closure.type);
+    const isCustomerBox = ["FCB", "FCSB"].includes(
+        String(typeInfo?.value || closure?.type || "").toUpperCase(),
+    );
     const fiberGroups = groupFibersByCableTube(fibers);
     const fiberGroupsHtml = fiberGroups.length
         ? fiberGroups.map((group) => renderFiberGroup(group, closure.id)).join("")
@@ -7453,22 +7628,22 @@ function renderClosureCabinetCard(closure, labels) {
                       closureId: closure.id,
                   });
                   const portCount = (splitter.ports || []).length;
-                  const assignedCustomersHtml = (splitter.ports || [])
-                      .filter((port) => Number(port.port_no) > 0)
-                      .map((port) => {
-                          const customer = port.customer || {};
-                          const customerName =
-                              customer.username ||
-                              customer.name ||
-                              customer.external_id ||
-                              "";
-                          if (!customerName) {
-                              return "";
-                          }
-                          return `<div class="small">Port ${port.port_no}: ${escapeHtml(customerName)}</div>`;
-                      })
-                      .filter(Boolean)
-                      .join("");
+                  const assignedCustomersHtml = isCustomerBox
+                      ? renderSplitterCustomerAssignments(splitter, {
+                            customerBox: true,
+                        })
+                      : (splitter.ports || [])
+                            .filter((port) => Number(port.port_no) > 0)
+                            .map((port) => {
+                                const details = getPortCustomerDetails(port);
+                                if (!details) {
+                                    return "";
+                                }
+                                return `<div class="small">Port ${port.port_no}: ${escapeHtml(details.display)}</div>`;
+                            })
+                            .filter(Boolean)
+                            .join("") ||
+                        '<div class="small">No customer assignments yet.</div>';
                   return `
             <div class="panel-frame">
               <div class="panel-strip">
@@ -7476,10 +7651,7 @@ function renderClosureCabinetCard(closure, labels) {
                 <span class="panel-strip__meta">${portCount} ports</span>
               </div>
               <div class="panel-ports">${portsHtml}</div>
-              ${
-                  assignedCustomersHtml ||
-                  '<div class="small">No customer assignments yet.</div>'
-              }
+              ${assignedCustomersHtml}
               <div class="panel-actions panel-actions--mini">
                 <button class="btn btn-inline" data-splitter-route="${splitter.id}" data-closure-id="${closure.id}" onclick="window.routeSplitterOutputs && window.routeSplitterOutputs(event, ${closure.id}, ${splitter.id})">Route outputs</button>
                 <button class="btn btn-inline" data-splitter-config="${splitter.id}" data-closure-id="${closure.id}">Configure outputs</button>
@@ -8753,6 +8925,7 @@ function renderBuildingCabinetModal(building) {
     const closures = building.closures || [];
     const cables = building.cables || [];
     const stats = getClosureStats(closures);
+    const assignedCustomersCount = countAssignedCustomersInClosures(closures);
     const cableCards = cables.length
         ? cables
               .map((cable) =>
@@ -8780,7 +8953,7 @@ function renderBuildingCabinetModal(building) {
     }
     metaEl.innerHTML = `
       <div class="cabinet-meta__item">ID: ${building.id}</div>
-      <div class="cabinet-meta__item">Customers: ${building.customers_count ?? "-"}</div>
+      <div class="cabinet-meta__item">Customers: ${assignedCustomersCount}</div>
       <div class="cabinet-meta__item">Cables: ${cables.length}</div>
       <div class="cabinet-meta__item">Boxes: ${closures.length}</div>
       <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
@@ -13116,6 +13289,7 @@ function renderTowerDetails(tower) {
 function renderBuildingDetails(building) {
     clearTrace();
     const closures = building.closures || [];
+    const assignedCustomersCount = countAssignedCustomersInClosures(closures);
     const labels = { singular: "Box", plural: "Boxes" };
     const closuresHtml = renderClosureList(closures, labels);
     const name = building.name || `Building-${building.id}`;
@@ -13138,7 +13312,7 @@ function renderBuildingDetails(building) {
       </div>
       <div class="odf-meta">
         <div>ID: ${building.id}</div>
-        <div>Customers: ${building.customers_count ?? "-"}</div>
+        <div>Customers: ${assignedCustomersCount}</div>
       </div>
       ${buildingDescription}
       <div class="detail-actions">
