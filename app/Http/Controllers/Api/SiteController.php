@@ -239,6 +239,7 @@ class SiteController extends Controller
                     'name' => $onu->name,
                     'vendor' => $onu->vendor,
                     'model' => $onu->model,
+                    'serial_number' => $onu->serial_number,
                     'mgmt_ip' => $onu->mgmt_ip,
                     'rack' => $onu->rack,
                     'u_position' => $onu->u_position,

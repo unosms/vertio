@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Fiber Map</title>
+  <link rel="icon" type="image/png" href="{{ asset('logo.png') }}" />
   <meta name="app-base-url" content="{{ rtrim(url('/'), '/') }}" />
 
   <script>

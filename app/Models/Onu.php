@@ -13,6 +13,7 @@ class Onu extends Model
         'name',
         'vendor',
         'model',
+        'serial_number',
         'mgmt_ip',
         'rack',
         'u_position',

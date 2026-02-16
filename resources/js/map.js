@@ -8477,6 +8477,7 @@ function renderOnuFormMarkup(options = {}) {
     const nameValue = options.name ?? options.defaultName ?? "";
     const vendorValue = options.vendor ?? "";
     const modelValue = options.model ?? "";
+    const serialNumberValue = options.serialNumber ?? "";
     const mgmtIpValue = options.mgmtIp ?? "";
     const rackValue = options.rack ?? "";
     const uPositionValue = options.uPosition ?? "";
@@ -8537,6 +8538,13 @@ function renderOnuFormMarkup(options = {}) {
                     modelValue,
                 )}" />
               </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="onu-serial-number">Serial Number</label>
+              <input id="onu-serial-number" placeholder="HWTC12345678" value="${escapeHtml(
+                  serialNumberValue,
+              )}" />
+              <div class="form-hint">Used by Radius/OLT provisioning flows.</div>
             </div>
             <div class="form-field">
               <label class="form-label" for="onu-mgmt-ip">Management IP</label>
@@ -11547,6 +11555,8 @@ function renderSiteDetails(site) {
                     document.getElementById("onu-name").value || "ONU";
                 const vendor = document.getElementById("onu-vendor").value;
                 const model = document.getElementById("onu-model").value;
+                const serialNumber =
+                    document.getElementById("onu-serial-number").value;
                 const mgmtIp = document.getElementById("onu-mgmt-ip").value;
                 const rack = document.getElementById("onu-rack").value;
                 const uPosition =
@@ -11562,6 +11572,7 @@ function renderSiteDetails(site) {
                     name,
                     vendor: vendor || null,
                     model: model || null,
+                    serial_number: serialNumber || null,
                     mgmt_ip: mgmtIp || null,
                     rack: rack || null,
                     u_position: uPosition || null,
@@ -11589,6 +11600,7 @@ function renderSiteDetails(site) {
                 name: onu.name || "ONU",
                 vendor: onu.vendor || "",
                 model: onu.model || "",
+                serialNumber: onu.serial_number || "",
                 mgmtIp: onu.mgmt_ip || "",
                 rack: onu.rack || "",
                 uPosition: onu.u_position || "",
@@ -11609,6 +11621,8 @@ function renderSiteDetails(site) {
                     "ONU";
                 const vendor = document.getElementById("onu-vendor").value;
                 const model = document.getElementById("onu-model").value;
+                const serialNumber =
+                    document.getElementById("onu-serial-number").value;
                 const mgmtIp = document.getElementById("onu-mgmt-ip").value;
                 const rack = document.getElementById("onu-rack").value;
                 const uPosition =
@@ -11619,6 +11633,7 @@ function renderSiteDetails(site) {
                     name,
                     vendor: vendor || null,
                     model: model || null,
+                    serial_number: serialNumber || null,
                     mgmt_ip: mgmtIp || null,
                     rack: rack || null,
                     u_position: uPosition || null,
