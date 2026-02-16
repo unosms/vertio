@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\ConnectionController;
 use App\Http\Controllers\Api\TraceController;
 use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\RadiusController;
+use App\Http\Controllers\Api\SearchController;
 
 Route::get('/map/features', [MapController::class, 'features']);
 Route::get('/closures', [ClosureController::class, 'index']);
@@ -83,3 +84,4 @@ Route::get('/radius/boxes', [RadiusController::class, 'boxes']);
 Route::post('/radius/splitter-customers', [RadiusController::class, 'syncSplitterCustomers']);
 Route::get('/radius/site-onus', [RadiusController::class, 'siteOnus']);
 Route::post('/radius/site-onu-attachments', [RadiusController::class, 'syncSiteOnuAttachments']);
+Route::get('/search/customer-usernames', [SearchController::class, 'customerUsernames']);

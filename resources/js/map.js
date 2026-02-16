@@ -4579,11 +4579,11 @@ function setSplitterPortMeta(ports = []) {
         }
         const customer = port.customer || {};
         const customerName =
-            customer.name ||
             customer.username ||
+            customer.name ||
             customer.external_id ||
-            port.customer_name ||
             port.customer_username ||
+            port.customer_name ||
             port.customer_external_id ||
             "";
         splitterPortMeta.set(portId, {
@@ -6799,8 +6799,8 @@ function renderSplitterPorts(splitter, options = {}) {
             const isInput = port.port_no === 0;
             const customer = port.customer || {};
             const customerName =
-                customer.name ||
                 customer.username ||
+                customer.name ||
                 customer.external_id ||
                 "";
             const portLabel = isInput
@@ -7320,8 +7320,8 @@ function renderClosureCabinetCard(closure, labels) {
                       .map((port) => {
                           const customer = port.customer || {};
                           const customerName =
-                              customer.name ||
                               customer.username ||
+                              customer.name ||
                               customer.external_id ||
                               "";
                           if (!customerName) {
@@ -14697,6 +14697,10 @@ async function getLocalSearchResults(query) {
         return [];
     }
     const results = buildAssetSearchResults(term);
+    const usernameResults = await searchCustomerUsernameResults(term);
+    if (usernameResults.length) {
+        results.push(...usernameResults);
+    }
     const closures = await ensureClosureSearchIndex();
     if (Array.isArray(closures)) {
         closures.forEach((closure) => {
@@ -14736,6 +14740,56 @@ async function getLocalSearchResults(query) {
     return results.slice(0, LOCAL_SEARCH_LIMIT);
 }
 
+async function searchCustomerUsernameResults(term) {
+    try {
+        const response = await api(
+            `/api/search/customer-usernames?query=${encodeURIComponent(
+                term,
+            )}&limit=${LOCAL_SEARCH_LIMIT}`,
+            "GET",
+            null,
+            { silent: true },
+        );
+
+        const rows = Array.isArray(response?.results) ? response.results : [];
+        return rows
+            .map((row) => {
+                const buildingId = Number(row?.building_id);
+                if (!Number.isFinite(buildingId) || buildingId <= 0) {
+                    return null;
+                }
+
+                const coords = getAssetCoordinates("building", buildingId);
+                if (!coords || coords.length < 2) {
+                    return null;
+                }
+
+                const username = String(row?.customer_username || "").trim();
+                if (!username) {
+                    return null;
+                }
+
+                const buildingName =
+                    row?.building_name || `Building ${buildingId}`;
+                return {
+                    source: "customer_username",
+                    assetKind: "building",
+                    assetId: buildingId,
+                    display_name: `${username} (${buildingName})`,
+                    type: "Customer Username",
+                    lon: coords[0],
+                    lat: coords[1],
+                    customerUsername: username,
+                    closureId: Number(row?.closure_id) || null,
+                };
+            })
+            .filter(Boolean);
+    } catch (err) {
+        console.error(err);
+        return [];
+    }
+}
+
 async function handleSearchResult(result) {
     if (!result || !result.source) {
         return;
@@ -14752,6 +14806,15 @@ async function handleSearchResult(result) {
             await loadManholeDetails(result.assetId);
         } else if (result.assetKind === "building") {
             await loadBuildingDetails(result.assetId);
+        }
+        return;
+    }
+    if (result.source === "customer_username") {
+        if (activeSidebarTool !== "info") {
+            setActiveSidebarTool("info");
+        }
+        if (Number.isFinite(Number(result.assetId)) && Number(result.assetId) > 0) {
+            await loadBuildingDetails(Number(result.assetId));
         }
         return;
     }
