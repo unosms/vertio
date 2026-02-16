@@ -2041,7 +2041,7 @@
     body.cabinet-standalone .cabinet-modal__panel {
       position: relative;
       margin: 0 auto;
-      width: min(1280px, calc(100% - 48px));
+      width: min(1760px, calc(100% - 20px));
       max-height: none;
       height: auto;
       box-shadow: var(--shadow);
@@ -2268,7 +2268,7 @@
     .cabinet-modal__panel {
       position: relative;
       margin: 28px auto;
-      width: min(1280px, calc(100% - 32px));
+      width: min(1720px, calc(100% - 20px));
       max-height: calc(100vh - 56px);
       background: linear-gradient(180deg, var(--panel-bg), var(--surface));
       border-radius: 20px;
@@ -3940,7 +3940,7 @@
     }
   </style>
 </head>
-  <body class="{{ !empty($cabinetStandalone) ? 'cabinet-standalone' : '' }}" data-cabinet-standalone="{{ !empty($cabinetStandalone) ? 'true' : 'false' }}" data-cabinet-site-id="{{ $cabinetSiteId ?? '' }}" data-cabinet-asset-type="{{ $cabinetAssetType ?? '' }}" data-cabinet-asset-id="{{ $cabinetAssetId ?? '' }}" data-cabinet-view="{{ $cabinetView ?? '' }}">
+  <body class="{{ !empty($cabinetStandalone) ? 'cabinet-standalone' : '' }}" data-cabinet-standalone="{{ !empty($cabinetStandalone) ? 'true' : 'false' }}" data-cabinet-site-id="{{ $cabinetSiteId ?? '' }}" data-cabinet-asset-type="{{ $cabinetAssetType ?? '' }}" data-cabinet-asset-id="{{ $cabinetAssetId ?? '' }}" data-cabinet-view="{{ $cabinetView ?? '' }}" data-mapbox-token="{{ config('services.mapbox.token') }}">
   <svg aria-hidden="true" class="icon-sprite" style="position:absolute;width:0;height:0;overflow:hidden;">
     <symbol id="icon-squares-2x2" viewBox="0 0 24 24">
       <path d="M3.75 6C3.75 4.75736 4.75736 3.75 6 3.75H8.25C9.49264 3.75 10.5 4.75736 10.5 6V8.25C10.5 9.49264 9.49264 10.5 8.25 10.5H6C4.75736 10.5 3.75 9.49264 3.75 8.25V6Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -4538,7 +4538,7 @@
             <div class="card">
               <div class="panel-row">
                 <div class="panel-row__label">Basemap</div>
-                <button class="btn btn-inline" id="basemap-toggle" type="button">Satellite</button>
+                <button class="btn btn-inline" id="basemap-toggle" type="button">Next: Satellite (Esri)</button>
               </div>
               <div class="layer-list">
                 <label class="layer-toggle">

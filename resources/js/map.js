@@ -122,7 +122,12 @@ let formModalState = null;
 let bulkAddType = null;
 let lastSplitterRouteTrigger = 0;
 
-let isSatellite = false;
+const BASEMAP_STORAGE_KEY = "fiber-basemap";
+const BASEMAP_MODE_STREETS = "streets";
+const BASEMAP_MODE_SATELLITE_ESRI = "satellite-esri";
+const BASEMAP_MODE_SATELLITE_ESRI_LABELS = "satellite-esri-labels";
+const BASEMAP_MODE_SATELLITE_STREETS_MAPBOX = "satellite-streets-mapbox";
+let basemapMode = BASEMAP_MODE_STREETS;
 let activeSidebarTool = "info";
 let clusterEventsBound = false;
 
@@ -760,7 +765,7 @@ function streetsStyle() {
     };
 }
 
-function satelliteStyle() {
+function satelliteEsriStyle() {
     return {
         version: 8,
         sources: {
@@ -777,9 +782,125 @@ function satelliteStyle() {
     };
 }
 
+function satelliteEsriLabelsStyle() {
+    return {
+        version: 8,
+        sources: {
+            esri: {
+                type: "raster",
+                tiles: [
+                    "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+                ],
+                tileSize: 256,
+                attribution: "Tiles © Esri",
+            },
+            esri_labels: {
+                type: "raster",
+                tiles: [
+                    "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+                ],
+                tileSize: 256,
+                attribution: "Labels © Esri",
+            },
+            esri_roads: {
+                type: "raster",
+                tiles: [
+                    "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+                ],
+                tileSize: 256,
+                attribution: "Roads © Esri",
+            },
+        },
+        layers: [
+            { id: "esri", type: "raster", source: "esri" },
+            { id: "esri_roads", type: "raster", source: "esri_roads" },
+            { id: "esri_labels", type: "raster", source: "esri_labels" },
+        ],
+    };
+}
+
+function satelliteStreetsMapboxStyle(token) {
+    return `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12?access_token=${encodeURIComponent(
+        token,
+    )}`;
+}
+
+function getMapboxToken() {
+    return String(document.body?.dataset?.mapboxToken || "").trim();
+}
+
+function getAvailableBasemapModes() {
+    const modes = [
+        BASEMAP_MODE_STREETS,
+        BASEMAP_MODE_SATELLITE_ESRI,
+        BASEMAP_MODE_SATELLITE_ESRI_LABELS,
+    ];
+    if (getMapboxToken()) {
+        modes.push(BASEMAP_MODE_SATELLITE_STREETS_MAPBOX);
+    }
+    return modes;
+}
+
+function normalizeBasemapMode(mode) {
+    const modes = getAvailableBasemapModes();
+    return modes.includes(mode) ? mode : modes[0];
+}
+
+function getBasemapLabel(mode) {
+    if (mode === BASEMAP_MODE_SATELLITE_ESRI) {
+        return "Satellite (Esri)";
+    }
+    if (mode === BASEMAP_MODE_SATELLITE_ESRI_LABELS) {
+        return "Satellite + Labels (Free)";
+    }
+    if (mode === BASEMAP_MODE_SATELLITE_STREETS_MAPBOX) {
+        return "Satellite Streets (Mapbox)";
+    }
+    return "Streets";
+}
+
+function getBasemapStyle(mode) {
+    const normalized = normalizeBasemapMode(mode);
+    if (normalized === BASEMAP_MODE_SATELLITE_ESRI) {
+        return satelliteEsriStyle();
+    }
+    if (normalized === BASEMAP_MODE_SATELLITE_ESRI_LABELS) {
+        return satelliteEsriLabelsStyle();
+    }
+    if (normalized === BASEMAP_MODE_SATELLITE_STREETS_MAPBOX) {
+        const token = getMapboxToken();
+        if (token) {
+            return satelliteStreetsMapboxStyle(token);
+        }
+        return satelliteEsriStyle();
+    }
+    return streetsStyle();
+}
+
+function loadBasemapModeFromStorage() {
+    try {
+        const stored = window.localStorage.getItem(BASEMAP_STORAGE_KEY);
+        if (stored) {
+            basemapMode = stored;
+        }
+    } catch (err) {
+        console.warn("Unable to read basemap preference.", err);
+    }
+    basemapMode = normalizeBasemapMode(basemapMode);
+}
+
+function getNextBasemapMode(currentMode = basemapMode) {
+    const modes = getAvailableBasemapModes();
+    const index = modes.indexOf(currentMode);
+    const safeIndex = index >= 0 ? index : 0;
+    return modes[(safeIndex + 1) % modes.length];
+}
+
+loadBasemapModeFromStorage();
+
 const map = new maplibregl.Map({
     container: "map",
-    style: streetsStyle(),
+    style: getBasemapStyle(basemapMode),
     center: [35.84, 34.43],
     zoom: 14,
 });
@@ -3320,13 +3441,23 @@ function applyLayerVisibility() {
 
 function updateBasemapToggleLabel() {
     if (!basemapToggleBtn) return;
-    basemapToggleBtn.textContent = isSatellite ? "Streets" : "Satellite";
+    const current = getBasemapLabel(basemapMode);
+    const next = getBasemapLabel(getNextBasemapMode(basemapMode));
+    basemapToggleBtn.textContent = `Next: ${next}`;
+    basemapToggleBtn.title = `Current: ${current}`;
 }
 
-function setBasemap(nextSatellite) {
-    isSatellite = !!nextSatellite;
+function setBasemap(nextMode, options = {}) {
+    basemapMode = normalizeBasemapMode(nextMode);
+    if (options.persist !== false) {
+        try {
+            window.localStorage.setItem(BASEMAP_STORAGE_KEY, basemapMode);
+        } catch (err) {
+            console.warn("Unable to store basemap preference.", err);
+        }
+    }
     updateBasemapToggleLabel();
-    map.setStyle(isSatellite ? satelliteStyle() : streetsStyle());
+    map.setStyle(getBasemapStyle(basemapMode));
     clusterEventsBound = false;
     map.once("style.load", async () => {
         await loadFeatures();
@@ -3803,7 +3934,7 @@ function initSidebar() {
 
     if (basemapToggleBtn) {
         basemapToggleBtn.onclick = () => {
-            setBasemap(!isSatellite);
+            setBasemap(getNextBasemapMode());
         };
         updateBasemapToggleLabel();
     }
