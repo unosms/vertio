@@ -128,7 +128,8 @@ class CableProvisioner
                             'cable_id' => $cable->id,
                             'tube_id'  => $tubes[$tubeNo]->id,
                             'fiber_no' => $fiberNo,
-                            'color' => $this->colorFor($fiberNo, self::FIBER_COLORS),
+                            // Fiber colors follow standard sequence per tube (restart at core 1).
+                            'color' => $this->colorFor($core, self::FIBER_COLORS),
                             'status' => 'free',
                         ]);
                         $fiberNo++;
@@ -145,7 +146,8 @@ class CableProvisioner
                             'cable_id' => $cable->id,
                             'tube_id'  => $tubes[$tubeNo]->id,
                             'fiber_no' => $fiberNo,
-                            'color' => $this->colorFor($fiberNo, self::FIBER_COLORS),
+                            // Fiber colors follow standard sequence per tube (restart at core 1).
+                            'color' => $this->colorFor($core, self::FIBER_COLORS),
                             'status' => 'free',
                         ]);
                         $fiberNo++;

@@ -4702,6 +4702,31 @@ function parsePercentFromNote(note) {
     return Number.isFinite(value) ? value : null;
 }
 
+function stripPowerFromNote(note) {
+    if (!note) {
+        return "";
+    }
+    return String(note)
+        .replace(/power\s*:\s*\d+(?:\.\d+)?\s*%/i, "")
+        .replace(/^[\s|:-]+|[\s|:-]+$/g, "")
+        .trim();
+}
+
+function buildConnectionNote(label, powerPercent) {
+    const cleanLabel = String(label || "").trim();
+    const hasPower = Number.isFinite(powerPercent);
+    if (!hasPower && !cleanLabel) {
+        return null;
+    }
+    if (hasPower && !cleanLabel) {
+        return `Power: ${formatPowerValue(powerPercent)}%`;
+    }
+    if (!hasPower) {
+        return cleanLabel;
+    }
+    return `Power: ${formatPowerValue(powerPercent)}% | ${cleanLabel}`;
+}
+
 function setSplitterPortMeta(ports = []) {
     splitterPortMeta = new Map();
     splitterIdByPortId = new Map();
@@ -9952,6 +9977,10 @@ function renderNumberPortsFormMarkup(options = {}) {
 
 function renderConnectionFormMarkup(aLabel, bLabel, options = {}) {
     const noteValue = options.note || "";
+    const showPowerField = options.showPowerField !== false;
+    const powerValue = Number.isFinite(options.power)
+        ? String(options.power)
+        : "";
     const colorOptions = (options.colors || []).map((color) => {
         const isSelected = color.value === options.color;
         return `
@@ -9967,7 +9996,7 @@ function renderConnectionFormMarkup(aLabel, bLabel, options = {}) {
           <div class="form-head">
             <div>
               <div class="form-title">Connect Ports</div>
-              <div class="form-subtitle">Choose color and label for this cable.</div>
+              <div class="form-subtitle">Choose color, optional power, and label for this cable.</div>
             </div>
             <span class="form-chip">Connection</span>
           </div>
@@ -9983,10 +10012,23 @@ function renderConnectionFormMarkup(aLabel, bLabel, options = {}) {
               </div>
               <div class="form-error" id="connection-color-error"></div>
             </div>
-            <div class="form-field">
-              <label class="form-label" for="connection-label">Label</label>
-              <input id="connection-label" placeholder="Example: ODF-1 to OLT-2" value="${escapeHtml(noteValue)}" />
-              <div class="form-hint">Leave empty to keep it unlabeled.</div>
+            <div class="form-grid">
+              ${
+                  showPowerField
+                      ? `
+              <div class="form-field">
+                <label class="form-label" for="connection-power">Fiber power (%)</label>
+                <input id="connection-power" type="number" min="0" max="100" step="0.1" placeholder="Example: 50" value="${escapeHtml(powerValue)}" />
+                <div class="form-hint">Optional. Use this for splitter output power.</div>
+              </div>
+              `
+                      : ""
+              }
+              <div class="form-field">
+                <label class="form-label" for="connection-label">Label</label>
+                <input id="connection-label" placeholder="Example: ODF-1 to OLT-2" value="${escapeHtml(noteValue)}" />
+                <div class="form-hint">Optional note shown with the connection.</div>
+              </div>
             </div>
             <div class="form-actions">
               <button class="btn" id="connection-save" type="button">Connect</button>
@@ -14636,6 +14678,17 @@ function formatEndpointLabel(type, id, label) {
     return `${type} #${id}`;
 }
 
+function shouldShowConnectionPowerInput(aType, bType) {
+    const a = String(aType || "").toUpperCase();
+    const b = String(bType || "").toUpperCase();
+    return (
+        a === "FIBER" ||
+        b === "FIBER" ||
+        a === "SPLITTER_PORT" ||
+        b === "SPLITTER_PORT"
+    );
+}
+
 async function confirmConnection(a, b) {
     if (!a || !b || !a.type || !b.type) {
         return false;
@@ -14654,12 +14707,19 @@ async function confirmConnection(a, b) {
 function promptConnectionDetails(aLabel, bLabel, defaults = {}) {
     return new Promise((resolve) => {
         const defaultColor = defaults.color || DEFAULT_CONN_COLOR;
+        const defaultPower = Number.isFinite(defaults.power)
+            ? Number(defaults.power)
+            : parsePercentFromNote(defaults.note);
+        const defaultLabel = stripPowerFromNote(defaults.note || "");
+        const showPowerField = defaults.showPowerField !== false;
         openFormModal({
             eyebrow: "Connection",
             title: "Connect Ports",
             content: renderConnectionFormMarkup(aLabel, bLabel, {
                 color: defaultColor,
-                note: defaults.note || "",
+                note: defaultLabel,
+                power: defaultPower,
+                showPowerField,
                 colors: FIBER_COLORS,
             }),
             onClose: () => resolve({ confirmed: false }),
@@ -14670,6 +14730,7 @@ function promptConnectionDetails(aLabel, bLabel, defaults = {}) {
         );
         const errorEl = document.getElementById("connection-color-error");
         const noteInput = document.getElementById("connection-label");
+        const powerInput = document.getElementById("connection-power");
         const saveBtn = document.getElementById("connection-save");
         const cancelBtn = document.getElementById("connection-cancel");
         let selectedColor = defaultColor;
@@ -14706,10 +14767,28 @@ function promptConnectionDetails(aLabel, bLabel, defaults = {}) {
                 }
                 return;
             }
-            const rawNote = noteInput?.value ?? "";
-            const note = rawNote.trim() ? rawNote.trim() : null;
+            let power = null;
+            const rawPower = powerInput?.value ?? "";
+            if (String(rawPower).trim() !== "") {
+                const parsedPower = Number(rawPower);
+                if (
+                    !Number.isFinite(parsedPower) ||
+                    parsedPower < 0 ||
+                    parsedPower > 100
+                ) {
+                    if (errorEl) {
+                        errorEl.textContent =
+                            "Fiber power must be between 0 and 100.";
+                        errorEl.classList.add("is-visible");
+                    }
+                    return;
+                }
+                power = parsedPower;
+            }
+            const rawLabel = noteInput?.value ?? "";
+            const note = buildConnectionNote(rawLabel, power);
             closeFormModal({ skipOnClose: true });
-            resolve({ confirmed: true, color: selectedColor, note });
+            resolve({ confirmed: true, color: selectedColor, note, power });
         };
 
         if (saveBtn) {
@@ -15044,6 +15123,9 @@ async function handleConnectClick(type, id, label, closureId = null) {
     const details = await promptConnectionDetails(
         formatEndpointLabel(a.type, a.id, a.label),
         formatEndpointLabel(b.type, b.id, b.label),
+        {
+            showPowerField: shouldShowConnectionPowerInput(a.type, b.type),
+        },
     );
     if (!details?.confirmed || !details.color) {
         clearPendingConnection();
@@ -15216,6 +15298,12 @@ async function handlePortDrop(event, node) {
     const details = await promptConnectionDetails(
         formatEndpointLabel(source.type, source.id, source.label),
         formatEndpointLabel(target.type, target.id, target.label),
+        {
+            showPowerField: shouldShowConnectionPowerInput(
+                source.type,
+                target.type,
+            ),
+        },
     );
     if (!details?.confirmed || !details.color) {
         updateConnectStatus("Connection cancelled.");
