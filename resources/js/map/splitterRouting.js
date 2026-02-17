@@ -536,11 +536,14 @@ export function createSplitterRouting(ctx) {
 
             const usedNames = new Set(ctx.getExistingCableNames());
             const makeJobName = () => {
-                const name = ctx.nextIncrementalName(
-                    "Cable",
-                    Array.from(usedNames),
-                    { maxDigits: 5 },
-                );
+                const name =
+                    typeof ctx.nextCableName === "function"
+                        ? ctx.nextCableName(Array.from(usedNames))
+                        : ctx.nextIncrementalName(
+                              "CBL",
+                              Array.from(usedNames),
+                              { maxDigits: 5 },
+                          );
                 usedNames.add(name);
                 return name;
             };

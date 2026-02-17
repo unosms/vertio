@@ -163,6 +163,10 @@ const CABLE_ARROW_SIZE_STEP = 1;
 const CABLE_ARROW_SPACING = 220;
 const CABLE_ARROW_SPEED = 28;
 const CABLE_ARROW_FPS = 12;
+const CABLE_NAME_PREFIX = "CBL";
+const LEGACY_CABLE_NAME_PREFIX = "CABLE";
+const CABLE_NAME_MIN_DIGITS = 3;
+const CABLE_NAME_MAX_DIGITS = 5;
 const BULK_DELETE_TYPES = [
     { kind: "site", key: "sites", label: "Site", endpoint: "/api/sites" },
     { kind: "manhole", key: "manholes", label: "Manhole", endpoint: "/api/manholes" },
@@ -982,6 +986,7 @@ const splitterRouting = createSplitterRouting({
     getCurrentAssetEndpoint,
     getExistingCableNames,
     nextIncrementalName,
+    nextCableName: getNextCableName,
     queueCableJobs,
     api,
     assignFiberToClosure,
@@ -1658,7 +1663,10 @@ function openActionModal(options = {}) {
             button.type = "button";
             button.className = "action-option";
             button.dataset.value = String(choice.value ?? "");
-            button.style.setProperty("--swatch", choice.value || "#e2e8f0");
+            button.style.setProperty(
+                "--swatch",
+                choice.swatch || choice.value || "#e2e8f0",
+            );
 
             const swatch = document.createElement("span");
             swatch.className = "action-option__swatch";
@@ -4081,6 +4089,13 @@ function bindTraceHandlers(container, options = {}) {
             if (!info || !isConnectableType(info.type)) {
                 return;
             }
+            const isClosureFiber =
+                info.type === "FIBER" && Number.isFinite(info.closureId);
+            if (isClosureFiber) {
+                event.preventDefault();
+                await handleClosureFiberContextAction(info, node);
+                return;
+            }
             if (!isPortConnected(info.type, info.id)) {
                 return;
             }
@@ -4199,6 +4214,75 @@ function getExistingCableNames() {
     return features
         .map((feature) => feature?.properties?.name)
         .filter((name) => name);
+}
+
+function formatCableNumber(value, minDigits = CABLE_NAME_MIN_DIGITS) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+        return "001";
+    }
+    const asInt = Math.floor(numeric);
+    const digits = String(asInt);
+    const width = Math.max(minDigits, digits.length);
+    return digits.padStart(width, "0");
+}
+
+function parseCableNameNumber(name) {
+    if (!name) {
+        return null;
+    }
+    const trimmed = String(name).trim();
+    if (!trimmed) {
+        return null;
+    }
+    const upper = trimmed.toUpperCase();
+    if (
+        !upper.startsWith(CABLE_NAME_PREFIX) &&
+        !upper.startsWith(LEGACY_CABLE_NAME_PREFIX)
+    ) {
+        return null;
+    }
+    const match = trimmed.match(/(\d+)$/);
+    if (!match) {
+        return null;
+    }
+    if (match[1].length > CABLE_NAME_MAX_DIGITS) {
+        return null;
+    }
+    const num = Number.parseInt(match[1], 10);
+    return Number.isFinite(num) ? num : null;
+}
+
+function getNextCableName(names = []) {
+    let max = 0;
+    let count = 0;
+    (names || []).forEach((name) => {
+        if (!name) {
+            return;
+        }
+        const trimmed = String(name).trim();
+        if (!trimmed) {
+            return;
+        }
+        const upper = trimmed.toUpperCase();
+        if (
+            !upper.startsWith(CABLE_NAME_PREFIX) &&
+            !upper.startsWith(LEGACY_CABLE_NAME_PREFIX)
+        ) {
+            return;
+        }
+        count += 1;
+        const num = parseCableNameNumber(trimmed);
+        if (Number.isFinite(num)) {
+            max = Math.max(max, num);
+        }
+    });
+    const next = max > 0 ? max + 1 : Math.max(count, 1);
+    return `${CABLE_NAME_PREFIX}-${formatCableNumber(next)}`;
+}
+
+function formatCableFallbackName(id) {
+    return `${CABLE_NAME_PREFIX}-${formatCableNumber(id)}`;
 }
 
 function buildMetaLine(parts) {
@@ -6750,6 +6834,26 @@ async function loadClosureFiberOptions(closureId, selectEl) {
     }
 }
 
+async function detachFiberFromClosure(closureId, fiberId) {
+    const safeClosureId = Number(closureId);
+    const safeFiberId = Number(fiberId);
+    if (!Number.isFinite(safeClosureId) || !Number.isFinite(safeFiberId)) {
+        return false;
+    }
+    try {
+        await api(`/api/closures/${safeClosureId}/fibers/${safeFiberId}`, "DELETE");
+    } catch (err) {
+        console.error(err);
+        await showAlert("Failed to return this fiber to the passing cable.", {
+            title: "Return failed",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        return false;
+    }
+    return true;
+}
+
 function bindCabinetClosureActions(container, context) {
     if (!container || !context?.type || !context?.id) {
         return;
@@ -6841,18 +6945,26 @@ function bindCabinetClosureActions(container, context) {
                 detachBtn.onclick = async () => {
                     const fiberId = Number(detachSelect?.value || "");
                     if (!fiberId) {
-                        await showAlert("Select a fiber to detach.", {
+                        await showAlert("Select a fiber to return.", {
                             title: "Missing fiber",
                             tone: "info",
                         });
                         return;
                     }
-                    await api(
-                        `/api/closures/${closureId}/fibers/${fiberId}`,
-                        "DELETE",
+                    const detached = await detachFiberFromClosure(
+                        closureId,
+                        fiberId,
                     );
+                    if (!detached) {
+                        return;
+                    }
                     await reload();
                     closeFormModal({ skipOnClose: true });
+                    await showAlert("Fiber returned to the passing cable.", {
+                        title: "Fiber returned",
+                        tone: "info",
+                        confirmText: "OK",
+                    });
                 };
             }
 
@@ -7564,7 +7676,7 @@ function renderCableCabinetCard(cable, options = {}) {
               .join("")
         : '<div class="small">No fibers found for this cable.</div>';
 
-    const cableName = cable.name || `Cable-${cable.id}`;
+    const cableName = cable.name || formatCableFallbackName(cable.id);
     const tubeCount =
         cable.tube_count ?? (cable.tubes ? cable.tubes.length : "-");
     const dropButton = options.showDrop
@@ -9774,7 +9886,7 @@ function renderCableFormMarkup(defaultName, startLabel, endLabel, pointCount) {
             </div>
             <div class="form-field">
               <label class="form-label" for="cable-name">Name<span class="form-required">*</span></label>
-              <input id="cable-name" placeholder="Cable-01" value="${escapeHtml(defaultName)}" />
+              <input id="cable-name" placeholder="CBL-001" value="${escapeHtml(defaultName)}" />
               <div class="form-hint">Short label for traces and cabinets.</div>
             </div>
             <div class="form-grid">
@@ -10052,7 +10164,7 @@ function renderClosureFiberFormMarkup(closureName, detachOptionsHtml) {
           <div class="form-head">
             <div>
               <div class="form-title">Manage Fibers</div>
-              <div class="form-subtitle">Attach or detach fibers for this box.</div>
+              <div class="form-subtitle">Attach fibers to this box, or return them to the passing cable.</div>
             </div>
             <span class="form-chip">Fiber</span>
           </div>
@@ -10068,14 +10180,14 @@ function renderClosureFiberFormMarkup(closureName, detachOptionsHtml) {
               <div class="form-hint">Available fibers are loaded automatically.</div>
             </div>
             <div class="form-field">
-              <label class="form-label" for="form-modal-detach">Detach fiber</label>
+              <label class="form-label" for="form-modal-detach">Return fiber</label>
               <select id="form-modal-detach">
                 ${detachOptionsHtml}
               </select>
             </div>
             <div class="form-actions">
               <button class="btn" id="form-modal-attach-save" type="button">Attach</button>
-              <button class="btn btn-ghost" id="form-modal-detach-save" type="button">Detach</button>
+              <button class="btn btn-ghost" id="form-modal-detach-save" type="button">Return</button>
               <button class="btn btn-ghost" id="form-modal-cancel" type="button">Close</button>
             </div>
           </div>
@@ -11471,7 +11583,7 @@ async function openDropFiberWizard(cableId) {
         eyebrow: "Splice",
         title: "Drop & Split Fiber",
         content: renderDropFiberWizardMarkup({
-            cableName: cable.name || `Cable-${cable.id}`,
+            cableName: cable.name || formatCableFallbackName(cable.id),
             closureOptions,
             fiberOptions,
             ratioOptions,
@@ -11709,7 +11821,7 @@ function openDistributionPlannerModal(data) {
         eyebrow: "Planner",
         title: "Distribute Fibers",
         content: renderDistributionPlannerMarkup({
-            cableName: data.cable.name || `Cable-${data.cable.id}`,
+            cableName: data.cable.name || formatCableFallbackName(data.cable.id),
             closureOptions: data.closureOptions,
             tubeCardsHtml: data.tubeCardsHtml,
             tubeDetailsHtml: data.tubeDetailsHtml,
@@ -11769,7 +11881,7 @@ function openDistributionPlannerOnMap(data) {
     const canReturn =
         !!currentSite || !!currentTower || !!currentManhole || !!currentBuilding;
     panel.innerHTML = renderDistributionMapPanelMarkup({
-        cableName: data.cable.name || `Cable-${data.cable.id}`,
+        cableName: data.cable.name || formatCableFallbackName(data.cable.id),
         closureOptions: data.closureOptions,
         tubeCardsHtml: data.tubeCardsHtml,
         tubeDetailsHtml: data.tubeDetailsHtml,
@@ -11967,9 +12079,7 @@ async function startDistributionPlan(plan) {
 
     const usedNames = new Set(getExistingCableNames());
     const makeJobName = () => {
-        const name = nextIncrementalName("Cable", Array.from(usedNames), {
-            maxDigits: 5,
-        });
+        const name = getNextCableName(Array.from(usedNames));
         usedNames.add(name);
         return name;
     };
@@ -13771,7 +13881,7 @@ function renderCableDetails(cable) {
       <div class="details-header">
         <div>
           <div class="details-kicker">Cable</div>
-          <div class="details-title">${escapeHtml(cable.name || `Cable-${cable.id}`)}</div>
+          <div class="details-title">${escapeHtml(cable.name || formatCableFallbackName(cable.id))}</div>
         </div>
       </div>
       <div class="odf-meta">
@@ -14907,6 +15017,120 @@ async function disconnectPortConnection(portData, node) {
     }
 }
 
+async function returnClosureFiberToCable(portData, node) {
+    if (
+        !portData ||
+        portData.type !== "FIBER" ||
+        !Number.isFinite(portData.id) ||
+        !Number.isFinite(portData.closureId)
+    ) {
+        return;
+    }
+
+    const detached = await detachFiberFromClosure(
+        portData.closureId,
+        portData.id,
+    );
+    if (!detached) {
+        return;
+    }
+
+    if (
+        pendingConnection &&
+        pendingConnection.type === portData.type &&
+        pendingConnection.id === portData.id
+    ) {
+        clearPendingConnection();
+    }
+
+    if (node) {
+        const wireContainer = getWireContainer(node);
+        setPortWireFocus(wireContainer, null);
+    }
+
+    await reloadCabinetAfterAssignment();
+    await showAlert("Fiber returned to the passing cable.", {
+        title: "Fiber returned",
+        tone: "info",
+        confirmText: "OK",
+    });
+}
+
+async function handleClosureFiberContextAction(portData, node) {
+    if (
+        !portData ||
+        portData.type !== "FIBER" ||
+        !Number.isFinite(portData.id) ||
+        !Number.isFinite(portData.closureId)
+    ) {
+        return;
+    }
+
+    const fiberLabel = formatEndpointLabel(
+        portData.type,
+        portData.id,
+        portData.label || getPortLabel(portData.type, portData.id),
+    );
+    const connected = isPortConnected(portData.type, portData.id);
+
+    if (connected) {
+        const choice = await openActionModal({
+            title: "Fiber action",
+            eyebrow: "Box fiber",
+            message: `Choose what to do with ${fiberLabel}.`,
+            confirmText: "Continue",
+            cancelText: "Cancel",
+            tone: "info",
+            choices: [
+                {
+                    value: "disconnect",
+                    label: "Disconnect only",
+                    swatch: "#0ea5e9",
+                },
+                {
+                    value: "return",
+                    label: "Return to cable",
+                    swatch: "#f59e0b",
+                },
+            ],
+            value: "disconnect",
+            requireChoice: true,
+        });
+        if (!choice?.confirmed) {
+            return;
+        }
+        if (choice.value === "disconnect") {
+            await disconnectPortConnection(portData, node);
+            return;
+        }
+
+        const confirmedReturn = await confirmDanger(
+            `Return ${fiberLabel} from this box? This disconnects local splice links.`,
+            {
+                title: "Return fiber",
+                confirmText: "Return fiber",
+            },
+        );
+        if (!confirmedReturn) {
+            return;
+        }
+        await returnClosureFiberToCable(portData, node);
+        return;
+    }
+
+    const confirmed = await confirmDanger(
+        `Return ${fiberLabel} from this box back to the passing cable?`,
+        {
+            title: "Return fiber",
+            confirmText: "Return fiber",
+        },
+    );
+    if (!confirmed) {
+        return;
+    }
+    await returnClosureFiberToCable(portData, node);
+}
+
 function getPortData(node) {
     if (!node) {
         return null;
@@ -15413,9 +15637,7 @@ function cableForm() {
     const isJob = !!pendingCableJob;
     const cableNameDefault = isJob
         ? pendingCableJob.name
-        : nextIncrementalName("Cable", getExistingCableNames(), {
-              maxDigits: 5,
-          });
+        : getNextCableName(getExistingCableNames());
 
     openFormModal({
         type: "cable",
