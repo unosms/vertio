@@ -164,6 +164,8 @@ const CABLE_ARROW_SIZE_STEP = 1;
 const CABLE_ARROW_SPACING = 220;
 const CABLE_ARROW_SPEED = 28;
 const CABLE_ARROW_FPS = 12;
+const ESRI_IMAGERY_MAX_ZOOM = 19;
+const ESRI_REFERENCE_MAX_ZOOM = 16;
 const CABLE_NAME_PREFIX = "CBL";
 const LEGACY_CABLE_NAME_PREFIX = "CABLE";
 const CABLE_NAME_MIN_DIGITS = 3;
@@ -782,6 +784,7 @@ function satelliteEsriStyle() {
                     "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
                 ],
                 tileSize: 256,
+                maxzoom: ESRI_IMAGERY_MAX_ZOOM,
                 attribution: "Tiles © Esri",
             },
         },
@@ -799,6 +802,7 @@ function satelliteEsriLabelsStyle() {
                     "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
                 ],
                 tileSize: 256,
+                maxzoom: ESRI_IMAGERY_MAX_ZOOM,
                 attribution: "Tiles © Esri",
             },
             esri_labels: {
@@ -807,6 +811,7 @@ function satelliteEsriLabelsStyle() {
                     "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
                 ],
                 tileSize: 256,
+                maxzoom: ESRI_REFERENCE_MAX_ZOOM,
                 attribution: "Labels © Esri",
             },
             esri_roads: {
@@ -815,6 +820,7 @@ function satelliteEsriLabelsStyle() {
                     "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
                 ],
                 tileSize: 256,
+                maxzoom: ESRI_REFERENCE_MAX_ZOOM,
                 attribution: "Roads © Esri",
             },
         },
@@ -1057,6 +1063,22 @@ function formatNameList(list, limit = 5) {
     return shown.join(", ");
 }
 
+function formatCableEndpointHoverLabel(type, id) {
+    const normalizedType = String(type || "").toUpperCase();
+    const numericId = Number(id);
+    if (!normalizedType || !Number.isFinite(numericId)) {
+        return "";
+    }
+
+    const feature = getAssetFeature(normalizedType.toLowerCase(), numericId);
+    const name = feature?.properties?.name;
+    if (name) {
+        return String(name);
+    }
+
+    return `${normalizedType} #${numericId}`;
+}
+
 function buildHoverPopup(feature) {
     const props = feature?.properties || {};
     const kind = String(props.kind || "").toUpperCase();
@@ -1107,10 +1129,16 @@ function buildHoverPopup(feature) {
         rows += hoverRow("Fibers", props.fiber_count);
         rows += hoverRow("Tubes", props.tube_count);
         if (props.a_type && props.a_id) {
-            rows += hoverRow("From", `${props.a_type} #${props.a_id}`);
+            rows += hoverRow(
+                "From",
+                formatCableEndpointHoverLabel(props.a_type, props.a_id),
+            );
         }
         if (props.b_type && props.b_id) {
-            rows += hoverRow("To", `${props.b_type} #${props.b_id}`);
+            rows += hoverRow(
+                "To",
+                formatCableEndpointHoverLabel(props.b_type, props.b_id),
+            );
         }
     } else {
         rows += hoverRow("ID", id);
@@ -6788,6 +6816,20 @@ function bindCabinetCollapseActions(container) {
             schedulePortWireRender();
             return;
         }
+        const panelBtn = event.target.closest("[data-panel-toggle]");
+        if (panelBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            const panel = panelBtn.closest(".odf-tray");
+            if (!panel) {
+                return;
+            }
+            panel.classList.toggle("is-collapsed");
+            const expanded = !panel.classList.contains("is-collapsed");
+            panelBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+            schedulePortWireRender();
+            return;
+        }
         const assignmentsBtn = event.target.closest(
             "[data-splitter-customers-toggle]",
         );
@@ -7369,16 +7411,25 @@ function renderOdfCabinetCard(odf) {
             <div class="odf-tray panel-frame" data-sort-type="odf-tray" data-sort-id="${tray.id}" data-sort-group="odf-${odf.id}" draggable="true">
               <div class="panel-strip">
                 <span class="panel-strip__title">ODF Panel ${tray.tray_no}</span>
-                <span class="panel-strip__meta">${ports.length} ports</span>
+                <div class="panel-strip__actions">
+                  <span class="panel-strip__meta">${ports.length} ports</span>
+                  <button class="cabinet-toggle cabinet-toggle--mini" type="button" data-panel-toggle aria-expanded="true" title="Collapse panel">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <use href="#icon-chevron-down"></use>
+                    </svg>
+                  </button>
+                </div>
               </div>
-              ${trayActions}
-              <div class="panel-face">
-                <div class="panel-face__label">P${tray.tray_no}</div>
-                ${
-                    ports.length
-                        ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
-                        : portsHtml
-                }
+              <div class="panel-body">
+                ${trayActions}
+                <div class="panel-face">
+                  <div class="panel-face__label">P${tray.tray_no}</div>
+                  ${
+                      ports.length
+                          ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
+                          : portsHtml
+                  }
+                </div>
               </div>
             </div>
           `;
@@ -7477,18 +7528,27 @@ function renderOltCabinetCard(olt) {
                 <span class="panel-strip__title">${escapeHtml(
                     boardTitleParts.join(" / "),
                 )}</span>
-                <span class="panel-strip__meta">${ports.length} ports</span>
+                <div class="panel-strip__actions">
+                  <span class="panel-strip__meta">${ports.length} ports</span>
+                  <button class="cabinet-toggle cabinet-toggle--mini" type="button" data-panel-toggle aria-expanded="true" title="Collapse slot">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <use href="#icon-chevron-down"></use>
+                    </svg>
+                  </button>
+                </div>
               </div>
-              ${boardMetaLine}
-              ${boardNotes}
-              ${boardActions}
-              <div class="panel-face panel-face--board">
-                <div class="panel-face__label">S${board.slot_number ?? "-"}</div>
-                ${
-                    ports.length
-                        ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
-                        : portsHtml
-                }
+              <div class="panel-body">
+                ${boardMetaLine}
+                ${boardNotes}
+                ${boardActions}
+                <div class="panel-face panel-face--board">
+                  <div class="panel-face__label">S${board.slot_number ?? "-"}</div>
+                  ${
+                      ports.length
+                          ? `<div class="odf-grid panel-ports">${portsHtml}</div>`
+                          : portsHtml
+                  }
+                </div>
               </div>
             </div>
           `;
@@ -8781,6 +8841,14 @@ function setCabinetCollapsedState(contentEl, collapsed) {
             return;
         }
         group.classList.toggle("is-collapsed", isCollapsed);
+        btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+    });
+    contentEl.querySelectorAll("[data-panel-toggle]").forEach((btn) => {
+        const panel = btn.closest(".odf-tray");
+        if (!panel) {
+            return;
+        }
+        panel.classList.toggle("is-collapsed", isCollapsed);
         btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
     });
     contentEl

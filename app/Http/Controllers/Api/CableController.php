@@ -216,10 +216,12 @@ class CableController extends Controller
                 ]);
             }
 
-            $maxSequence = (int) DB::table('cable_segments')
+            $lastSegment = DB::table('cable_segments')
                 ->where('cable_id', $lockedCable->id)
+                ->orderByDesc('sequence')
                 ->lockForUpdate()
-                ->max('sequence');
+                ->first(['sequence']);
+            $maxSequence = (int) ($lastSegment->sequence ?? 0);
             if ($maxSequence < 1) {
                 CableSegment::create([
                     'cable_id' => $lockedCable->id,

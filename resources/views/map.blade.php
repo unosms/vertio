@@ -1779,6 +1779,7 @@
     .cabinet-card.is-collapsed .cabinet-card__hint,
     .cabinet-card.is-collapsed .cabinet-card__body { display: none; }
     .cabinet-fiber-group.is-collapsed .panel-ports { display: none; }
+    .odf-tray.is-collapsed .panel-body { display: none; }
     .panel-strip__actions {
       display: inline-flex;
       align-items: center;
@@ -1807,7 +1808,8 @@
       height: 26px;
     }
     .cabinet-card.is-collapsed .cabinet-card__collapse svg,
-    .cabinet-fiber-group.is-collapsed .cabinet-toggle svg {
+    .cabinet-fiber-group.is-collapsed .cabinet-toggle svg,
+    .odf-tray.is-collapsed [data-panel-toggle] svg {
       transform: rotate(-90deg);
     }
     .cabinet-modal [data-sort-type].is-sort-dragging {
