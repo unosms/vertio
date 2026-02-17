@@ -73,6 +73,7 @@ Route::post('/buildings', [BuildingController::class, 'store']);
 Route::post('/cables', [CableController::class, 'store']);
 Route::get('/cables/{cable}', [CableController::class, 'show']);
 Route::get('/cables/{cable}/path', [CableController::class, 'path']);
+Route::post('/cables/{cable}/continue', [CableController::class, 'extend']);
 Route::delete('/buildings/{building}', [BuildingController::class, 'destroy']);
 Route::delete('/cables/{cable}', [CableController::class, 'destroy']);
 Route::post('/connections', [ConnectionController::class, 'store']);

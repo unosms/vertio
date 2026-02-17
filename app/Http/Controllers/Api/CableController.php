@@ -4,10 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Cable;
+use App\Models\CableSegment;
 use App\Models\Connection;
+use App\Models\ManholeClosure;
 use App\Services\CableProvisioner;
 use App\Services\TraceService;
+use App\Support\Gis;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CableController extends Controller
@@ -146,6 +150,173 @@ class CableController extends Controller
         return response()->json(['id' => $cable->id], 201);
     }
 
+    public function extend(Request $request, Cable $cable)
+    {
+        $data = $request->validate([
+            'from.type' => ['required', 'in:SITE,MANHOLE,BUILDING,TOWER'],
+            'from.id' => ['required', 'integer', 'min:1'],
+            'to.type' => ['required', 'in:SITE,MANHOLE,BUILDING,TOWER'],
+            'to.id' => ['required', 'integer', 'min:1'],
+            'route' => ['required', 'array', 'min:2'],
+            'route.*' => ['required', 'array', 'size:2'],
+            'route.*.0' => ['required', 'numeric'],
+            'route.*.1' => ['required', 'numeric'],
+            'drop' => ['nullable', 'array'],
+            'drop.closure_id' => ['nullable', 'integer', 'min:1'],
+            'drop.fiber_ids' => ['nullable', 'array'],
+            'drop.fiber_ids.*' => ['integer', 'min:1'],
+        ]);
+
+        $fromType = strtoupper($data['from']['type']);
+        $fromId = (int) $data['from']['id'];
+        $toType = strtoupper($data['to']['type']);
+        $toId = (int) $data['to']['id'];
+        if ($fromType === $toType && $fromId === $toId) {
+            throw ValidationException::withMessages([
+                'to.id' => 'End asset must be different from start asset.',
+            ]);
+        }
+
+        $route = $this->normalizeRoutePoints($data['route']);
+        if (count($route) < 2) {
+            throw ValidationException::withMessages([
+                'route' => 'Route must contain at least 2 valid points.',
+            ]);
+        }
+
+        $drop = is_array($data['drop'] ?? null) ? $data['drop'] : null;
+        $dropClosureId = isset($drop['closure_id']) ? (int) $drop['closure_id'] : null;
+        $dropFiberIds = collect($drop['fiber_ids'] ?? [])
+            ->map(fn($id) => (int) $id)
+            ->filter(fn($id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        DB::transaction(function () use (
+            $cable,
+            $fromType,
+            $fromId,
+            $toType,
+            $toId,
+            $route,
+            $dropClosureId,
+            $dropFiberIds,
+        ) {
+            $lockedCable = Cable::query()
+                ->whereKey($cable->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $currentEndType = strtoupper((string) $lockedCable->b_type);
+            $currentEndId = (int) $lockedCable->b_id;
+            if ($currentEndType !== $fromType || $currentEndId !== $fromId) {
+                throw ValidationException::withMessages([
+                    'from.id' => 'Cable can only be continued from its current endpoint.',
+                ]);
+            }
+
+            $maxSequence = (int) DB::table('cable_segments')
+                ->where('cable_id', $lockedCable->id)
+                ->lockForUpdate()
+                ->max('sequence');
+            if ($maxSequence < 1) {
+                CableSegment::create([
+                    'cable_id' => $lockedCable->id,
+                    'sequence' => 1,
+                    'from_type' => strtoupper((string) $lockedCable->a_type),
+                    'from_id' => (int) $lockedCable->a_id,
+                    'to_type' => $currentEndType,
+                    'to_id' => $currentEndId,
+                ]);
+                $maxSequence = 1;
+            }
+
+            CableSegment::create([
+                'cable_id' => $lockedCable->id,
+                'sequence' => $maxSequence + 1,
+                'from_type' => $fromType,
+                'from_id' => $fromId,
+                'to_type' => $toType,
+                'to_id' => $toId,
+            ]);
+
+            if ($dropFiberIds) {
+                if (!$dropClosureId) {
+                    throw ValidationException::withMessages([
+                        'drop.closure_id' => 'closure_id is required when dropping fibers.',
+                    ]);
+                }
+
+                $closure = ManholeClosure::query()->find($dropClosureId);
+                if (!$closure) {
+                    throw ValidationException::withMessages([
+                        'drop.closure_id' => 'Selected box was not found.',
+                    ]);
+                }
+                if (!$this->closureMatchesHost($closure, $fromType, $fromId)) {
+                    throw ValidationException::withMessages([
+                        'drop.closure_id' => 'Selected box does not belong to this asset.',
+                    ]);
+                }
+
+                $matchedFiberIds = DB::table('fibers')
+                    ->where('cable_id', $lockedCable->id)
+                    ->whereIn('id', $dropFiberIds)
+                    ->pluck('id')
+                    ->map(fn($id) => (int) $id)
+                    ->values()
+                    ->all();
+                if (count($matchedFiberIds) !== count($dropFiberIds)) {
+                    throw ValidationException::withMessages([
+                        'drop.fiber_ids' => 'All dropped fibers must belong to the selected cable.',
+                    ]);
+                }
+
+                $alreadyAssigned = DB::table('closure_fibers')
+                    ->whereIn('fiber_id', $dropFiberIds)
+                    ->pluck('fiber_id')
+                    ->map(fn($id) => (int) $id)
+                    ->values()
+                    ->all();
+                if ($alreadyAssigned) {
+                    throw ValidationException::withMessages([
+                        'drop.fiber_ids' => 'One or more selected fibers are already assigned to another box.',
+                    ]);
+                }
+
+                $now = now();
+                $rows = collect($dropFiberIds)->map(fn($fiberId) => [
+                    'closure_id' => $dropClosureId,
+                    'fiber_id' => (int) $fiberId,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ])->all();
+                DB::table('closure_fibers')->insert($rows);
+            }
+
+            $existingRoute = $this->loadCableRoutePoints($lockedCable);
+            $mergedRoute = $this->mergeRoutePoints($existingRoute, $route);
+
+            $lockedCable->b_type = $toType;
+            $lockedCable->b_id = $toId;
+            $driver = DB::getDriverName();
+            if ($driver === 'pgsql') {
+                $lockedCable->geom = DB::raw(
+                    "ST_GeomFromText('" . Gis::lineStringWkt($mergedRoute) . "', 4326)",
+                );
+            } else {
+                $lockedCable->route = json_encode(
+                    $mergedRoute,
+                    JSON_PRESERVE_ZERO_FRACTION,
+                );
+            }
+            $lockedCable->save();
+        });
+
+        return response()->json(['ok' => true]);
+    }
+
     public function destroy(Cable $cable)
     {
         $fiberIds = $cable->fibers()->pluck('id')->all();
@@ -153,5 +324,95 @@ class CableController extends Controller
         $cable->delete();
 
         return response()->json(['ok' => true]);
+    }
+
+    private function normalizeRoutePoints(array $route): array
+    {
+        $points = [];
+        foreach ($route as $pair) {
+            if (!is_array($pair) || count($pair) < 2) {
+                continue;
+            }
+            if (!is_numeric($pair[0]) || !is_numeric($pair[1])) {
+                continue;
+            }
+            $points[] = [(float) $pair[0], (float) $pair[1]];
+        }
+
+        return $points;
+    }
+
+    private function loadCableRoutePoints(Cable $cable): array
+    {
+        $driver = DB::getDriverName();
+        if ($driver !== 'pgsql') {
+            $raw = $cable->route;
+            if (!$raw) {
+                return [];
+            }
+            $decoded = is_string($raw) ? json_decode($raw, true) : $raw;
+            return $this->normalizeRoutePoints(is_array($decoded) ? $decoded : []);
+        }
+
+        $geoJson = DB::table('cables')
+            ->where('id', $cable->id)
+            ->selectRaw('ST_AsGeoJSON(geom) as geo')
+            ->value('geo');
+        if (!$geoJson) {
+            return [];
+        }
+        $decoded = json_decode((string) $geoJson, true);
+        $coords = $decoded['coordinates'] ?? null;
+        if (!is_array($coords)) {
+            return [];
+        }
+
+        return $this->normalizeRoutePoints($coords);
+    }
+
+    private function mergeRoutePoints(array $existing, array $extension): array
+    {
+        if (!$existing) {
+            return $extension;
+        }
+
+        $merged = $existing;
+        foreach ($extension as $index => $point) {
+            $last = $merged ? $merged[count($merged) - 1] : null;
+            if ($index === 0 && $last && $this->pointsEqual($last, $point)) {
+                continue;
+            }
+            if ($last && $this->pointsEqual($last, $point)) {
+                continue;
+            }
+            $merged[] = $point;
+        }
+
+        return $merged;
+    }
+
+    private function pointsEqual(array $a, array $b): bool
+    {
+        return
+            abs(((float) $a[0]) - ((float) $b[0])) < 0.0000001 &&
+            abs(((float) $a[1]) - ((float) $b[1])) < 0.0000001;
+    }
+
+    private function closureMatchesHost(
+        ManholeClosure $closure,
+        string $hostType,
+        int $hostId
+    ): bool {
+        if ($hostType === 'TOWER') {
+            return (int) $closure->tower_id === $hostId;
+        }
+        if ($hostType === 'MANHOLE') {
+            return (int) $closure->manhole_id === $hostId;
+        }
+        if ($hostType === 'BUILDING') {
+            return (int) $closure->building_id === $hostId;
+        }
+
+        return false;
     }
 }

@@ -78,6 +78,7 @@ let cabinetNavigatorActiveKey = "";
 let cabinetJumpHighlightTimer = null;
 let moveDrag = null;
 let pendingCableJob = null;
+let pendingCableContinuation = null;
 let cableJobQueue = [];
 let distributionState = null;
 let splitterRouteState = null;
@@ -9934,6 +9935,109 @@ function renderCableFormMarkup(defaultName, startLabel, endLabel, pointCount) {
     `;
 }
 
+function renderContinueCableSetupMarkup(options = {}) {
+    const sourceLabel = options.sourceLabel || "-";
+    const cableOptions = options.cableOptions || '<option value="">No cables</option>';
+    const closureOptions = options.closureOptions || '<option value="">No boxes available</option>';
+    const fiberOptions = options.fiberOptions || '<option value="">No free cores</option>';
+
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Continue Existing Cable</div>
+              <div class="form-subtitle">Select a cable endpoint and continue it to another asset.</div>
+            </div>
+            <span class="form-chip">Cable</span>
+          </div>
+          <div class="form-body">
+            <div class="odf-meta">
+              <div>From: ${escapeHtml(sourceLabel)}</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="continue-cable-id">Cable</label>
+              <select id="continue-cable-id">
+                ${cableOptions}
+              </select>
+              <div class="form-hint">This keeps the same cable name, tube/core count, and colors.</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label">Pre-drop cores</label>
+              <label class="form-toggle">
+                <input id="continue-drop-toggle" type="checkbox" />
+                Drop selected cores in this asset before continuing
+              </label>
+            </div>
+            <div id="continue-drop-fields" class="form-field-group" style="display:none;">
+              <div class="form-field">
+                <label class="form-label" for="continue-drop-closure">Box</label>
+                <select id="continue-drop-closure">
+                  ${closureOptions}
+                </select>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="continue-drop-fibers">Cores to drop</label>
+                <select id="continue-drop-fibers" multiple size="10">
+                  ${fiberOptions}
+                </select>
+                <div class="form-hint">Use Ctrl/Cmd + click to select multiple cores from different tubes.</div>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="continue-cable-start" type="button">Start Continue</button>
+              <button class="btn btn-ghost" id="continue-cable-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function renderContinueCableFormMarkup(options = {}) {
+    const cableName = options.cableName || "Cable";
+    const startLabel = options.startLabel || "-";
+    const endLabel = options.endLabel || "-";
+    const pointCount = Number.isFinite(options.pointCount) ? options.pointCount : 0;
+    const tubeCount = Number.isFinite(options.tubeCount) ? options.tubeCount : "-";
+    const fiberCount = Number.isFinite(options.fiberCount) ? options.fiberCount : "-";
+    const dropSummary = options.dropFiberCount
+        ? `Pre-drop: ${options.dropFiberCount} core(s) to ${escapeHtml(
+              options.dropClosureLabel || "selected box",
+          )}`
+        : "Pre-drop: none";
+
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Continue Cable</div>
+              <div class="form-subtitle">Extend the selected cable without creating a new cable record.</div>
+            </div>
+            <span class="form-chip">Cable</span>
+          </div>
+          <div class="form-body">
+            <div class="odf-meta">
+              <div>Cable: ${escapeHtml(cableName)}</div>
+              <div>Capacity: Tubes ${tubeCount} | Fibers ${fiberCount}</div>
+              <div>Start: ${escapeHtml(startLabel)}</div>
+              <div>End: ${escapeHtml(endLabel)}</div>
+              <div>Points: ${pointCount}</div>
+            </div>
+            <div class="form-field">
+              <div class="form-hint">${dropSummary}</div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="cable-continue-save" type="button">Continue Cable</button>
+              <button class="btn btn-ghost" id="cable-continue-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
 function renderSimpleNameFormMarkup(options = {}) {
     const title = options.title || "Create";
     const subtitle = options.subtitle || "";
@@ -13455,8 +13559,8 @@ function renderManholeDetails(manhole) {
 
     const cableBtn = document.getElementById("manhole-cable-add-btn");
     if (cableBtn) {
-        cableBtn.onclick = () => {
-            beginCableFromAsset("manhole", manhole.id);
+        cableBtn.onclick = async () => {
+            await openContinueCableSetup("manhole", manhole);
         };
     }
 
@@ -13616,8 +13720,8 @@ function renderTowerDetails(tower) {
 
     const cableBtn = document.getElementById("tower-cable-add-btn");
     if (cableBtn) {
-        cableBtn.onclick = () => {
-            beginCableFromAsset("tower", tower.id);
+        cableBtn.onclick = async () => {
+            await openContinueCableSetup("tower", tower);
         };
     }
 
@@ -13777,8 +13881,8 @@ function renderBuildingDetails(building) {
 
     const cableBtn = document.getElementById("building-cable-add-btn");
     if (cableBtn) {
-        cableBtn.onclick = () => {
-            beginCableFromAsset("building", building.id);
+        cableBtn.onclick = async () => {
+            await openContinueCableSetup("building", building);
         };
     }
 
@@ -14403,11 +14507,22 @@ function setTool(t) {
     if (tool === "bulk-add" && t !== "bulk-add") {
         bulkAddType = null;
     }
-    if (!t && (pendingCableJob || cableJobQueue.length || distributionState || splitterRouteState)) {
+    if (tool === "cable" && t !== "cable") {
+        pendingCableContinuation = null;
+    }
+    if (
+        !t &&
+        (pendingCableJob ||
+            cableJobQueue.length ||
+            distributionState ||
+            splitterRouteState ||
+            pendingCableContinuation)
+    ) {
         pendingCableJob = null;
         cableJobQueue = [];
         distributionState = null;
         splitterRouteState = null;
+        pendingCableContinuation = null;
     }
     tool = t;
     if (prevTool !== tool) {
@@ -15634,6 +15749,113 @@ function cableForm() {
         return;
     }
 
+    const buildSnappedRoute = () => {
+        const route = cableRoute.map((point) => [...point]);
+        const startCoords = getAssetCoordinates(cableStart?.kind, cableStart?.id);
+        const endCoords = getAssetCoordinates(cableEnd?.kind, cableEnd?.id);
+        if (startCoords && route.length) {
+            route[0] = startCoords;
+        }
+        if (endCoords && route.length) {
+            route[route.length - 1] = endCoords;
+        }
+        return route;
+    };
+
+    const isContinuation = !!pendingCableContinuation;
+    if (isContinuation) {
+        const continuation = pendingCableContinuation;
+        openFormModal({
+            type: "cable",
+            eyebrow: "Continue Cable",
+            title: "Continue Cable",
+            content: renderContinueCableFormMarkup({
+                cableName: continuation?.cableName,
+                tubeCount: continuation?.tubeCount,
+                fiberCount: continuation?.fiberCount,
+                startLabel,
+                endLabel,
+                pointCount: cableRoute.length,
+                dropFiberCount: continuation?.drop?.fiberIds?.length || 0,
+                dropClosureLabel: continuation?.drop?.closureLabel || "",
+            }),
+            onClose: () => {
+                if (tool === "cable") {
+                    setTool("cable");
+                }
+            },
+        });
+
+        const saveBtn = document.getElementById("cable-continue-save");
+        const cancelBtn = document.getElementById("cable-continue-cancel");
+
+        if (cancelBtn) {
+            cancelBtn.onclick = async () => {
+                const confirmed = await confirmAction(
+                    "Cancel cable continuation?",
+                    {
+                        title: "Cancel continuation",
+                        confirmText: "Cancel",
+                        cancelText: "Keep routing",
+                        tone: "danger",
+                    },
+                );
+                if (!confirmed) {
+                    return;
+                }
+                pendingCableContinuation = null;
+                closeFormModal({ skipOnClose: true });
+                setTool(null);
+            };
+        }
+
+        if (saveBtn) {
+            saveBtn.onclick = async () => {
+                if (!continuation?.cableId) {
+                    await showAlert("Selected cable is missing. Start again.", {
+                        title: "Continue cable",
+                        tone: "danger",
+                        confirmText: "OK",
+                    });
+                    return;
+                }
+
+                await api(
+                    `/api/cables/${continuation.cableId}/continue`,
+                    "POST",
+                    {
+                        from: {
+                            type: cableStart.kind.toUpperCase(),
+                            id: cableStart.id,
+                        },
+                        to: {
+                            type: cableEnd.kind.toUpperCase(),
+                            id: cableEnd.id,
+                        },
+                        route: buildSnappedRoute(),
+                        drop: continuation.drop
+                            ? {
+                                  closure_id: continuation.drop.closureId,
+                                  fiber_ids: continuation.drop.fiberIds,
+                              }
+                            : null,
+                    },
+                );
+
+                map.getSource("tmp-route").setData({
+                    type: "FeatureCollection",
+                    features: [],
+                });
+                await loadFeatures();
+                await ensureLayers();
+                pendingCableContinuation = null;
+                closeFormModal({ skipOnClose: true });
+                setTool(null);
+            };
+        }
+        return;
+    }
+
     const isJob = !!pendingCableJob;
     const cableNameDefault = isJob
         ? pendingCableJob.name
@@ -15907,24 +16129,7 @@ function cableForm() {
                 tubes: tubePayload || undefined,
                 a: { type: cableStart.kind.toUpperCase(), id: cableStart.id },
                 b: { type: cableEnd.kind.toUpperCase(), id: cableEnd.id },
-                route: (() => {
-                    const route = cableRoute.map((point) => [...point]);
-                    const startCoords = getAssetCoordinates(
-                        cableStart?.kind,
-                        cableStart?.id,
-                    );
-                    const endCoords = getAssetCoordinates(
-                        cableEnd?.kind,
-                        cableEnd?.id,
-                    );
-                    if (startCoords && route.length) {
-                        route[0] = startCoords;
-                    }
-                    if (endCoords && route.length) {
-                        route[route.length - 1] = endCoords;
-                    }
-                    return route;
-                })(),
+                route: buildSnappedRoute(),
             });
 
             map.getSource("tmp-route").setData({
@@ -16341,29 +16546,244 @@ function formatAssetLabel(kind, id) {
     return name ? `${title}: ${name}` : `${title} #${id}`;
 }
 
+function getContinuableCablesForAsset(asset, type) {
+    if (!asset || !type) {
+        return [];
+    }
+    const assetId = Number(asset.id);
+    if (!Number.isFinite(assetId)) {
+        return [];
+    }
+    const targetType = String(type).toUpperCase();
+    const cables = Array.isArray(asset.cables) ? asset.cables : [];
+    return cables
+        .filter((cable) => {
+            const bType = String(cable?.b_type || "").toUpperCase();
+            const bId = Number(cable?.b_id);
+            return bType === targetType && bId === assetId;
+        })
+        .sort((a, b) => {
+            const aName = String(a?.name || "").trim();
+            const bName = String(b?.name || "").trim();
+            if (aName && bName) {
+                return aName.localeCompare(bName);
+            }
+            return Number(a?.id || 0) - Number(b?.id || 0);
+        });
+}
+
+function getAvailableDropFibersForContinuation(cable, closures) {
+    if (!cable) {
+        return [];
+    }
+    const assigned = getAssignedFiberIds(closures || []);
+    const fibers = (cable.fibers || [])
+        .filter((fiber) => !assigned.has(Number(fiber?.id)))
+        .map((fiber) => ({
+            ...fiber,
+            cable_id: cable.id,
+            cable_name: cable.name || formatCableFallbackName(cable.id),
+        }));
+    ensureLocalFiberNumbers(fibers);
+    return fibers;
+}
+
+function buildContinueFiberOptions(fibers) {
+    if (!fibers?.length) {
+        return '<option value="">No free cores available</option>';
+    }
+    const grouped = groupFibersByCableTube(fibers);
+    return grouped
+        .map((group) => {
+            const tubeLabel = group.tubeNo ? `Tube ${group.tubeNo}` : "Tube";
+            const options = group.fibers
+                .map((fiber) => {
+                    const coreNo = getFiberDisplayNumber(fiber);
+                    const color = fiber.color ? ` (${fiber.color})` : "";
+                    return `<option value="${fiber.id}">Core ${coreNo}${escapeHtml(color)}</option>`;
+                })
+                .join("");
+            return `<optgroup label="${escapeHtml(tubeLabel)}">${options}</optgroup>`;
+        })
+        .join("");
+}
+
+async function openContinueCableSetup(kind, asset) {
+    if (!kind || !asset?.id) {
+        return;
+    }
+    const type = String(kind).toUpperCase();
+    const cables = getContinuableCablesForAsset(asset, type);
+    if (!cables.length) {
+        await showAlert("No cable ends at this asset to continue.", {
+            title: "Continue cable",
+            tone: "info",
+            confirmText: "OK",
+        });
+        return;
+    }
+
+    const closures = Array.isArray(asset.closures) ? asset.closures : [];
+    const cableOptions = cables
+        .map((cable) => {
+            const name = cable.name || formatCableFallbackName(cable.id);
+            return `<option value="${cable.id}">${escapeHtml(name)}</option>`;
+        })
+        .join("");
+    const closureOptions = closures.length
+        ? closures
+              .map(
+                  (closure) =>
+                      `<option value="${closure.id}">${escapeHtml(
+                          formatClosureLabel(closure),
+                      )}</option>`,
+              )
+              .join("")
+        : '<option value="">No boxes available</option>';
+    const firstCable = cables[0];
+    const firstFiberOptions = buildContinueFiberOptions(
+        getAvailableDropFibersForContinuation(firstCable, closures),
+    );
+
+    openFormModal({
+        eyebrow: "Cable",
+        title: "Continue Existing Cable",
+        content: renderContinueCableSetupMarkup({
+            sourceLabel: formatAssetLabel(kind, asset.id),
+            cableOptions,
+            closureOptions,
+            fiberOptions: firstFiberOptions,
+        }),
+    });
+
+    const cableSelect = document.getElementById("continue-cable-id");
+    const dropToggle = document.getElementById("continue-drop-toggle");
+    const dropFields = document.getElementById("continue-drop-fields");
+    const closureSelect = document.getElementById("continue-drop-closure");
+    const fiberSelect = document.getElementById("continue-drop-fibers");
+    const startBtn = document.getElementById("continue-cable-start");
+    const cancelBtn = document.getElementById("continue-cable-cancel");
+
+    const updateFiberOptions = () => {
+        const cableId = Number(cableSelect?.value || "");
+        const selectedCable = cables.find((cable) => Number(cable.id) === cableId);
+        const fibers = getAvailableDropFibersForContinuation(
+            selectedCable,
+            closures,
+        );
+        if (fiberSelect) {
+            fiberSelect.innerHTML = buildContinueFiberOptions(fibers);
+        }
+    };
+
+    const updateDropFields = () => {
+        if (!dropFields || !dropToggle) {
+            return;
+        }
+        dropFields.style.display = dropToggle.checked ? "grid" : "none";
+    };
+
+    if (cableSelect) {
+        cableSelect.onchange = () => updateFiberOptions();
+    }
+    if (dropToggle) {
+        dropToggle.onchange = () => updateDropFields();
+    }
+    updateDropFields();
+
+    if (cancelBtn) {
+        cancelBtn.onclick = () => closeFormModal();
+    }
+
+    if (startBtn) {
+        startBtn.onclick = async () => {
+            const cableId = Number(cableSelect?.value || "");
+            const cable = cables.find((item) => Number(item.id) === cableId);
+            if (!cable) {
+                await showAlert("Select a cable to continue.", {
+                    title: "Missing cable",
+                    tone: "info",
+                });
+                return;
+            }
+
+            let drop = null;
+            if (dropToggle?.checked) {
+                if (!closures.length) {
+                    await showAlert("Add a box first, then select cores to drop.", {
+                        title: "No box available",
+                        tone: "danger",
+                        confirmText: "OK",
+                    });
+                    return;
+                }
+                const closureId = Number(closureSelect?.value || "");
+                if (!closureId) {
+                    await showAlert("Select the box where dropped cores should be placed.", {
+                        title: "Missing box",
+                        tone: "info",
+                    });
+                    return;
+                }
+                const selectedFiberIds = Array.from(
+                    fiberSelect?.selectedOptions || [],
+                )
+                    .map((option) => Number(option.value))
+                    .filter((id) => Number.isFinite(id) && id > 0);
+                if (!selectedFiberIds.length) {
+                    await showAlert("Select at least one core to drop.", {
+                        title: "Missing cores",
+                        tone: "info",
+                    });
+                    return;
+                }
+                const closure = closures.find(
+                    (item) => Number(item.id) === closureId,
+                );
+                drop = {
+                    closureId,
+                    closureLabel: closure
+                        ? formatClosureLabel(closure)
+                        : `Box ${closureId}`,
+                    fiberIds: Array.from(new Set(selectedFiberIds)),
+                };
+            }
+
+            pendingCableContinuation = {
+                cableId: cable.id,
+                cableName: cable.name || formatCableFallbackName(cable.id),
+                tubeCount: Number(cable.tube_count) || null,
+                fiberCount: Number(cable.fiber_count) || null,
+                from: {
+                    type,
+                    id: Number(asset.id),
+                },
+                drop,
+            };
+
+            closeFormModal({ skipOnClose: true });
+            beginCableFromAsset(kind, asset.id, {
+                continuation: pendingCableContinuation,
+            });
+        };
+    }
+}
+
 function assetHasIncomingCable(asset, type) {
     if (!asset || !type) {
         return false;
     }
-    const cables = Array.isArray(asset.cables) ? asset.cables : [];
-    if (!cables.length) {
-        return false;
-    }
-    const targetType = String(type).toUpperCase();
-    const targetId = Number(asset.id);
-    if (!Number.isFinite(targetId)) {
-        return false;
-    }
-    return cables.some((cable) => {
-        const bType = String(cable?.b_type || "").toUpperCase();
-        const bId = Number(cable?.b_id);
-        return bType === targetType && bId === targetId;
-    });
+    return getContinuableCablesForAsset(asset, type).length > 0;
 }
 
-function beginCableFromAsset(kind, id) {
+function beginCableFromAsset(kind, id, options = {}) {
     if (!kind || !id) {
         return;
+    }
+    if (options?.continuation) {
+        pendingCableContinuation = options.continuation;
+    } else {
+        pendingCableContinuation = null;
     }
     const normalized = kind.toLowerCase();
     setTool("cable");
