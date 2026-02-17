@@ -2970,6 +2970,41 @@
       box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08);
       display: inline-block;
     }
+    .fiber-token {
+      --token-color: #94a3b8;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+      color: var(--text);
+      text-transform: none;
+    }
+    .fiber-token__dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--token-color);
+      box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.14);
+      flex: 0 0 auto;
+    }
+    .fiber-token__text {
+      min-width: 0;
+      white-space: nowrap;
+    }
+    .fiber-token__name {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.35px;
+      white-space: nowrap;
+    }
+    .fiber-token--compact .fiber-token__name {
+      display: none;
+    }
     .tube-card__fibers {
       display: flex;
       flex-wrap: wrap;
