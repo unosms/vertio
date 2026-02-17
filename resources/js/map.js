@@ -3379,6 +3379,8 @@ function updatePortDragState() {
         if (!data || !isConnectableType(data.type)) {
             return;
         }
+        const connectDisabled =
+            node.getAttribute("data-connect-disabled") === "1";
         if (!node.dataset.portTitle) {
             node.dataset.portTitle = node.getAttribute("title") || "";
         }
@@ -3410,7 +3412,8 @@ function updatePortDragState() {
             node.removeAttribute("title");
         }
         const inModal = node.closest("#cabinet-modal");
-        const canDrag = canSelectEndpoint(data.type, data.id);
+        const canDrag =
+            !connectDisabled && canSelectEndpoint(data.type, data.id);
         if (modalOpen && inModal) {
             node.draggable = canDrag;
         } else {
@@ -4064,7 +4067,15 @@ function bindTraceHandlers(container, options = {}) {
             const id = data.id;
             const label = data.label;
             const closureId = data.closureId ?? null;
+            const connectDisabled =
+                node.getAttribute("data-connect-disabled") === "1";
             if (tool === "connect-ports") {
+                if (connectDisabled) {
+                    updateConnectStatus(
+                        "Passing-through cores are read-only in this asset.",
+                    );
+                    return;
+                }
                 handleConnectClick(type, id, label, closureId);
                 return;
             }
@@ -4080,6 +4091,8 @@ function bindTraceHandlers(container, options = {}) {
         if (!data || !isConnectableType(data.type)) {
             return;
         }
+        const connectDisabled =
+            node.getAttribute("data-connect-disabled") === "1";
         const connected = isPortConnected(data.type, data.id);
         const key = portKey(data.type, data.id);
         const applyFocus = (focusKey) => {
@@ -4088,13 +4101,21 @@ function bindTraceHandlers(container, options = {}) {
         };
         node.classList.toggle("port-connected", connected);
         node.draggable =
+            !connectDisabled &&
             (tool === "connect-ports" || connectDrag) &&
             canSelectEndpoint(data.type, data.id);
-        node.ondragstart = (event) =>
-            handlePortDragStart(event, node, connectDrag);
-        node.ondragover = (event) => handlePortDragOver(event, node);
-        node.ondragleave = () => handlePortDragLeave(node);
-        node.ondrop = (event) => handlePortDrop(event, node);
+        node.ondragstart = connectDisabled
+            ? null
+            : (event) => handlePortDragStart(event, node, connectDrag);
+        node.ondragover = connectDisabled
+            ? null
+            : (event) => handlePortDragOver(event, node);
+        node.ondragleave = connectDisabled
+            ? null
+            : () => handlePortDragLeave(node);
+        node.ondrop = connectDisabled
+            ? null
+            : (event) => handlePortDrop(event, node);
         node.ondragend = () => {
             clearDragState();
             applyFocus(null);
@@ -4114,6 +4135,9 @@ function bindTraceHandlers(container, options = {}) {
         };
         node.onblur = () => applyFocus(null);
         node.oncontextmenu = async (event) => {
+            if (connectDisabled) {
+                return;
+            }
             const info = getPortData(node);
             if (!info || !isConnectableType(info.type)) {
                 return;
@@ -4606,6 +4630,12 @@ function getFiberDisplayNumber(fiber) {
         fiber?.localNo ??
         "-"
     );
+}
+
+function getFiberClosureId(fiber) {
+    const raw = fiber?.closure_id ?? fiber?.closureId ?? null;
+    const id = Number(raw);
+    return Number.isFinite(id) && id > 0 ? id : null;
 }
 
 function normalizeColorLabel(value) {
@@ -7786,7 +7816,10 @@ function renderOnuCabinetCard(onu) {
 }
 
 function renderFiberGroup(group, closureId, options = {}) {
-    const closureAttr = closureId ? ` data-closure-id="${closureId}"` : "";
+    const baseClosureId = Number.isFinite(Number(closureId))
+        ? Number(closureId)
+        : null;
+    const readOnly = options.readOnly === true;
     const sortType = options.sortType || "";
     const sortId =
         options.sortId === undefined || options.sortId === null
@@ -7827,10 +7860,23 @@ function renderFiberGroup(group, closureId, options = {}) {
             const powerInfo = getFiberPowerDisplay(fiber.id);
             const powerText = powerInfo?.powerValue ? `${powerInfo.powerValue}%` : "100%";
             const powerTitle = powerInfo?.title || "Power: 100%";
-            const portTitle = powerInfo
+            const fiberClosureId = getFiberClosureId(fiber);
+            const resolvedClosureId = fiberClosureId ?? baseClosureId;
+            const closureAttr = resolvedClosureId
+                ? ` data-closure-id="${resolvedClosureId}"`
+                : "";
+            const readOnlyClass = readOnly ? " is-readonly" : "";
+            const traceableClass = readOnly ? "" : " traceable";
+            const connectDisabledAttr = readOnly
+                ? ' data-connect-disabled="1"'
+                : "";
+            const basePortTitle = powerInfo
                 ? `${label} | ${powerTitle}`
                 : label;
-            return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}" title="${escapeHtml(portTitle)}"><span class="port-num">${coreNo}</span><span class="port-power">${escapeHtml(powerText)}</span></div>`;
+            const portTitle = readOnly
+                ? `${basePortTitle} | Passing through (read-only)`
+                : basePortTitle;
+            return `<div class="odf-port port port--fiber ${status}${readOnlyClass}${traceableClass}" style="--fiber-color:${swatch};"${closureAttr}${connectDisabledAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}" title="${escapeHtml(portTitle)}"><span class="port-num">${coreNo}</span><span class="port-power">${escapeHtml(powerText)}</span></div>`;
         })
         .join("");
 
@@ -7860,9 +7906,25 @@ function renderCableCabinetCard(cable, options = {}) {
         cable_id: cable.id,
         cable_name: cable.name,
     }));
-    const fiberGroups = groupFibersByCableTube(fibers);
-    const groupsHtml = fiberGroups.length
-        ? fiberGroups
+    const localClosureIds = new Set(
+        (options.localClosureIds || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id) && id > 0),
+    );
+    const localFibers = [];
+    const passingFibers = [];
+    fibers.forEach((fiber) => {
+        const closureId = getFiberClosureId(fiber);
+        if (closureId && !localClosureIds.has(closureId)) {
+            passingFibers.push(fiber);
+            return;
+        }
+        localFibers.push(fiber);
+    });
+
+    const localFiberGroups = groupFibersByCableTube(localFibers);
+    const localGroupsHtml = localFiberGroups.length
+        ? localFiberGroups
               .map((group) => {
                   const tubeSortId =
                       group.tubeId ?? `tube-${group.tubeNo}`;
@@ -7877,7 +7939,37 @@ function renderCableCabinetCard(cable, options = {}) {
                   });
               })
               .join("")
-        : '<div class="small">No fibers found for this cable.</div>';
+        : '<div class="small">No local cores available in this asset.</div>';
+
+    const passingFiberGroups = groupFibersByCableTube(passingFibers);
+    const passingSectionHtml = passingFiberGroups.length
+        ? `
+          <details class="cabinet-pass-section">
+            <summary class="cabinet-pass-section__summary">
+              <span class="cabinet-pass-section__title">Passing Through (Read-only)</span>
+              <span class="cabinet-pass-section__meta">${passingFibers.length} cores</span>
+            </summary>
+            <div class="cabinet-pass-section__body">
+              ${passingFiberGroups
+                  .map((group) =>
+                      renderFiberGroup(group, null, {
+                          asTray: true,
+                          readOnly: true,
+                          titleHtml: renderTubeToken(group.tubeNo, {
+                              compact: true,
+                          }),
+                          meta: `${group.fibers.length} cores`,
+                          wrapperClass:
+                              "panel-frame cabinet-fiber-group cabinet-fiber-group--cable cabinet-fiber-group--passing",
+                      }),
+                  )
+                  .join("")}
+            </div>
+          </details>
+        `
+        : "";
+
+    const groupsHtml = `${localGroupsHtml}${passingSectionHtml}`;
 
     const cableName = cable.name || formatCableFallbackName(cable.id);
     const tubeCount =
@@ -8598,6 +8690,9 @@ function buildCabinetAssistantEndpoints(contentEl) {
         if (!data || !isConnectableType(data.type) || !Number.isFinite(data.id)) {
             return;
         }
+        if (node.getAttribute("data-connect-disabled") === "1") {
+            return;
+        }
         if (isOdfCableViewActive() && !isOdfCableEndpointAllowed(data.type)) {
             return;
         }
@@ -9057,8 +9152,17 @@ function renderCabinetModal(site) {
     const olts = site.olts || [];
     const onus = site.onus || [];
     const cables = site.cables || [];
+    const localClosureIds = (site.closures || [])
+        .map((closure) => Number(closure?.id))
+        .filter((id) => Number.isFinite(id) && id > 0);
     const cableCards = cables.length
-        ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
+        ? cables
+              .map((cable) =>
+                  renderCableCabinetCard(cable, {
+                      localClosureIds,
+                  }),
+              )
+              .join("")
         : '<div class="small">No cables connected to this site.</div>';
     const odfCards = odfs.length
         ? odfs.map((odf) => renderOdfCabinetCard(odf)).join("")
@@ -9147,11 +9251,20 @@ function renderCableOdfCabinetModal(site) {
 
     const odfs = site.odfs || [];
     const cables = site.cables || [];
+    const localClosureIds = (site.closures || [])
+        .map((closure) => Number(closure?.id))
+        .filter((id) => Number.isFinite(id) && id > 0);
     const odfCards = odfs.length
         ? odfs.map((odf) => renderOdfCabinetCard(odf)).join("")
         : '<div class="small">No ODFs yet.</div>';
     const cableCards = cables.length
-        ? cables.map((cable) => renderCableCabinetCard(cable)).join("")
+        ? cables
+              .map((cable) =>
+                  renderCableCabinetCard(cable, {
+                      localClosureIds,
+                  }),
+              )
+              .join("")
         : '<div class="small">No cables connected to this site.</div>';
 
     titleEl.textContent = site.name || `Site ${site.id}`;
@@ -9297,6 +9410,9 @@ function renderTowerCabinetModal(tower) {
 
     const closures = tower.closures || [];
     const cables = tower.cables || [];
+    const localClosureIds = closures
+        .map((closure) => Number(closure?.id))
+        .filter((id) => Number.isFinite(id) && id > 0);
     const stats = getClosureStats(closures);
     const cableCards = cables.length
         ? cables
@@ -9304,6 +9420,7 @@ function renderTowerCabinetModal(tower) {
                   renderCableCabinetCard(cable, {
                       showDrop: true,
                       showPlanner: true,
+                      localClosureIds,
                   }),
               )
               .join("")
@@ -9388,6 +9505,9 @@ function renderManholeCabinetModal(manhole) {
 
     const closures = manhole.closures || [];
     const cables = manhole.cables || [];
+    const localClosureIds = closures
+        .map((closure) => Number(closure?.id))
+        .filter((id) => Number.isFinite(id) && id > 0);
     const stats = getClosureStats(closures);
     const cableCards = cables.length
         ? cables
@@ -9395,6 +9515,7 @@ function renderManholeCabinetModal(manhole) {
                   renderCableCabinetCard(cable, {
                       showDrop: true,
                       showPlanner: true,
+                      localClosureIds,
                   }),
               )
               .join("")
@@ -9479,6 +9600,9 @@ function renderBuildingCabinetModal(building) {
 
     const closures = building.closures || [];
     const cables = building.cables || [];
+    const localClosureIds = closures
+        .map((closure) => Number(closure?.id))
+        .filter((id) => Number.isFinite(id) && id > 0);
     const stats = getClosureStats(closures);
     const assignedCustomersCount = countAssignedCustomersInClosures(closures);
     const cableCards = cables.length
@@ -9487,6 +9611,7 @@ function renderBuildingCabinetModal(building) {
                   renderCableCabinetCard(cable, {
                       showDrop: true,
                       showPlanner: true,
+                      localClosureIds,
                   }),
               )
               .join("")
