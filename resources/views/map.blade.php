@@ -4695,6 +4695,7 @@
                 <span class="manual-chip">Add Tower <code>T</code></span>
                 <span class="manual-chip">Add Building <code>B</code></span>
                 <span class="manual-chip">Draw Cable <code>C</code></span>
+                <span class="manual-chip">Bulk Delete <code>D</code></span>
               </div>
               <div class="small" style="margin-top: 10px;">Shortcuts are disabled while typing in a field.</div>
             </div>

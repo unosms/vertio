@@ -3314,6 +3314,11 @@ function initToolShortcuts() {
             toggleTool("cable");
             return;
         }
+        if (key === "d") {
+            event.preventDefault();
+            toggleTool("bulk-delete");
+            return;
+        }
         if (key === "i") {
             event.preventDefault();
             setActiveSidebarTool("info");
@@ -15741,6 +15746,36 @@ function getAssetCoordinatesByType(type, id) {
     return getAssetCoordinates(String(type).toLowerCase(), id);
 }
 
+function getFirstCreatedSiteCoordinates() {
+    const features = mapFeatureData?.sites?.features || [];
+    if (!Array.isArray(features) || !features.length) {
+        return null;
+    }
+    const ordered = features
+        .slice()
+        .filter((feature) => Number.isFinite(Number(feature?.properties?.id)))
+        .sort(
+            (a, b) =>
+                Number(a?.properties?.id ?? 0) - Number(b?.properties?.id ?? 0),
+        );
+    const first = ordered.find((feature) =>
+        Array.isArray(feature?.geometry?.coordinates),
+    );
+    return first?.geometry?.coordinates || null;
+}
+
+function focusMapOnFirstCreatedSite() {
+    const coords = getFirstCreatedSiteCoordinates();
+    if (!coords || !map) {
+        return;
+    }
+    map.easeTo({
+        center: coords,
+        zoom: 15,
+        duration: 650,
+    });
+}
+
 function snapCableEndpointsToAssets() {
     const cables = mapFeatureData?.cables?.features;
     if (!Array.isArray(cables) || !cables.length) {
@@ -16451,6 +16486,9 @@ map.on("load", async () => {
     await ensureLayers();
     applyLayerVisibility();
     syncClusterRadiusForZoom(map.getZoom(), { force: true });
+    if (!isCabinetStandalone) {
+        focusMapOnFirstCreatedSite();
+    }
     bindHoverPopups();
     startCableArrowAnimation();
     setTool(null);
