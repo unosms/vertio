@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Cable;
 use App\Models\Connection;
 use App\Models\Building;
+use App\Support\AssetName;
 use App\Support\Gis;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class BuildingController extends Controller
 {
@@ -315,7 +317,7 @@ class BuildingController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'name' => ['nullable', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255', Rule::unique('buildings', 'name')],
             'customers_count' => ['required', 'integer', 'min:1', 'max:100000'],
             'description' => ['nullable', 'string', 'max:2000'],
             'lng'  => ['required', 'numeric'],
@@ -331,7 +333,10 @@ class BuildingController extends Controller
         $lat = (float)$data['lat'];
 
         $b = new Building();
-        $b->name = $data['name'] ?? null;
+        $providedName = trim((string) ($data['name'] ?? ''));
+        $b->name = $providedName !== ''
+            ? $providedName
+            : AssetName::nextUniqueForTable('buildings', 'BLD');
         $b->customers_count = (int)$data['customers_count'];
         $b->description = $data['description'] ?? null;
         $driver = DB::getDriverName();
@@ -349,7 +354,7 @@ class BuildingController extends Controller
     public function update(Request $request, Building $building)
     {
         $data = $request->validate([
-            'name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'name' => ['sometimes', 'nullable', 'string', 'max:255', Rule::unique('buildings', 'name')->ignore($building->id)],
             'customers_count' => ['sometimes', 'required', 'integer', 'min:1', 'max:100000'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
@@ -375,7 +380,10 @@ class BuildingController extends Controller
             $building->description = $data['description'];
         }
         if (array_key_exists('name', $data)) {
-            $building->name = $data['name'];
+            $name = trim((string) ($data['name'] ?? ''));
+            if ($name !== '') {
+                $building->name = $name;
+            }
         }
         if (array_key_exists('customers_count', $data)) {
             $building->customers_count = (int) $data['customers_count'];

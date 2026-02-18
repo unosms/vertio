@@ -4762,11 +4762,6 @@
                 <use href="#icon-route"></use>
               </svg>
             </button>
-            <button class="simple-fab simple-tool-btn panel-tool-btn" type="button" data-tool="connect-ports" data-tooltip="Connect ports" aria-label="Connect ports">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-link"></use>
-              </svg>
-            </button>
             <button class="simple-fab simple-fab--ghost" id="simple-cancel-btn" type="button" data-tooltip="Cancel tool" aria-label="Cancel tool">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#icon-x-mark"></use>
@@ -5216,14 +5211,7 @@
               </svg>
               Draw Cable
             </button>
-            <button class="tool-btn panel-tool-btn" id="tool-connect-ports" data-tool="connect-ports">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-link"></use>
-              </svg>
-              Connect Ports
-            </button>
             <div class="small">Draw cable: click start, click route points, then click end.</div>
-            <div class="small">Connect ports: select a port, then select another port.</div>
           </section>
 
           <section class="panel-view" id="panel-create">

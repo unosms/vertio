@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Cable;
 use App\Models\Connection;
 use App\Models\Tower;
+use App\Support\AssetName;
 use App\Support\Gis;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class TowerController extends Controller
 {
@@ -314,7 +316,7 @@ class TowerController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'name' => ['nullable', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255', Rule::unique('towers', 'name')],
             'description' => ['nullable', 'string', 'max:2000'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
@@ -329,7 +331,10 @@ class TowerController extends Controller
         $lat = (float)$data['lat'];
 
         $tower = new Tower();
-        $tower->name = $data['name'] ?? null;
+        $providedName = trim((string) ($data['name'] ?? ''));
+        $tower->name = $providedName !== ''
+            ? $providedName
+            : AssetName::nextUniqueForTable('towers', 'TWR');
         $tower->description = $data['description'] ?? null;
         $driver = DB::getDriverName();
         if ($driver === 'pgsql') {
@@ -346,7 +351,7 @@ class TowerController extends Controller
     public function update(Request $request, Tower $tower)
     {
         $data = $request->validate([
-            'name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'name' => ['sometimes', 'nullable', 'string', 'max:255', Rule::unique('towers', 'name')->ignore($tower->id)],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
@@ -371,7 +376,10 @@ class TowerController extends Controller
             $tower->description = $data['description'];
         }
         if (array_key_exists('name', $data)) {
-            $tower->name = $data['name'];
+            $name = trim((string) ($data['name'] ?? ''));
+            if ($name !== '') {
+                $tower->name = $name;
+            }
         }
 
         $tower->save();

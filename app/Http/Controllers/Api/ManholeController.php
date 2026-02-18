@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Cable;
 use App\Models\Connection;
 use App\Models\Manhole;
+use App\Support\AssetName;
 use App\Support\Gis;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ManholeController extends Controller
 {
@@ -314,7 +316,7 @@ class ManholeController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'name' => ['nullable', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255', Rule::unique('manholes', 'name')],
             'description' => ['nullable', 'string', 'max:2000'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
@@ -329,7 +331,10 @@ class ManholeController extends Controller
         $lat = (float)$data['lat'];
 
         $m = new Manhole();
-        $m->name = $data['name'] ?? null;
+        $providedName = trim((string) ($data['name'] ?? ''));
+        $m->name = $providedName !== ''
+            ? $providedName
+            : AssetName::nextUniqueForTable('manholes', 'MAN');
         $m->description = $data['description'] ?? null;
         $driver = DB::getDriverName();
         if ($driver === 'pgsql') {
@@ -346,7 +351,7 @@ class ManholeController extends Controller
     public function update(Request $request, Manhole $manhole)
     {
         $data = $request->validate([
-            'name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'name' => ['sometimes', 'nullable', 'string', 'max:255', Rule::unique('manholes', 'name')->ignore($manhole->id)],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
@@ -371,7 +376,10 @@ class ManholeController extends Controller
             $manhole->description = $data['description'];
         }
         if (array_key_exists('name', $data)) {
-            $manhole->name = $data['name'];
+            $name = trim((string) ($data['name'] ?? ''));
+            if ($name !== '') {
+                $manhole->name = $name;
+            }
         }
 
         $manhole->save();

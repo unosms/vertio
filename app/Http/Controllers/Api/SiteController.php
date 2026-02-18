@@ -7,15 +7,17 @@ use Illuminate\Http\Request;
 use App\Models\Cable;
 use App\Models\Connection;
 use App\Models\Site;
+use App\Support\AssetName;
 use App\Support\Gis;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class SiteController extends Controller
 {
     public function store(Request $request)
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255', Rule::unique('sites', 'name')],
             'type' => ['nullable', 'string', 'max:50'],
             'description' => ['nullable', 'string', 'max:2000'],
             'lng'  => ['required', 'numeric'],
@@ -31,7 +33,10 @@ class SiteController extends Controller
         $lat = (float)$data['lat'];
 
         $site = new Site();
-        $site->name = $data['name'];
+        $providedName = trim((string) ($data['name'] ?? ''));
+        $site->name = $providedName !== ''
+            ? $providedName
+            : AssetName::nextUniqueForTable('sites', 'SITE');
         $site->type = $data['type'] ?? 'SITE';
         $site->description = $data['description'] ?? null;
 
@@ -306,7 +311,7 @@ class SiteController extends Controller
     public function update(Request $request, Site $site)
     {
         $data = $request->validate([
-            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'name' => ['sometimes', 'nullable', 'string', 'max:255', Rule::unique('sites', 'name')->ignore($site->id)],
             'type' => ['sometimes', 'nullable', 'string', 'max:50'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
@@ -332,7 +337,10 @@ class SiteController extends Controller
             $site->description = $data['description'];
         }
         if (array_key_exists('name', $data)) {
-            $site->name = $data['name'];
+            $name = trim((string) ($data['name'] ?? ''));
+            if ($name !== '') {
+                $site->name = $name;
+            }
         }
         if (array_key_exists('type', $data)) {
             $site->type = $data['type'] ?: 'SITE';

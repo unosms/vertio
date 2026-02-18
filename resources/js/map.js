@@ -174,6 +174,14 @@ const CABLE_NAME_PREFIX = "CBL";
 const LEGACY_CABLE_NAME_PREFIX = "CABLE";
 const CABLE_NAME_MIN_DIGITS = 3;
 const CABLE_NAME_MAX_DIGITS = 5;
+const ASSET_NAME_MIN_DIGITS = 3;
+const ASSET_NAME_MAX_DIGITS = 5;
+const ASSET_NAME_PREFIXES = {
+    site: "SITE",
+    manhole: "MAN",
+    tower: "TWR",
+    building: "BLD",
+};
 const BULK_DELETE_TYPES = [
     { kind: "site", key: "sites", label: "Site", endpoint: "/api/sites" },
     { kind: "manhole", key: "manholes", label: "Manhole", endpoint: "/api/manholes" },
@@ -1252,6 +1260,67 @@ function getExistingAssetNames(kind) {
         .filter((name) => name);
 }
 
+function getAssetNamePrefix(kind) {
+    return ASSET_NAME_PREFIXES[String(kind || "").toLowerCase()] || "AST";
+}
+
+function formatAssetNameNumber(value, minDigits = ASSET_NAME_MIN_DIGITS) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+        return "001";
+    }
+    const asInt = Math.floor(numeric);
+    const digits = String(asInt);
+    const width = Math.max(minDigits, digits.length);
+    return digits.padStart(width, "0");
+}
+
+function parseAssetNameNumber(name, prefix) {
+    if (!name || !prefix) {
+        return null;
+    }
+    const trimmed = String(name).trim();
+    if (!trimmed) {
+        return null;
+    }
+    const upper = trimmed.toUpperCase();
+    if (!upper.startsWith(`${String(prefix).toUpperCase()}-`)) {
+        return null;
+    }
+    const match = trimmed.match(/(\d+)$/);
+    if (!match || match[1].length > ASSET_NAME_MAX_DIGITS) {
+        return null;
+    }
+    const parsed = Number.parseInt(match[1], 10);
+    return Number.isFinite(parsed) ? parsed : null;
+}
+
+function getNextAssetName(kind, names = []) {
+    const prefix = getAssetNamePrefix(kind);
+    const normalizedExisting = new Set(
+        (names || [])
+            .map((name) => String(name || "").trim().toUpperCase())
+            .filter(Boolean),
+    );
+    let max = 0;
+    let count = 0;
+    (names || []).forEach((name) => {
+        const parsed = parseAssetNameNumber(name, prefix);
+        if (!Number.isFinite(parsed)) {
+            return;
+        }
+        count += 1;
+        max = Math.max(max, parsed);
+    });
+    let next = max > 0 ? max + 1 : Math.max(count + 1, 1);
+    let candidate = `${prefix}-${formatAssetNameNumber(next)}`;
+    while (normalizedExisting.has(candidate.toUpperCase())) {
+        next += 1;
+        candidate = `${prefix}-${formatAssetNameNumber(next)}`;
+    }
+    return candidate;
+}
+
 function generateBulkNames(prefix, count, existingNames = []) {
     const base = String(prefix || "Asset");
     const next = nextIncrementalName(base, existingNames, { maxDigits: 5 });
@@ -1435,10 +1504,10 @@ function openBulkAddModal() {
             const saveBtn = document.getElementById("bulk-add-save");
             const cancelBtn = document.getElementById("bulk-add-cancel");
             const defaults = {
-                site: "Site",
-                manhole: "Manhole",
-                tower: "Tower",
-                building: "Building",
+                site: getAssetNamePrefix("site"),
+                manhole: getAssetNamePrefix("manhole"),
+                tower: getAssetNamePrefix("tower"),
+                building: getAssetNamePrefix("building"),
             };
             let prefixTouched = false;
 
@@ -6162,20 +6231,7 @@ function renderPortWires() {
 }
 
 function shouldHideCabinetSpliceWire(conn, aNode, bNode, container) {
-    if (!conn || !aNode || !bNode || container?.id !== "cabinet-content") {
-        return false;
-    }
-    const aType = String(conn.a_type || "").toUpperCase();
-    const bType = String(conn.b_type || "").toUpperCase();
-    const isSpliceLike =
-        (aType === "FIBER" && (bType === "FIBER" || bType === "SPLITTER_PORT")) ||
-        (bType === "FIBER" && (aType === "FIBER" || aType === "SPLITTER_PORT"));
-    if (!isSpliceLike) {
-        return false;
-    }
-    const aInClosureLayout = Boolean(aNode.closest(".cabinet-closure__scope"));
-    const bInClosureLayout = Boolean(bNode.closest(".cabinet-closure__scope"));
-    return aInClosureLayout || bInClosureLayout;
+    return false;
 }
 
 function renderPortWiresFor(container, svgId, options = {}) {
@@ -15521,8 +15577,8 @@ function assetCreateForm(kind, lngLat, options = {}) {
             chip: "Site",
             label: "Site name",
             placeholder: "Site name",
-            hint: "Label shown on the map and cabinet.",
-            required: true,
+            hint: "Auto-generated unique name. You can edit it.",
+            required: false,
             saveText: "Save Site",
         },
         manhole: {
@@ -15530,7 +15586,7 @@ function assetCreateForm(kind, lngLat, options = {}) {
             chip: "Manhole",
             label: "Manhole name",
             placeholder: "Manhole name",
-            hint: "Leave empty to auto-name.",
+            hint: "Auto-generated unique name. You can edit it.",
             required: false,
             saveText: "Save Manhole",
         },
@@ -15539,7 +15595,7 @@ function assetCreateForm(kind, lngLat, options = {}) {
             chip: "Tower",
             label: "Tower name",
             placeholder: "Tower name",
-            hint: "Leave empty to auto-name.",
+            hint: "Auto-generated unique name. You can edit it.",
             required: false,
             saveText: "Save Tower",
         },
@@ -15548,7 +15604,7 @@ function assetCreateForm(kind, lngLat, options = {}) {
             chip: "Building",
             label: "Building name",
             placeholder: "Building name",
-            hint: "Leave empty to auto-name.",
+            hint: "Auto-generated unique name. You can edit it.",
             required: false,
             saveText: "Save Building",
         },
@@ -15558,6 +15614,8 @@ function assetCreateForm(kind, lngLat, options = {}) {
     if (!config) {
         return;
     }
+    const existingNames = getExistingAssetNames(kind);
+    const defaultAssetName = getNextAssetName(kind, existingNames);
 
     if (kind === "building") {
         openFormModal({
@@ -15580,7 +15638,7 @@ function assetCreateForm(kind, lngLat, options = {}) {
                     )}</label>
                     <input id="form-modal-name" placeholder="${escapeHtml(
                         config.placeholder,
-                    )}" />
+                    )}" value="${escapeHtml(defaultAssetName)}" />
                     <div class="form-hint">${escapeHtml(config.hint)}</div>
                   </div>
                   <div class="form-field">
@@ -15617,6 +15675,7 @@ function assetCreateForm(kind, lngLat, options = {}) {
                 hint: config.hint,
                 required: config.required,
                 showDescription: true,
+                value: defaultAssetName,
                 saveText: config.saveText,
             }),
         });
@@ -15640,7 +15699,7 @@ function assetCreateForm(kind, lngLat, options = {}) {
             const descriptionValue = descriptionInput?.value?.trim() || null;
             if (kind === "site") {
                 await api("/api/sites", "POST", {
-                    name: nameValue || "New Site",
+                    name: nameValue || defaultAssetName,
                     type: "SITE",
                     description: descriptionValue,
                     lng: lngLat.lng,
@@ -15648,14 +15707,14 @@ function assetCreateForm(kind, lngLat, options = {}) {
                 });
             } else if (kind === "manhole") {
                 await api("/api/manholes", "POST", {
-                    name: nameValue || null,
+                    name: nameValue || defaultAssetName,
                     description: descriptionValue,
                     lng: lngLat.lng,
                     lat: lngLat.lat,
                 });
             } else if (kind === "tower") {
                 await api("/api/towers", "POST", {
-                    name: nameValue || null,
+                    name: nameValue || defaultAssetName,
                     description: descriptionValue,
                     lng: lngLat.lng,
                     lat: lngLat.lat,
@@ -15666,7 +15725,7 @@ function assetCreateForm(kind, lngLat, options = {}) {
                     10,
                 );
                 await api("/api/buildings", "POST", {
-                    name: nameValue || null,
+                    name: nameValue || defaultAssetName,
                     description: descriptionValue,
                     customers_count: Number.isFinite(customers) ? customers : 1,
                     lng: lngLat.lng,
