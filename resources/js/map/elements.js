@@ -54,5 +54,8 @@ export const cabinetAssetId = Number(
 );
 export const cabinetViewRaw = document.body?.dataset?.cabinetView || "";
 export const cabinetView = cabinetViewRaw.trim().toLowerCase();
+export const spliceClosureId = Number(
+    document.body?.dataset?.spliceClosureId || "",
+);
 export const isCabinetStandalone =
     document.body?.dataset?.cabinetStandalone === "true";

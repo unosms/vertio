@@ -29,6 +29,7 @@ import {
     panelViews,
     sidebarActionButtons,
     sidebarButtons,
+    spliceClosureId,
     toolButtons,
     toolStatusEl,
 } from "./map/elements.js";
@@ -5428,6 +5429,72 @@ function getCabinetCables() {
     );
 }
 
+function getCabinetSplicePagePath(closureId) {
+    const resolvedClosureId = Number(closureId);
+    const type = getActiveCabinetType();
+    const id = getActiveCabinetId();
+    if (!Number.isFinite(resolvedClosureId) || resolvedClosureId <= 0) {
+        return "";
+    }
+    if (!Number.isFinite(id) || id <= 0) {
+        return "";
+    }
+    if (type === "tower") {
+        return `/towers/${id}/splice/${resolvedClosureId}`;
+    }
+    if (type === "manhole") {
+        return `/manholes/${id}/splice/${resolvedClosureId}`;
+    }
+    if (type === "building") {
+        return `/buildings/${id}/splice/${resolvedClosureId}`;
+    }
+    if (type === "site") {
+        return `/cabinet/${id}/splice/${resolvedClosureId}`;
+    }
+    return "";
+}
+
+function getCabinetContextClosures(type) {
+    if (type === "tower") {
+        return currentTower?.closures || [];
+    }
+    if (type === "building") {
+        return currentBuilding?.closures || [];
+    }
+    if (type === "manhole") {
+        return currentManhole?.closures || [];
+    }
+    if (type === "site") {
+        return currentSite?.closures || [];
+    }
+    return getCabinetClosures();
+}
+
+function openCabinetSpliceView(closureId, type = getActiveCabinetType()) {
+    const resolvedClosureId = Number(closureId);
+    if (!Number.isFinite(resolvedClosureId) || resolvedClosureId <= 0) {
+        return false;
+    }
+    const closures = getCabinetContextClosures(type);
+    const closure = closures.find(
+        (item) => Number(item?.id) === resolvedClosureId,
+    );
+    if (!closure) {
+        return false;
+    }
+    const cables = getCabinetCables();
+    openFormModal({
+        eyebrow: "Splicing",
+        title: "Splice View",
+        content: renderClosureSpliceStudioMarkup(closure, closures, cables),
+    });
+    const closeBtn = document.getElementById("splice-studio-close");
+    if (closeBtn) {
+        closeBtn.onclick = () => closeFormModal();
+    }
+    return true;
+}
+
 function getAssignedFiberIds(closures) {
     const ids = new Set();
     (closures || []).forEach((closure) => {
@@ -5758,7 +5825,12 @@ function shortPortLabel(label) {
     }
     const last = parts[parts.length - 1];
     const prev = parts[parts.length - 2];
-    if (prev && (prev.startsWith("Panel") || prev.startsWith("Slot"))) {
+    if (
+        prev &&
+        (prev.startsWith("Panel") ||
+            prev.startsWith("Slot") ||
+            prev.startsWith("Tube"))
+    ) {
         return `${prev} ${last}`;
     }
     return last;
@@ -6231,7 +6303,17 @@ function renderPortWires() {
 }
 
 function shouldHideCabinetSpliceWire(conn, aNode, bNode, container) {
-    return false;
+    if (!conn || !aNode || !bNode || !container) {
+        return false;
+    }
+    const aScope = aNode.closest(".cabinet-closure__scope");
+    const bScope = bNode.closest(".cabinet-closure__scope");
+    if (!aScope || !bScope || aScope !== bScope) {
+        return false;
+    }
+    const aType = String(conn.a_type || "").toUpperCase();
+    const bType = String(conn.b_type || "").toUpperCase();
+    return aType === "FIBER" && bType === "FIBER";
 }
 
 function renderPortWiresFor(container, svgId, options = {}) {
@@ -7306,30 +7388,7 @@ function bindCabinetClosureActions(container, context) {
             const closureId = Number(
                 btn.getAttribute("data-closure-splice-view"),
             );
-            const closures =
-                context.type === "tower"
-                    ? currentTower?.closures || []
-                    : context.type === "building"
-                      ? currentBuilding?.closures || []
-                      : currentManhole?.closures || [];
-            const closure = closures.find((item) => Number(item?.id) === closureId);
-            if (!closure) {
-                return;
-            }
-            const cables = getCabinetCables();
-            openFormModal({
-                eyebrow: "Splicing",
-                title: "Splice View",
-                content: renderClosureSpliceStudioMarkup(
-                    closure,
-                    closures,
-                    cables,
-                ),
-            });
-            const closeBtn = document.getElementById("splice-studio-close");
-            if (closeBtn) {
-                closeBtn.onclick = () => closeFormModal();
-            }
+            openCabinetSpliceView(closureId, context.type);
         };
     });
 
@@ -8524,6 +8583,10 @@ function renderClosureCabinetCard(closure, labels) {
         : '<div class="small">No splitters yet.</div>';
 
     const cardTitle = closure.name || `${labels.singular}-${closure.id}`;
+    const splicePagePath = getCabinetSplicePagePath(closure.id);
+    const splicePageAction = splicePagePath
+        ? `<a class="btn btn-inline btn-ghost" href="${splicePagePath}" target="_blank" rel="noopener">Splice Page</a>`
+        : `<button class="btn btn-inline btn-ghost" data-closure-splice-view="${closure.id}">Splice View</button>`;
     return `
       <article class="cabinet-card cabinet-card--closure" data-closure-id="${closure.id}">
         <div class="cabinet-card__head">
@@ -8533,7 +8596,7 @@ function renderClosureCabinetCard(closure, labels) {
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Fibers: ${fibers.length}</div>
             <button class="btn btn-inline" data-closure-fiber-add="${closure.id}">Manage Fibers</button>
-            <button class="btn btn-inline btn-ghost" data-closure-splice-view="${closure.id}">Splice View</button>
+            ${splicePageAction}
             <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle aria-expanded="true" title="Collapse card">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#icon-chevron-down"></use>
@@ -19595,6 +19658,9 @@ map.on("load", async () => {
             await loadSiteDetails(cabinetAssetId);
             const mode = getSiteCabinetViewMode();
             openCabinetModal(currentSite, mode);
+        }
+        if (cabinetView === "splice" && spliceClosureId > 0) {
+            openCabinetSpliceView(spliceClosureId, cabinetAssetType);
         }
     }
 });
