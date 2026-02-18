@@ -346,6 +346,7 @@ class ManholeController extends Controller
     public function update(Request $request, Manhole $manhole)
     {
         $data = $request->validate([
+            'name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
@@ -368,6 +369,9 @@ class ManholeController extends Controller
         }
         if (array_key_exists('description', $data)) {
             $manhole->description = $data['description'];
+        }
+        if (array_key_exists('name', $data)) {
+            $manhole->name = $data['name'];
         }
 
         $manhole->save();

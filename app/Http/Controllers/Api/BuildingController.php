@@ -349,6 +349,8 @@ class BuildingController extends Controller
     public function update(Request $request, Building $building)
     {
         $data = $request->validate([
+            'name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'customers_count' => ['sometimes', 'required', 'integer', 'min:1', 'max:100000'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
@@ -371,6 +373,12 @@ class BuildingController extends Controller
         }
         if (array_key_exists('description', $data)) {
             $building->description = $data['description'];
+        }
+        if (array_key_exists('name', $data)) {
+            $building->name = $data['name'];
+        }
+        if (array_key_exists('customers_count', $data)) {
+            $building->customers_count = (int) $data['customers_count'];
         }
 
         $building->save();

@@ -346,6 +346,7 @@ class TowerController extends Controller
     public function update(Request $request, Tower $tower)
     {
         $data = $request->validate([
+            'name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
@@ -368,6 +369,9 @@ class TowerController extends Controller
         }
         if (array_key_exists('description', $data)) {
             $tower->description = $data['description'];
+        }
+        if (array_key_exists('name', $data)) {
+            $tower->name = $data['name'];
         }
 
         $tower->save();

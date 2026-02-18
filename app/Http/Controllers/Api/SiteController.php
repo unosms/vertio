@@ -306,6 +306,8 @@ class SiteController extends Controller
     public function update(Request $request, Site $site)
     {
         $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'type' => ['sometimes', 'nullable', 'string', 'max:50'],
             'lng'  => ['required', 'numeric'],
             'lat'  => ['required', 'numeric'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
@@ -328,6 +330,12 @@ class SiteController extends Controller
         }
         if (array_key_exists('description', $data)) {
             $site->description = $data['description'];
+        }
+        if (array_key_exists('name', $data)) {
+            $site->name = $data['name'];
+        }
+        if (array_key_exists('type', $data)) {
+            $site->type = $data['type'] ?: 'SITE';
         }
 
         $site->save();

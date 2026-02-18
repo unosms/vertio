@@ -13357,6 +13357,7 @@ function renderSiteDetails(site) {
             <div class="action-block__hint">Add cabinets to this site.</div>
           </div>
           <div class="action-block__actions">
+            <button class="btn btn-ghost" id="site-edit-btn">Edit Site</button>
             <button class="btn" id="odf-add-btn">Add ODF</button>
             <button class="btn" id="olt-add-btn">Add OLT</button>
             <button class="btn" id="onu-add-btn">Add ONU</button>
@@ -13805,6 +13806,11 @@ function renderSiteDetails(site) {
         addBtn.onclick = () => openOdfForm();
     }
 
+    const siteEditBtn = document.getElementById("site-edit-btn");
+    if (siteEditBtn) {
+        siteEditBtn.onclick = () => openAssetEditForm("site", site);
+    }
+
     const oltAddBtn = document.getElementById("olt-add-btn");
     if (oltAddBtn) {
         oltAddBtn.onclick = () => openOltForm();
@@ -14231,6 +14237,7 @@ function renderManholeDetails(manhole) {
             <div class="action-block__hint">Add closures and splice assets.</div>
           </div>
           <div class="action-block__actions">
+            <button class="btn btn-ghost" id="manhole-edit-btn">Edit Manhole</button>
             <button class="btn" id="closure-add-btn">Add Closure</button>
             ${continueCableButton}
           </div>
@@ -14324,6 +14331,11 @@ function renderManholeDetails(manhole) {
         };
     }
 
+    const manholeEditBtn = document.getElementById("manhole-edit-btn");
+    if (manholeEditBtn) {
+        manholeEditBtn.onclick = () => openAssetEditForm("manhole", manhole);
+    }
+
     const deleteBtn = document.getElementById("manhole-delete-btn");
     if (deleteBtn) {
         deleteBtn.onclick = async () => {
@@ -14384,6 +14396,7 @@ function renderTowerDetails(tower) {
             <div class="action-block__hint">Manage boxes and trace fibers.</div>
           </div>
           <div class="action-block__actions">
+            <button class="btn btn-ghost" id="tower-edit-btn">Edit Tower</button>
             <button class="btn" id="tower-closure-add-btn">Add Box</button>
             ${continueCableButton}
             <button class="btn btn-ghost" id="tower-trace">Trace from Tower</button>
@@ -14485,6 +14498,11 @@ function renderTowerDetails(tower) {
         };
     }
 
+    const towerEditBtn = document.getElementById("tower-edit-btn");
+    if (towerEditBtn) {
+        towerEditBtn.onclick = () => openAssetEditForm("tower", tower);
+    }
+
     const deleteBtn = document.getElementById("tower-delete-btn");
     if (deleteBtn) {
         deleteBtn.onclick = async () => {
@@ -14546,6 +14564,7 @@ function renderBuildingDetails(building) {
             <div class="action-block__hint">Manage boxes and trace fibers.</div>
           </div>
           <div class="action-block__actions">
+            <button class="btn btn-ghost" id="building-edit-btn">Edit Building</button>
             <button class="btn" id="building-closure-add-btn">Add Box</button>
             ${continueCableButton}
             <button class="btn btn-ghost" id="building-trace">Trace from Building</button>
@@ -14644,6 +14663,12 @@ function renderBuildingDetails(building) {
         cableBtn.onclick = async () => {
             await openContinueCableSetup("building", building);
         };
+    }
+
+    const buildingEditBtn = document.getElementById("building-edit-btn");
+    if (buildingEditBtn) {
+        buildingEditBtn.onclick = () =>
+            openAssetEditForm("building", building);
     }
 
     const deleteBtn = document.getElementById("building-delete-btn");
@@ -15660,6 +15685,303 @@ function assetCreateForm(kind, lngLat, options = {}) {
             }
         };
     }
+}
+
+function getAssetUpdateCoordinates(kind, asset) {
+    const normalizedKind = String(kind || "")
+        .trim()
+        .toLowerCase();
+    const id = Number(asset?.id);
+    const coords = Number.isFinite(id)
+        ? getAssetCoordinates(normalizedKind, id)
+        : null;
+    if (
+        Array.isArray(coords) &&
+        coords.length >= 2 &&
+        Number.isFinite(Number(coords[0])) &&
+        Number.isFinite(Number(coords[1]))
+    ) {
+        return {
+            lng: Number(coords[0]),
+            lat: Number(coords[1]),
+        };
+    }
+    const lng = Number(asset?.lng);
+    const lat = Number(asset?.lat);
+    if (Number.isFinite(lng) && Number.isFinite(lat)) {
+        return { lng, lat };
+    }
+    return null;
+}
+
+function renderAssetEditFormMarkup(kind, asset = {}) {
+    const normalizedKind = String(kind || "")
+        .trim()
+        .toLowerCase();
+    const nameValue = asset?.name || "";
+    const descriptionValue = asset?.description || "";
+
+    if (normalizedKind === "site") {
+        return `
+          <div class="asset-form asset-form--modal">
+            <div class="form-card">
+              <div class="form-head">
+                <div>
+                  <div class="form-title">Edit Site</div>
+                  <div class="form-subtitle">Update site details.</div>
+                </div>
+                <span class="form-chip">Site</span>
+              </div>
+              <div class="form-body">
+                <div class="form-field">
+                  <label class="form-label" for="form-modal-name">Site name<span class="form-required">*</span></label>
+                  <input id="form-modal-name" value="${escapeHtml(nameValue)}" placeholder="Site name" />
+                  <div class="form-hint">Label shown on the map and cabinet.</div>
+                </div>
+                <div class="form-field">
+                  <label class="form-label" for="form-modal-type">Site type</label>
+                  <input id="form-modal-type" value="${escapeHtml(
+                      asset?.type || "SITE",
+                  )}" placeholder="SITE" />
+                  <div class="form-hint">Examples: SITE, HUB, POP.</div>
+                </div>
+                <div class="form-field">
+                  <label class="form-label" for="form-modal-description">Description</label>
+                  <textarea id="form-modal-description" rows="3" placeholder="Optional description">${escapeHtml(
+                      descriptionValue,
+                  )}</textarea>
+                  <div class="form-hint">Optional details for this asset.</div>
+                </div>
+                <div class="form-actions">
+                  <button class="btn" id="form-modal-save" type="button">Save Site</button>
+                  <button class="btn btn-ghost" id="form-modal-cancel" type="button">Cancel</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+    }
+
+    if (normalizedKind === "building") {
+        const customersCount = Number.parseInt(
+            String(asset?.customers_count ?? "1"),
+            10,
+        );
+        return `
+          <div class="asset-form asset-form--modal">
+            <div class="form-card">
+              <div class="form-head">
+                <div>
+                  <div class="form-title">Edit Building</div>
+                  <div class="form-subtitle">Update building details.</div>
+                </div>
+                <span class="form-chip">Building</span>
+              </div>
+              <div class="form-body">
+                <div class="form-field">
+                  <label class="form-label" for="form-modal-name">Building name</label>
+                  <input id="form-modal-name" value="${escapeHtml(
+                      nameValue,
+                  )}" placeholder="Building name" />
+                  <div class="form-hint">Label shown on the map and cabinet.</div>
+                </div>
+                <div class="form-field">
+                  <label class="form-label" for="form-modal-customers">Customers</label>
+                  <input id="form-modal-customers" type="number" min="1" value="${
+                      Number.isFinite(customersCount) && customersCount > 0
+                          ? customersCount
+                          : 1
+                  }" />
+                  <div class="form-hint">Number of customers served by this building.</div>
+                </div>
+                <div class="form-field">
+                  <label class="form-label" for="form-modal-description">Description</label>
+                  <textarea id="form-modal-description" rows="3" placeholder="Optional description">${escapeHtml(
+                      descriptionValue,
+                  )}</textarea>
+                  <div class="form-hint">Optional details for this asset.</div>
+                </div>
+                <div class="form-actions">
+                  <button class="btn" id="form-modal-save" type="button">Save Building</button>
+                  <button class="btn btn-ghost" id="form-modal-cancel" type="button">Cancel</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+    }
+
+    const isTower = normalizedKind === "tower";
+    const assetLabel = isTower ? "Tower" : "Manhole";
+    return renderSimpleNameFormMarkup({
+        title: `Edit ${assetLabel}`,
+        subtitle: `Update ${assetLabel.toLowerCase()} details.`,
+        chip: assetLabel,
+        label: `${assetLabel} name`,
+        placeholder: `${assetLabel} name`,
+        value: nameValue,
+        hint: "Leave empty to keep auto-style naming.",
+        required: false,
+        showDescription: true,
+        descriptionValue,
+        saveText: `Save ${assetLabel}`,
+    });
+}
+
+function openAssetEditForm(kind, asset) {
+    const normalizedKind = String(kind || "")
+        .trim()
+        .toLowerCase();
+    const id = Number(asset?.id);
+    if (!normalizedKind || !Number.isFinite(id)) {
+        return;
+    }
+
+    let title = "Edit Asset";
+    if (normalizedKind === "site") {
+        title = "Edit Site";
+    } else if (normalizedKind === "manhole") {
+        title = "Edit Manhole";
+    } else if (normalizedKind === "tower") {
+        title = "Edit Tower";
+    } else if (normalizedKind === "building") {
+        title = "Edit Building";
+    }
+
+    openFormModal({
+        eyebrow: "Edit",
+        title,
+        content: renderAssetEditFormMarkup(normalizedKind, asset),
+    });
+
+    const nameInput = document.getElementById("form-modal-name");
+    const descriptionInput = document.getElementById("form-modal-description");
+    const typeInput = document.getElementById("form-modal-type");
+    const customersInput = document.getElementById("form-modal-customers");
+    const saveBtn = document.getElementById("form-modal-save");
+    const cancelBtn = document.getElementById("form-modal-cancel");
+
+    if (nameInput) {
+        nameInput.focus();
+        nameInput.select();
+    }
+    if (cancelBtn) {
+        cancelBtn.onclick = () => closeFormModal();
+    }
+    if (!saveBtn) {
+        return;
+    }
+
+    saveBtn.onclick = async () => {
+        const coords = getAssetUpdateCoordinates(normalizedKind, asset);
+        if (!coords) {
+            await showAlert(
+                "Current asset coordinates were not found. Refresh the map and try again.",
+                {
+                    title: "Edit failed",
+                    tone: "danger",
+                    confirmText: "OK",
+                },
+            );
+            return;
+        }
+
+        const saveLabel = saveBtn.textContent || "Save";
+        saveBtn.disabled = true;
+        saveBtn.textContent = "Saving...";
+        if (cancelBtn) {
+            cancelBtn.disabled = true;
+        }
+
+        try {
+            const nameValue = nameInput?.value?.trim() || "";
+            const descriptionValue = descriptionInput?.value?.trim() || null;
+
+            if (normalizedKind === "site") {
+                const typeValue = typeInput?.value?.trim() || "SITE";
+                if (!nameValue) {
+                    await showAlert("Site name is required.", {
+                        title: "Validation",
+                        tone: "danger",
+                        confirmText: "OK",
+                    });
+                    return;
+                }
+                await api(`/api/sites/${id}`, "PATCH", {
+                    name: nameValue,
+                    type: typeValue,
+                    description: descriptionValue,
+                    lng: coords.lng,
+                    lat: coords.lat,
+                });
+                await loadFeatures();
+                await ensureLayers();
+                closeFormModal({ skipOnClose: true });
+                await loadSiteDetails(id);
+                return;
+            }
+
+            if (normalizedKind === "building") {
+                const customersCount = Number.parseInt(
+                    customersInput?.value ?? String(asset?.customers_count ?? "1"),
+                    10,
+                );
+                if (!Number.isFinite(customersCount) || customersCount < 1) {
+                    await showAlert("Customers must be at least 1.", {
+                        title: "Validation",
+                        tone: "danger",
+                        confirmText: "OK",
+                    });
+                    return;
+                }
+                await api(`/api/buildings/${id}`, "PATCH", {
+                    name: nameValue || null,
+                    customers_count: customersCount,
+                    description: descriptionValue,
+                    lng: coords.lng,
+                    lat: coords.lat,
+                });
+                await loadFeatures();
+                await ensureLayers();
+                closeFormModal({ skipOnClose: true });
+                await loadBuildingDetails(id);
+                return;
+            }
+
+            if (normalizedKind === "manhole") {
+                await api(`/api/manholes/${id}`, "PATCH", {
+                    name: nameValue || null,
+                    description: descriptionValue,
+                    lng: coords.lng,
+                    lat: coords.lat,
+                });
+                await loadFeatures();
+                await ensureLayers();
+                closeFormModal({ skipOnClose: true });
+                await loadManholeDetails(id);
+                return;
+            }
+
+            if (normalizedKind === "tower") {
+                await api(`/api/towers/${id}`, "PATCH", {
+                    name: nameValue || null,
+                    description: descriptionValue,
+                    lng: coords.lng,
+                    lat: coords.lat,
+                });
+                await loadFeatures();
+                await ensureLayers();
+                closeFormModal({ skipOnClose: true });
+                await loadTowerDetails(id);
+            }
+        } finally {
+            saveBtn.disabled = false;
+            saveBtn.textContent = saveLabel;
+            if (cancelBtn) {
+                cancelBtn.disabled = false;
+            }
+        }
+    };
 }
 
 function formatEndpointLabel(type, id, label) {
