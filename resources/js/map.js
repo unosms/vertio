@@ -79,6 +79,7 @@ let cabinetJumpHighlightTimer = null;
 let moveDrag = null;
 let pendingCableJob = null;
 let pendingCableContinuation = null;
+let pendingCableTransition = null;
 let cableJobQueue = [];
 let distributionState = null;
 let splitterRouteState = null;
@@ -1015,7 +1016,9 @@ const splitterRouting = createSplitterRouting({
         !!pendingCableJob ||
         !!cableJobQueue.length ||
         !!distributionState ||
-        !!splitterRouteState,
+        !!splitterRouteState ||
+        !!pendingCableContinuation ||
+        !!pendingCableTransition,
 });
 
 // ---- Details panel ----
@@ -10203,7 +10206,20 @@ function renderOnuFormMarkup(options = {}) {
     `;
 }
 
-function renderCableFormMarkup(defaultName, startLabel, endLabel, pointCount) {
+function renderCableFormMarkup(
+    defaultName,
+    startLabel,
+    endLabel,
+    pointCount,
+    options = {},
+) {
+    const summaryText = String(options.summary || "").trim();
+    const summaryHtml = summaryText
+        ? `<div class="form-field"><div class="form-hint">${escapeHtml(
+              summaryText,
+          )}</div></div>`
+        : "";
+
     return `
       <div class="asset-form asset-form--modal">
         <div class="form-card">
@@ -10220,6 +10236,7 @@ function renderCableFormMarkup(defaultName, startLabel, endLabel, pointCount) {
               <div>End: ${escapeHtml(endLabel)}</div>
               <div>Points: ${pointCount}</div>
             </div>
+            ${summaryHtml}
             <div class="form-field">
               <label class="form-label" for="cable-name">Name<span class="form-required">*</span></label>
               <input id="cable-name" placeholder="CBL-001" value="${escapeHtml(defaultName)}" />
@@ -10275,6 +10292,10 @@ function renderContinueCableSetupMarkup(options = {}) {
     const cableOptions = options.cableOptions || '<option value="">No cables</option>';
     const closureOptions = options.closureOptions || '<option value="">No boxes available</option>';
     const fiberOptions = options.fiberOptions || '<div class="small">No free cores available.</div>';
+    const spliceClosureOptions =
+        options.spliceClosureOptions || '<option value="">No splice boxes available</option>';
+    const spliceFiberOptions =
+        options.spliceFiberOptions || '<div class="small">No source cores available.</div>';
 
     return `
       <div class="asset-form asset-form--modal">
@@ -10296,6 +10317,14 @@ function renderContinueCableSetupMarkup(options = {}) {
                 ${cableOptions}
               </select>
               <div class="form-hint">This keeps the same cable name, tube/core count, and colors.</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="continue-mode">Mode</label>
+              <select id="continue-mode">
+                <option value="same">Continue Same Cable</option>
+                <option value="transition">Transition To New Cable Spec</option>
+              </select>
+              <div class="form-hint">Use transition when the next segment uses a different tube/core layout.</div>
             </div>
             <div class="form-field">
               <label class="form-label">Pre-drop cores</label>
@@ -10329,6 +10358,44 @@ function renderContinueCableSetupMarkup(options = {}) {
                   </div>
                 </div>
                 <div class="form-hint">Use tube sections for bulk select, then fine-tune core checkboxes.</div>
+              </div>
+            </div>
+            <div id="continue-transition-fields" class="form-field-group" style="display:none;">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label class="form-label" for="continue-transition-closure">Splice Box</label>
+                  <select id="continue-transition-closure">
+                    ${spliceClosureOptions}
+                  </select>
+                  <div class="form-hint">The transition splice between old and new cable will be placed in this box.</div>
+                </div>
+                <div class="form-field">
+                  <label class="form-label" for="continue-transition-mapping">Auto-map Strategy</label>
+                  <select id="continue-transition-mapping">
+                    <option value="color">Match by core color first (Recommended)</option>
+                    <option value="order">Match by order (Tube/Core sequence)</option>
+                  </select>
+                  <div class="form-hint">Works even when colors repeat across many tubes.</div>
+                </div>
+              </div>
+              <div class="form-field">
+                <label class="form-label">Source cores to splice into the new cable</label>
+                <div class="continue-core-picker" id="transition-core-picker">
+                  <div class="continue-core-picker__toolbar">
+                    <input id="transition-core-filter" type="search" placeholder="Filter tube/core/color..." />
+                    <div class="continue-core-picker__actions">
+                      <button class="btn btn-inline" type="button" data-transition-core-select-all>Select visible</button>
+                      <button class="btn btn-inline btn-ghost" type="button" data-transition-core-clear>Clear all</button>
+                      <button class="btn btn-inline btn-ghost" type="button" data-transition-core-expand>Expand all</button>
+                      <button class="btn btn-inline btn-ghost" type="button" data-transition-core-collapse>Collapse all</button>
+                    </div>
+                    <span class="chip continue-core-picker__count" id="transition-core-selected-count">0 selected</span>
+                  </div>
+                  <div class="continue-core-picker__list" id="transition-core-list">
+                    ${spliceFiberOptions}
+                  </div>
+                </div>
+                <div class="form-hint">Select the exact source cores to carry forward. Others can stay dropped locally.</div>
               </div>
             </div>
             <div class="form-actions">
@@ -14852,6 +14919,7 @@ function setTool(t) {
     }
     if (tool === "cable" && t !== "cable") {
         pendingCableContinuation = null;
+        pendingCableTransition = null;
     }
     if (
         !t &&
@@ -14859,13 +14927,15 @@ function setTool(t) {
             cableJobQueue.length ||
             distributionState ||
             splitterRouteState ||
-            pendingCableContinuation)
+            pendingCableContinuation ||
+            pendingCableTransition)
     ) {
         pendingCableJob = null;
         cableJobQueue = [];
         distributionState = null;
         splitterRouteState = null;
         pendingCableContinuation = null;
+        pendingCableTransition = null;
     }
     tool = t;
     if (prevTool !== tool) {
@@ -16142,6 +16212,7 @@ function cableForm() {
                     return;
                 }
                 pendingCableContinuation = null;
+                pendingCableTransition = null;
                 closeFormModal({ skipOnClose: true });
                 setTool(null);
             };
@@ -16187,6 +16258,7 @@ function cableForm() {
                 await loadFeatures();
                 await ensureLayers();
                 pendingCableContinuation = null;
+                pendingCableTransition = null;
                 closeFormModal({ skipOnClose: true });
                 setTool(null);
             };
@@ -16194,20 +16266,35 @@ function cableForm() {
         return;
     }
 
+    const isTransition = !!pendingCableTransition;
+    const transition = pendingCableTransition;
     const isJob = !!pendingCableJob;
     const cableNameDefault = isJob
         ? pendingCableJob.name
         : getNextCableName(getExistingCableNames());
+    const transitionSourceCount = Number(
+        transition?.splice?.sourceFiberIds?.length || 0,
+    );
+    const transitionSummary = isTransition
+        ? `Transition source: ${
+              transition?.sourceCableName || "selected cable"
+          }. Splice ${transitionSourceCount} core(s) in ${
+              transition?.splice?.closureLabel || "selected box"
+          } after creating the new segment.`
+        : "";
 
     openFormModal({
         type: "cable",
-        eyebrow: "Create Cable",
-        title: "New Cable",
+        eyebrow: isTransition ? "Cable Transition" : "Create Cable",
+        title: isTransition ? "Transition To New Cable" : "New Cable",
         content: renderCableFormMarkup(
             cableNameDefault,
             startLabel,
             endLabel,
             cableRoute.length,
+            {
+                summary: transitionSummary,
+            },
         ),
         onClose: () => {
             if (tool === "cable") {
@@ -16455,6 +16542,33 @@ function cableForm() {
                 });
                 return;
             }
+            if (isTransition) {
+                const spliceCount = Number(
+                    transition?.splice?.sourceFiberIds?.length || 0,
+                );
+                if (!Number.isFinite(spliceCount) || spliceCount < 1) {
+                    await showAlert(
+                        "Select source cores for transition splicing first.",
+                        {
+                            title: "Missing transition cores",
+                            tone: "danger",
+                            confirmText: "OK",
+                        },
+                    );
+                    return;
+                }
+                if (fiberCount < spliceCount) {
+                    await showAlert(
+                        `New segment has ${fiberCount} core(s), but transition needs ${spliceCount}. Increase cable capacity or reduce selected source cores.`,
+                        {
+                            title: "Insufficient cable capacity",
+                            tone: "danger",
+                            confirmText: "OK",
+                        },
+                    );
+                    return;
+                }
+            }
 
             const nameInput = document.getElementById("cable-name");
             const nameValue = nameInput?.value?.trim();
@@ -16469,6 +16583,14 @@ function cableForm() {
                 b: { type: cableEnd.kind.toUpperCase(), id: cableEnd.id },
                 route: buildSnappedRoute(),
             });
+            let transitionResult = null;
+            if (isTransition && created?.id) {
+                transitionResult = await applyCableTransitionAfterCreate(
+                    created.id,
+                    transition,
+                    name,
+                );
+            }
 
             map.getSource("tmp-route").setData({
                 type: "FeatureCollection",
@@ -16476,6 +16598,7 @@ function cableForm() {
             });
             await loadFeatures();
             await ensureLayers();
+            pendingCableTransition = null;
             closeFormModal({ skipOnClose: true });
             if (isJob && pendingCableJob && created?.id) {
                 pendingCableJob.onCreated(created.id);
@@ -16483,6 +16606,35 @@ function cableForm() {
                 startNextCableJob();
             } else {
                 setTool(null);
+            }
+            if (isTransition && transitionResult) {
+                const warnings = [];
+                if (transitionResult.unpairedCount > 0) {
+                    warnings.push(
+                        `${transitionResult.unpairedCount} source core(s) were not paired because the new cable has fewer usable cores.`,
+                    );
+                }
+                if (transitionResult.spliceFailedCount > 0) {
+                    warnings.push(
+                        `${transitionResult.spliceFailedCount} splice connection(s) failed and may need manual connection.`,
+                    );
+                }
+                const summary = [
+                    `Spliced ${transitionResult.spliceConnectedCount} core(s).`,
+                    transitionResult.dropAssignedCount > 0
+                        ? `Dropped ${transitionResult.dropAssignedCount} core(s).`
+                        : null,
+                    warnings.length ? warnings.join(" ") : null,
+                ]
+                    .filter(Boolean)
+                    .join(" ");
+                await showAlert(summary || "Transition completed.", {
+                    title: warnings.length
+                        ? "Transition partially completed"
+                        : "Transition completed",
+                    tone: "info",
+                    confirmText: "OK",
+                });
             }
         };
     }
@@ -16926,9 +17078,11 @@ function getAvailableDropFibersForContinuation(cable, closures) {
     return fibers;
 }
 
-function buildContinueFiberPickerMarkup(fibers, selectedFiberIds = []) {
+function buildContinueFiberPickerMarkup(fibers, selectedFiberIds = [], options = {}) {
+    const prefix = String(options.prefix || "continue").trim() || "continue";
+    const emptyMessage = options.emptyMessage || "No free cores available.";
     if (!fibers?.length) {
-        return '<div class="small">No free cores available.</div>';
+        return `<div class="small">${escapeHtml(emptyMessage)}</div>`;
     }
     const selectedSet = new Set(
         (selectedFiberIds || [])
@@ -16943,6 +17097,14 @@ function buildContinueFiberPickerMarkup(fibers, selectedFiberIds = []) {
             const selectedCount = group.fibers.filter((fiber) =>
                 selectedSet.has(Number(fiber.id)),
             ).length;
+            const itemAttr = `data-${prefix}-item`;
+            const coreAttr = `data-${prefix}-core`;
+            const coreTubeAttr = `data-${prefix}-core-tube`;
+            const tubeWrapAttr = `data-${prefix}-tube-wrap`;
+            const tubeCountAttr = `data-${prefix}-tube-count`;
+            const selectTubeAttr = `data-${prefix}-select-tube`;
+            const clearTubeAttr = `data-${prefix}-clear-tube`;
+
             const items = group.fibers
                 .map((fiber) => {
                     const fiberId = Number(fiber.id);
@@ -16952,29 +17114,31 @@ function buildContinueFiberPickerMarkup(fibers, selectedFiberIds = []) {
                         .toLowerCase()
                         .trim();
                     return `
-                      <label class="continue-core-picker__item" data-continue-item data-search="${escapeHtml(searchText)}">
-                        <input type="checkbox" data-continue-core data-continue-core-tube="${escapeHtml(tubeKey)}" value="${fiberId}"${checked} />
+                      <label class="continue-core-picker__item" ${itemAttr} data-search="${escapeHtml(searchText)}">
+                        <input type="checkbox" ${coreAttr} ${coreTubeAttr}="${escapeHtml(
+                            tubeKey,
+                        )}" value="${fiberId}"${checked} />
                         <span class="continue-core-picker__item-token">${renderCoreToken(fiber)}</span>
                       </label>
                     `;
                 })
                 .join("");
             return `
-              <details class="continue-core-picker__tube" data-continue-tube-wrap="${escapeHtml(
+              <details class="continue-core-picker__tube" ${tubeWrapAttr}="${escapeHtml(
                   tubeKey,
               )}"${index < 2 ? " open" : ""}>
                 <summary class="continue-core-picker__tube-summary">
                   <span class="continue-core-picker__tube-title">${renderTubeToken(group.tubeNo)}</span>
                   <span class="continue-core-picker__tube-meta">${group.fibers.length} cores</span>
-                  <span class="continue-core-picker__tube-count" data-continue-tube-count="${escapeHtml(
+                  <span class="continue-core-picker__tube-count" ${tubeCountAttr}="${escapeHtml(
                       tubeKey,
                   )}">${selectedCount} selected</span>
                 </summary>
                 <div class="continue-core-picker__tube-actions">
-                  <button class="btn btn-inline" type="button" data-continue-select-tube="${escapeHtml(
+                  <button class="btn btn-inline" type="button" ${selectTubeAttr}="${escapeHtml(
                       tubeKey,
                   )}">Select tube</button>
-                  <button class="btn btn-inline btn-ghost" type="button" data-continue-clear-tube="${escapeHtml(
+                  <button class="btn btn-inline btn-ghost" type="button" ${clearTubeAttr}="${escapeHtml(
                       tubeKey,
                   )}">Clear</button>
                 </div>
@@ -16985,6 +17149,390 @@ function buildContinueFiberPickerMarkup(fibers, selectedFiberIds = []) {
             `;
         })
         .join("");
+}
+
+function createFiberPickerController(options = {}) {
+    const prefix = String(options.prefix || "continue").trim() || "continue";
+    const picker = options.picker || null;
+    const list = options.list || null;
+    const filterInput = options.filterInput || null;
+    const countEl = options.countEl || null;
+    const onSelectionChange =
+        typeof options.onSelectionChange === "function"
+            ? options.onSelectionChange
+            : null;
+    const emptyMessage = options.emptyMessage || "No free cores available.";
+
+    const selectors = {
+        item: `[data-${prefix}-item]`,
+        core: `input[data-${prefix}-core]`,
+        tubeWrap: `[data-${prefix}-tube-wrap]`,
+        tubeCount: `[data-${prefix}-tube-count]`,
+        visibleCore: `[data-${prefix}-item]:not([hidden]) input[data-${prefix}-core]`,
+        selectAllBtn: `[data-${prefix}-core-select-all]`,
+        clearBtn: `[data-${prefix}-core-clear]`,
+        expandBtn: `[data-${prefix}-core-expand]`,
+        collapseBtn: `[data-${prefix}-core-collapse]`,
+        selectTubeBtn: `[data-${prefix}-select-tube]`,
+        clearTubeBtn: `[data-${prefix}-clear-tube]`,
+    };
+    const coreTubeAttr = `data-${prefix}-core-tube`;
+    const tubeCountAttr = `data-${prefix}-tube-count`;
+
+    const readSelectedFiberIds = () =>
+        Array.from(list?.querySelectorAll(`${selectors.core}:checked`) || [])
+            .map((input) => Number(input.value))
+            .filter((id) => Number.isFinite(id) && id > 0);
+
+    const applyFilter = () => {
+        if (!list) {
+            return;
+        }
+        const query = String(filterInput?.value || "")
+            .trim()
+            .toLowerCase();
+        const items = Array.from(list.querySelectorAll(selectors.item));
+        items.forEach((item) => {
+            const searchText = String(item.getAttribute("data-search") || "");
+            item.hidden = query ? !searchText.includes(query) : false;
+        });
+        list.querySelectorAll(selectors.tubeWrap).forEach((tube) => {
+            const visibleCount = tube.querySelectorAll(
+                `${selectors.item}:not([hidden])`,
+            ).length;
+            tube.hidden = visibleCount === 0;
+        });
+    };
+
+    const syncCount = () => {
+        if (countEl) {
+            countEl.textContent = `${readSelectedFiberIds().length} selected`;
+        }
+        if (!list) {
+            return;
+        }
+        list.querySelectorAll(selectors.tubeCount).forEach((badge) => {
+            const key = badge.getAttribute(tubeCountAttr);
+            if (!key) {
+                return;
+            }
+            const checked = list.querySelectorAll(
+                `${selectors.core}[${coreTubeAttr}="${key}"]:checked`,
+            ).length;
+            badge.textContent = `${checked} selected`;
+        });
+    };
+
+    const notifySelectionChange = () => {
+        if (onSelectionChange) {
+            onSelectionChange(readSelectedFiberIds());
+        }
+    };
+
+    const setMarkup = (markup) => {
+        if (!list) {
+            return;
+        }
+        list.innerHTML = markup;
+        applyFilter();
+        syncCount();
+    };
+
+    const setFibers = (fibers, selectedFiberIds = []) => {
+        setMarkup(
+            buildContinueFiberPickerMarkup(fibers, selectedFiberIds, {
+                prefix,
+                emptyMessage,
+            }),
+        );
+    };
+
+    if (filterInput) {
+        filterInput.oninput = () => applyFilter();
+    }
+    if (picker) {
+        picker.addEventListener("change", (event) => {
+            const input = event.target;
+            if (!(input instanceof HTMLInputElement)) {
+                return;
+            }
+            if (input.matches(selectors.core)) {
+                syncCount();
+                notifySelectionChange();
+            }
+        });
+        picker.addEventListener("click", (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            if (!target) {
+                return;
+            }
+            const selectAllBtn = target.closest(selectors.selectAllBtn);
+            if (selectAllBtn) {
+                event.preventDefault();
+                Array.from(list?.querySelectorAll(selectors.visibleCore) || []).forEach(
+                    (input) => {
+                        input.checked = true;
+                    },
+                );
+                syncCount();
+                notifySelectionChange();
+                return;
+            }
+            const clearBtn = target.closest(selectors.clearBtn);
+            if (clearBtn) {
+                event.preventDefault();
+                list?.querySelectorAll(selectors.core).forEach((input) => {
+                    input.checked = false;
+                });
+                syncCount();
+                notifySelectionChange();
+                return;
+            }
+            const expandBtn = target.closest(selectors.expandBtn);
+            if (expandBtn) {
+                event.preventDefault();
+                list?.querySelectorAll(selectors.tubeWrap).forEach((tube) => {
+                    tube.open = true;
+                });
+                return;
+            }
+            const collapseBtn = target.closest(selectors.collapseBtn);
+            if (collapseBtn) {
+                event.preventDefault();
+                list?.querySelectorAll(selectors.tubeWrap).forEach((tube) => {
+                    tube.open = false;
+                });
+                return;
+            }
+            const selectTubeBtn = target.closest(selectors.selectTubeBtn);
+            if (selectTubeBtn) {
+                event.preventDefault();
+                const key = selectTubeBtn.getAttribute(
+                    `data-${prefix}-select-tube`,
+                );
+                if (!key) {
+                    return;
+                }
+                list
+                    ?.querySelectorAll(`${selectors.core}[${coreTubeAttr}="${key}"]`)
+                    .forEach((input) => {
+                        input.checked = true;
+                    });
+                syncCount();
+                notifySelectionChange();
+                return;
+            }
+            const clearTubeBtn = target.closest(selectors.clearTubeBtn);
+            if (clearTubeBtn) {
+                event.preventDefault();
+                const key = clearTubeBtn.getAttribute(
+                    `data-${prefix}-clear-tube`,
+                );
+                if (!key) {
+                    return;
+                }
+                list
+                    ?.querySelectorAll(`${selectors.core}[${coreTubeAttr}="${key}"]`)
+                    .forEach((input) => {
+                        input.checked = false;
+                    });
+                syncCount();
+                notifySelectionChange();
+            }
+        });
+    }
+
+    applyFilter();
+    syncCount();
+
+    return {
+        readSelectedFiberIds,
+        applyFilter,
+        syncCount,
+        setMarkup,
+        setFibers,
+    };
+}
+
+function sortFibersForTransition(fibers = []) {
+    return [...(fibers || [])].sort((a, b) => {
+        const aTube = Number(a?.tube_no ?? a?.tubeNo ?? 0);
+        const bTube = Number(b?.tube_no ?? b?.tubeNo ?? 0);
+        if (Number.isFinite(aTube) && Number.isFinite(bTube) && aTube !== bTube) {
+            return aTube - bTube;
+        }
+        const aLocal = Number(
+            a?.local_no ?? a?.localNo ?? a?.fiber_no ?? a?.fiberNo ?? 0,
+        );
+        const bLocal = Number(
+            b?.local_no ?? b?.localNo ?? b?.fiber_no ?? b?.fiberNo ?? 0,
+        );
+        if (Number.isFinite(aLocal) && Number.isFinite(bLocal) && aLocal !== bLocal) {
+            return aLocal - bLocal;
+        }
+        return Number(a?.id || 0) - Number(b?.id || 0);
+    });
+}
+
+function normalizeFiberColorKey(fiber) {
+    return String(getCoreTokenData(fiber)?.colorLabel || "")
+        .trim()
+        .toLowerCase();
+}
+
+function buildTransitionSplicePairs(sourceFibers, destFibers, mode = "color") {
+    const sortedSource = sortFibersForTransition(sourceFibers);
+    const sortedDest = sortFibersForTransition(destFibers);
+    if (!sortedSource.length || !sortedDest.length) {
+        return [];
+    }
+    const unusedDest = [...sortedDest];
+    const pairs = [];
+    sortedSource.forEach((sourceFiber) => {
+        if (!unusedDest.length) {
+            return;
+        }
+        let destFiber = null;
+        if (mode === "color") {
+            const colorKey = normalizeFiberColorKey(sourceFiber);
+            if (colorKey) {
+                const matchIndex = unusedDest.findIndex(
+                    (candidate) =>
+                        normalizeFiberColorKey(candidate) === colorKey,
+                );
+                if (matchIndex >= 0) {
+                    [destFiber] = unusedDest.splice(matchIndex, 1);
+                }
+            }
+        }
+        if (!destFiber) {
+            [destFiber] = unusedDest.splice(0, 1);
+        }
+        if (destFiber) {
+            pairs.push({ source: sourceFiber, dest: destFiber });
+        }
+    });
+    return pairs;
+}
+
+async function applyCableTransitionAfterCreate(
+    newCableId,
+    transition,
+    cableName = "",
+) {
+    const result = {
+        dropAssignedCount: 0,
+        sourceAssignedCount: 0,
+        destAssignedCount: 0,
+        spliceConnectedCount: 0,
+        spliceFailedCount: 0,
+        unpairedCount: 0,
+    };
+    if (!transition?.splice?.closureId || !newCableId) {
+        return result;
+    }
+
+    const spliceClosureId = Number(transition.splice.closureId);
+    const dropClosureId = Number(transition?.drop?.closureId || 0);
+    const dropFiberIds = Array.from(
+        new Set(
+            (transition?.drop?.fiberIds || [])
+                .map((id) => Number(id))
+                .filter((id) => Number.isFinite(id) && id > 0),
+        ),
+    );
+
+    if (dropClosureId > 0 && dropFiberIds.length) {
+        for (const fiberId of dropFiberIds) {
+            try {
+                await assignFiberToClosure(dropClosureId, { id: fiberId });
+                result.dropAssignedCount += 1;
+            } catch (err) {
+                console.error(err);
+            }
+        }
+    }
+
+    const sourceFibers = sortFibersForTransition(
+        (transition?.splice?.sourceFibers || [])
+            .filter((fiber) => Number.isFinite(Number(fiber?.id)))
+            .filter((fiber) => !dropFiberIds.includes(Number(fiber.id))),
+    );
+    if (!sourceFibers.length) {
+        return result;
+    }
+
+    for (const fiber of sourceFibers) {
+        try {
+            await assignFiberToClosure(spliceClosureId, { id: Number(fiber.id) });
+            result.sourceAssignedCount += 1;
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    let createdCable = null;
+    try {
+        createdCable = await api(
+            `/api/cables/${newCableId}`,
+            "GET",
+            null,
+            { silent: true },
+        );
+    } catch (err) {
+        console.error(err);
+        result.spliceFailedCount = sourceFibers.length;
+        return result;
+    }
+    const createdCableName =
+        createdCable?.name ||
+        cableName ||
+        formatCableFallbackName(newCableId);
+    const destFibers = sortFibersForTransition(
+        ensureLocalFiberNumbers(createdCable?.fibers || []).map((fiber) => ({
+            ...fiber,
+            cable_id: newCableId,
+            cable_name: createdCableName,
+        })),
+    );
+    const splicePairs = buildTransitionSplicePairs(
+        sourceFibers,
+        destFibers,
+        transition?.splice?.mappingMode === "order" ? "order" : "color",
+    );
+    result.unpairedCount = Math.max(0, sourceFibers.length - splicePairs.length);
+
+    const transitionNote = `Transition splice: ${
+        transition?.sourceCableName || "Source cable"
+    } -> ${createdCableName}`;
+
+    for (const pair of splicePairs) {
+        const spliceColor = resolveSwatchColor(
+            pair?.source?.color || getCoreTokenData(pair.source).colorValue,
+        );
+        try {
+            await assignFiberToClosure(spliceClosureId, { id: Number(pair.dest.id) });
+            result.destAssignedCount += 1;
+        } catch (err) {
+            console.error(err);
+            result.spliceFailedCount += 1;
+            continue;
+        }
+        try {
+            await connectEndpoints(
+                { type: "FIBER", id: Number(pair.source.id) },
+                { type: "FIBER", id: Number(pair.dest.id) },
+                transitionNote,
+                spliceColor || DEFAULT_CONN_COLOR,
+            );
+            result.spliceConnectedCount += 1;
+        } catch (err) {
+            console.error(err);
+            result.spliceFailedCount += 1;
+        }
+    }
+
+    return result;
 }
 
 async function openContinueCableSetup(kind, asset) {
@@ -17003,6 +17551,9 @@ async function openContinueCableSetup(kind, asset) {
     }
 
     const closures = Array.isArray(asset.closures) ? asset.closures : [];
+    const spliceClosures = closures.filter(
+        (closure) => getClosureTypeInfo(closure?.type).allowSplice,
+    );
     const cableOptions = cables
         .map((cable) => {
             const name = cable.name || formatCableFallbackName(cable.id);
@@ -17019,12 +17570,33 @@ async function openContinueCableSetup(kind, asset) {
               )
               .join("")
         : '<option value="">No boxes available</option>';
+    const spliceClosureOptions = spliceClosures.length
+        ? spliceClosures
+              .map(
+                  (closure) =>
+                      `<option value="${closure.id}">${escapeHtml(
+                          formatClosureLabel(closure),
+                      )}</option>`,
+              )
+              .join("")
+        : '<option value="">No splice boxes available</option>';
     const firstCable = cables[0];
     const firstFibers = getAvailableDropFibersForContinuation(
         firstCable,
         closures,
     );
-    const firstFiberOptions = buildContinueFiberPickerMarkup(firstFibers);
+    const firstFiberOptions = buildContinueFiberPickerMarkup(firstFibers, [], {
+        prefix: "continue",
+        emptyMessage: "No free cores available.",
+    });
+    const firstTransitionFiberOptions = buildContinueFiberPickerMarkup(
+        firstFibers,
+        firstFibers.map((fiber) => Number(fiber.id)),
+        {
+            prefix: "transition",
+            emptyMessage: "No source cores available.",
+        },
+    );
 
     openFormModal({
         eyebrow: "Cable",
@@ -17034,95 +17606,119 @@ async function openContinueCableSetup(kind, asset) {
             cableOptions,
             closureOptions,
             fiberOptions: firstFiberOptions,
+            spliceClosureOptions,
+            spliceFiberOptions: firstTransitionFiberOptions,
         }),
     });
 
     const cableSelect = document.getElementById("continue-cable-id");
+    const modeSelect = document.getElementById("continue-mode");
     const dropToggle = document.getElementById("continue-drop-toggle");
     const dropFields = document.getElementById("continue-drop-fields");
     const closureSelect = document.getElementById("continue-drop-closure");
-    const fiberPicker = document.getElementById("continue-core-picker");
-    const fiberList = document.getElementById("continue-core-list");
-    const fiberFilter = document.getElementById("continue-core-filter");
-    const selectedCount = document.getElementById(
+    const transitionFields = document.getElementById(
+        "continue-transition-fields",
+    );
+    const spliceClosureSelect = document.getElementById(
+        "continue-transition-closure",
+    );
+    const mappingSelect = document.getElementById(
+        "continue-transition-mapping",
+    );
+    const dropPicker = document.getElementById("continue-core-picker");
+    const dropFiberList = document.getElementById("continue-core-list");
+    const dropFiberFilter = document.getElementById("continue-core-filter");
+    const dropSelectedCount = document.getElementById(
         "continue-core-selected-count",
+    );
+    const splicePicker = document.getElementById("transition-core-picker");
+    const spliceFiberList = document.getElementById("transition-core-list");
+    const spliceFiberFilter = document.getElementById("transition-core-filter");
+    const spliceSelectedCount = document.getElementById(
+        "transition-core-selected-count",
     );
     const startBtn = document.getElementById("continue-cable-start");
     const cancelBtn = document.getElementById("continue-cable-cancel");
+    let splicePickerDirty = false;
 
-    const readSelectedFiberIds = () =>
-        Array.from(
-            fiberList?.querySelectorAll("input[data-continue-core]:checked") || [],
-        )
-            .map((input) => Number(input.value))
-            .filter((id) => Number.isFinite(id) && id > 0);
-
-    const applyFiberFilter = () => {
-        if (!fiberList) {
-            return;
-        }
-        const query = String(fiberFilter?.value || "")
-            .trim()
-            .toLowerCase();
-        const items = Array.from(
-            fiberList.querySelectorAll("[data-continue-item]"),
-        );
-        items.forEach((item) => {
-            const searchText = String(item.getAttribute("data-search") || "");
-            item.hidden = query ? !searchText.includes(query) : false;
-        });
-        const tubes = Array.from(
-            fiberList.querySelectorAll("[data-continue-tube-wrap]"),
-        );
-        tubes.forEach((tube) => {
-            const visibleCount = tube.querySelectorAll(
-                "[data-continue-item]:not([hidden])",
-            ).length;
-            tube.hidden = visibleCount === 0;
-        });
-    };
-
-    const syncFiberPickerCount = () => {
-        if (selectedCount) {
-            selectedCount.textContent = `${readSelectedFiberIds().length} selected`;
-        }
-        if (!fiberList) {
-            return;
-        }
-        fiberList.querySelectorAll("[data-continue-tube-count]").forEach((badge) => {
-            const key = badge.getAttribute("data-continue-tube-count");
-            if (!key) {
-                return;
+    const dropPickerController = createFiberPickerController({
+        prefix: "continue",
+        picker: dropPicker,
+        list: dropFiberList,
+        filterInput: dropFiberFilter,
+        countEl: dropSelectedCount,
+        emptyMessage: "No free cores available.",
+        onSelectionChange: () => {
+            if (dropToggle?.checked) {
+                updateTransitionFiberOptions();
             }
-            const checked = fiberList.querySelectorAll(
-                `input[data-continue-core][data-continue-core-tube="${key}"]:checked`,
-            ).length;
-            badge.textContent = `${checked} selected`;
-        });
+        },
+    });
+
+    const splicePickerController = createFiberPickerController({
+        prefix: "transition",
+        picker: splicePicker,
+        list: spliceFiberList,
+        filterInput: spliceFiberFilter,
+        countEl: spliceSelectedCount,
+        emptyMessage: "No source cores available.",
+        onSelectionChange: () => {
+            splicePickerDirty = true;
+        },
+    });
+
+    const getSelectedCable = () => {
+        const cableId = Number(cableSelect?.value || "");
+        return (
+            cables.find((cable) => Number(cable.id) === cableId) ||
+            firstCable ||
+            null
+        );
     };
 
-    const updateFiberOptions = () => {
-        const cableId = Number(cableSelect?.value || "");
-        const selectedCable = cables.find((cable) => Number(cable.id) === cableId);
-        const fibers = getAvailableDropFibersForContinuation(
-            selectedCable,
-            closures,
+    const getSelectedCableFibers = () => {
+        const selectedCable = getSelectedCable();
+        return getAvailableDropFibersForContinuation(selectedCable, closures);
+    };
+
+    const getDropSelectedSet = () =>
+        new Set(
+            dropToggle?.checked
+                ? dropPickerController.readSelectedFiberIds()
+                : [],
         );
-        const previousSelected = readSelectedFiberIds();
+
+    const updateDropFiberOptions = () => {
+        const fibers = getSelectedCableFibers();
+        const previousSelected = dropPickerController.readSelectedFiberIds();
         const allowed = new Set(
             fibers
                 .map((fiber) => Number(fiber?.id))
                 .filter((id) => Number.isFinite(id) && id > 0),
         );
         const selected = previousSelected.filter((id) => allowed.has(id));
-        if (fiberList) {
-            fiberList.innerHTML = buildContinueFiberPickerMarkup(
-                fibers,
-                selected,
-            );
+        dropPickerController.setFibers(fibers, selected);
+    };
+
+    const updateTransitionFiberOptions = () => {
+        const fibers = getSelectedCableFibers();
+        const dropped = getDropSelectedSet();
+        const spliceCandidates = fibers.filter(
+            (fiber) => !dropped.has(Number(fiber?.id)),
+        );
+        const previousSelected = splicePickerController.readSelectedFiberIds();
+        const allowed = new Set(
+            spliceCandidates
+                .map((fiber) => Number(fiber?.id))
+                .filter((id) => Number.isFinite(id) && id > 0),
+        );
+        let selected = previousSelected.filter((id) => allowed.has(id));
+        if (!splicePickerDirty && !selected.length) {
+            selected = spliceCandidates
+                .map((fiber) => Number(fiber?.id))
+                .filter((id) => Number.isFinite(id) && id > 0);
         }
-        applyFiberFilter();
-        syncFiberPickerCount();
+        splicePickerController.setFibers(spliceCandidates, selected);
     };
 
     const updateDropFields = () => {
@@ -17132,118 +17728,42 @@ async function openContinueCableSetup(kind, asset) {
         dropFields.style.display = dropToggle.checked ? "grid" : "none";
     };
 
+    const updateModeFields = () => {
+        const isTransition = modeSelect?.value === "transition";
+        if (transitionFields) {
+            transitionFields.style.display = isTransition ? "grid" : "none";
+        }
+        if (startBtn) {
+            startBtn.textContent = isTransition
+                ? "Start Transition Route"
+                : "Start Continue";
+        }
+    };
+
+    const updateAllFiberOptions = () => {
+        updateDropFiberOptions();
+        updateTransitionFiberOptions();
+    };
+
     if (cableSelect) {
-        cableSelect.onchange = () => updateFiberOptions();
+        cableSelect.onchange = () => {
+            splicePickerDirty = false;
+            updateAllFiberOptions();
+        };
+    }
+    if (modeSelect) {
+        modeSelect.onchange = () => updateModeFields();
     }
     if (dropToggle) {
-        dropToggle.onchange = () => updateDropFields();
-    }
-    if (fiberFilter) {
-        fiberFilter.oninput = () => applyFiberFilter();
-    }
-    if (fiberPicker) {
-        fiberPicker.addEventListener("change", (event) => {
-            const input = event.target;
-            if (!(input instanceof HTMLInputElement)) {
-                return;
-            }
-            if (input.matches("input[data-continue-core]")) {
-                syncFiberPickerCount();
-            }
-        });
-        fiberPicker.addEventListener("click", (event) => {
-            const target = event.target instanceof Element ? event.target : null;
-            if (!target) {
-                return;
-            }
-            const selectAllBtn = target.closest(
-                "[data-continue-core-select-all]",
-            );
-            if (selectAllBtn) {
-                event.preventDefault();
-                const inputs = Array.from(
-                    fiberList?.querySelectorAll(
-                        '[data-continue-item]:not([hidden]) input[data-continue-core]',
-                    ) || [],
-                );
-                inputs.forEach((input) => {
-                    input.checked = true;
-                });
-                syncFiberPickerCount();
-                return;
-            }
-            const clearBtn = target.closest("[data-continue-core-clear]");
-            if (clearBtn) {
-                event.preventDefault();
-                fiberList
-                    ?.querySelectorAll("input[data-continue-core]")
-                    .forEach((input) => {
-                        input.checked = false;
-                    });
-                syncFiberPickerCount();
-                return;
-            }
-            const expandBtn = target.closest("[data-continue-core-expand]");
-            if (expandBtn) {
-                event.preventDefault();
-                fiberList
-                    ?.querySelectorAll("[data-continue-tube-wrap]")
-                    .forEach((tube) => {
-                        tube.open = true;
-                    });
-                return;
-            }
-            const collapseBtn = target.closest(
-                "[data-continue-core-collapse]",
-            );
-            if (collapseBtn) {
-                event.preventDefault();
-                fiberList
-                    ?.querySelectorAll("[data-continue-tube-wrap]")
-                    .forEach((tube) => {
-                        tube.open = false;
-                    });
-                return;
-            }
-            const selectTubeBtn = target.closest("[data-continue-select-tube]");
-            if (selectTubeBtn) {
-                event.preventDefault();
-                const key = selectTubeBtn.getAttribute("data-continue-select-tube");
-                if (!key) {
-                    return;
-                }
-                fiberList
-                    ?.querySelectorAll(
-                        `input[data-continue-core][data-continue-core-tube="${key}"]`,
-                    )
-                    .forEach((input) => {
-                        input.checked = true;
-                    });
-                syncFiberPickerCount();
-                return;
-            }
-            const clearTubeBtn = target.closest("[data-continue-clear-tube]");
-            if (clearTubeBtn) {
-                event.preventDefault();
-                const key = clearTubeBtn.getAttribute("data-continue-clear-tube");
-                if (!key) {
-                    return;
-                }
-                fiberList
-                    ?.querySelectorAll(
-                        `input[data-continue-core][data-continue-core-tube="${key}"]`,
-                    )
-                    .forEach((input) => {
-                        input.checked = false;
-                    });
-                syncFiberPickerCount();
-            }
-        });
+        dropToggle.onchange = () => {
+            updateDropFields();
+            updateTransitionFiberOptions();
+        };
     }
 
     updateDropFields();
-    applyFiberFilter();
-    syncFiberPickerCount();
+    updateModeFields();
+    updateAllFiberOptions();
 
     if (cancelBtn) {
         cancelBtn.onclick = () => closeFormModal();
@@ -17279,7 +17799,7 @@ async function openContinueCableSetup(kind, asset) {
                     });
                     return;
                 }
-                const selectedFiberIds = readSelectedFiberIds();
+                const selectedFiberIds = dropPickerController.readSelectedFiberIds();
                 if (!selectedFiberIds.length) {
                     await showAlert("Select at least one core to drop.", {
                         title: "Missing cores",
@@ -17297,6 +17817,122 @@ async function openContinueCableSetup(kind, asset) {
                         : `Box ${closureId}`,
                     fiberIds: Array.from(new Set(selectedFiberIds)),
                 };
+            }
+
+            if (modeSelect?.value === "transition") {
+                if (!spliceClosures.length) {
+                    await showAlert(
+                        "Add an FSSB or FCSB box in this asset to perform transition splicing.",
+                        {
+                            title: "No splice box",
+                            tone: "danger",
+                            confirmText: "OK",
+                        },
+                    );
+                    return;
+                }
+
+                const spliceClosureId = Number(spliceClosureSelect?.value || "");
+                if (!spliceClosureId) {
+                    await showAlert("Select the splice box for the transition.", {
+                        title: "Missing splice box",
+                        tone: "info",
+                    });
+                    return;
+                }
+                const spliceClosure = spliceClosures.find(
+                    (item) => Number(item.id) === spliceClosureId,
+                );
+                if (
+                    !spliceClosure ||
+                    !getClosureTypeInfo(spliceClosure.type).allowSplice
+                ) {
+                    await showAlert(
+                        "Selected box does not allow splicing. Use FSSB or FCSB.",
+                        {
+                            title: "Invalid splice box",
+                            tone: "danger",
+                            confirmText: "OK",
+                        },
+                    );
+                    return;
+                }
+
+                const dropSet = new Set(drop?.fiberIds || []);
+                const spliceIds = splicePickerController
+                    .readSelectedFiberIds()
+                    .filter((id) => !dropSet.has(id));
+                if (!spliceIds.length) {
+                    await showAlert(
+                        "Select at least one source core to splice into the new cable.",
+                        {
+                            title: "Missing source cores",
+                            tone: "info",
+                        },
+                    );
+                    return;
+                }
+
+                const availableFibers = getAvailableDropFibersForContinuation(
+                    cable,
+                    closures,
+                );
+                const byId = new Map(
+                    availableFibers.map((fiber) => [Number(fiber.id), fiber]),
+                );
+                const sourceFibers = spliceIds
+                    .map((id) => byId.get(Number(id)))
+                    .filter(Boolean)
+                    .map((fiber) => ({
+                        id: Number(fiber.id),
+                        tube_no: fiber.tube_no,
+                        tube_id: fiber.tube_id,
+                        fiber_no: fiber.fiber_no,
+                        local_no: fiber.local_no,
+                        color: fiber.color,
+                        cable_id: fiber.cable_id,
+                        cable_name:
+                            fiber.cable_name ||
+                            cable.name ||
+                            formatCableFallbackName(cable.id),
+                    }));
+                if (sourceFibers.length !== spliceIds.length) {
+                    await showAlert(
+                        "One or more selected cores are no longer available. Refresh and try again.",
+                        {
+                            title: "Source cores changed",
+                            tone: "danger",
+                            confirmText: "OK",
+                        },
+                    );
+                    return;
+                }
+
+                pendingCableTransition = {
+                    sourceCableId: cable.id,
+                    sourceCableName: cable.name || formatCableFallbackName(cable.id),
+                    sourceTubeCount: Number(cable.tube_count) || null,
+                    sourceFiberCount: Number(cable.fiber_count) || null,
+                    from: {
+                        type,
+                        id: Number(asset.id),
+                    },
+                    drop,
+                    splice: {
+                        closureId: spliceClosureId,
+                        closureLabel: formatClosureLabel(spliceClosure),
+                        sourceFiberIds: Array.from(new Set(spliceIds)),
+                        sourceFibers,
+                        mappingMode:
+                            mappingSelect?.value === "order" ? "order" : "color",
+                    },
+                };
+
+                closeFormModal({ skipOnClose: true });
+                beginCableFromAsset(kind, asset.id, {
+                    transition: pendingCableTransition,
+                });
+                return;
             }
 
             pendingCableContinuation = {
@@ -17330,10 +17966,15 @@ function beginCableFromAsset(kind, id, options = {}) {
     if (!kind || !id) {
         return;
     }
-    if (options?.continuation) {
+    if (options?.transition) {
+        pendingCableTransition = options.transition;
+        pendingCableContinuation = null;
+    } else if (options?.continuation) {
         pendingCableContinuation = options.continuation;
+        pendingCableTransition = null;
     } else {
         pendingCableContinuation = null;
+        pendingCableTransition = null;
     }
     const normalized = kind.toLowerCase();
     setTool("cable");
