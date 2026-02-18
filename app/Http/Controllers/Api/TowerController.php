@@ -40,8 +40,21 @@ class TowerController extends Controller
             })
             ->pluck('id')
             ->all();
+        $segmentCableIds = DB::table('cable_segments')
+            ->where(function ($query) use ($tower) {
+                $query->where('from_type', 'TOWER')
+                    ->where('from_id', $tower->id);
+            })
+            ->orWhere(function ($query) use ($tower) {
+                $query->where('to_type', 'TOWER')
+                    ->where('to_id', $tower->id);
+            })
+            ->pluck('cable_id')
+            ->all();
         $allCableIds = array_values(
-            array_unique(array_merge($closureCableIds, $endpointCableIds)),
+            array_unique(
+                array_merge($closureCableIds, $endpointCableIds, $segmentCableIds),
+            ),
         );
         $cables = $allCableIds
             ? Cable::query()

@@ -216,6 +216,58 @@ class CableController extends Controller
                 ]);
             }
 
+            $cableFiberIds = DB::table('fibers')
+                ->where('cable_id', $lockedCable->id)
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->values()
+                ->all();
+            if ($dropFiberIds) {
+                $matchedFiberIds = array_values(
+                    array_intersect($cableFiberIds, $dropFiberIds),
+                );
+                if (count($matchedFiberIds) !== count($dropFiberIds)) {
+                    throw ValidationException::withMessages([
+                        'drop.fiber_ids' => 'All dropped fibers must belong to the selected cable.',
+                    ]);
+                }
+            }
+
+            $sourceClosureIds = $this->closureIdsForHost($fromType, $fromId);
+            $sourceClosureFiberIds = $sourceClosureIds
+                ? DB::table('closure_fibers')
+                    ->whereIn('closure_id', $sourceClosureIds)
+                    ->pluck('fiber_id')
+                    ->map(fn($id) => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all()
+                : [];
+            $sourceSplitterPortIds = $sourceClosureIds
+                ? DB::table('splitter_ports')
+                    ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+                    ->whereIn('splitters.closure_id', $sourceClosureIds)
+                    ->pluck('splitter_ports.id')
+                    ->map(fn($id) => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all()
+                : [];
+            if ($dropFiberIds && $sourceClosureIds) {
+                $assignedOutsideSource = DB::table('closure_fibers')
+                    ->whereIn('fiber_id', $dropFiberIds)
+                    ->whereNotIn('closure_id', $sourceClosureIds)
+                    ->exists();
+                if ($assignedOutsideSource) {
+                    throw ValidationException::withMessages([
+                        'drop.fiber_ids' => 'One or more selected fibers are assigned outside this asset.',
+                    ]);
+                }
+            }
+            $continuedFiberIds = array_values(
+                array_diff($cableFiberIds, $dropFiberIds),
+            );
+
             $lastSegment = DB::table('cable_segments')
                 ->where('cable_id', $lockedCable->id)
                 ->orderByDesc('sequence')
@@ -243,6 +295,20 @@ class CableController extends Controller
                 'to_id' => $toId,
             ]);
 
+            if ($sourceClosureIds && $cableFiberIds) {
+                DB::table('closure_fibers')
+                    ->whereIn('closure_id', $sourceClosureIds)
+                    ->whereIn('fiber_id', $cableFiberIds)
+                    ->delete();
+            }
+            if ($sourceClosureIds && $continuedFiberIds) {
+                $this->deleteFiberConnectionsWithinHostScope(
+                    $continuedFiberIds,
+                    $sourceClosureFiberIds,
+                    $sourceSplitterPortIds,
+                );
+            }
+
             if ($dropFiberIds) {
                 if (!$dropClosureId) {
                     throw ValidationException::withMessages([
@@ -259,31 +325,6 @@ class CableController extends Controller
                 if (!$this->closureMatchesHost($closure, $fromType, $fromId)) {
                     throw ValidationException::withMessages([
                         'drop.closure_id' => 'Selected box does not belong to this asset.',
-                    ]);
-                }
-
-                $matchedFiberIds = DB::table('fibers')
-                    ->where('cable_id', $lockedCable->id)
-                    ->whereIn('id', $dropFiberIds)
-                    ->pluck('id')
-                    ->map(fn($id) => (int) $id)
-                    ->values()
-                    ->all();
-                if (count($matchedFiberIds) !== count($dropFiberIds)) {
-                    throw ValidationException::withMessages([
-                        'drop.fiber_ids' => 'All dropped fibers must belong to the selected cable.',
-                    ]);
-                }
-
-                $alreadyAssigned = DB::table('closure_fibers')
-                    ->whereIn('fiber_id', $dropFiberIds)
-                    ->pluck('fiber_id')
-                    ->map(fn($id) => (int) $id)
-                    ->values()
-                    ->all();
-                if ($alreadyAssigned) {
-                    throw ValidationException::withMessages([
-                        'drop.fiber_ids' => 'One or more selected fibers are already assigned to another box.',
                     ]);
                 }
 
@@ -326,6 +367,84 @@ class CableController extends Controller
         $cable->delete();
 
         return response()->json(['ok' => true]);
+    }
+
+    private function closureIdsForHost(string $hostType, int $hostId): array
+    {
+        if ($hostType === 'TOWER') {
+            return DB::table('closures')
+                ->where('tower_id', $hostId)
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->values()
+                ->all();
+        }
+        if ($hostType === 'MANHOLE') {
+            return DB::table('closures')
+                ->where('manhole_id', $hostId)
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->values()
+                ->all();
+        }
+        if ($hostType === 'BUILDING') {
+            return DB::table('closures')
+                ->where('building_id', $hostId)
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->values()
+                ->all();
+        }
+
+        return [];
+    }
+
+    private function deleteFiberConnectionsWithinHostScope(
+        array $fiberIds,
+        array $closureFiberIds,
+        array $splitterPortIds,
+    ): void {
+        if (!$fiberIds) {
+            return;
+        }
+
+        $targets = [];
+        if ($closureFiberIds) {
+            $targets[] = ['type' => 'FIBER', 'ids' => $closureFiberIds];
+        }
+        if ($splitterPortIds) {
+            $targets[] = ['type' => 'SPLITTER_PORT', 'ids' => $splitterPortIds];
+        }
+        if (!$targets) {
+            return;
+        }
+
+        Connection::query()
+            ->where(function ($query) use ($fiberIds, $targets) {
+                $query->where('a_type', 'FIBER')
+                    ->whereIn('a_id', $fiberIds)
+                    ->where(function ($q) use ($targets) {
+                        foreach ($targets as $target) {
+                            $q->orWhere(function ($inner) use ($target) {
+                                $inner->where('b_type', $target['type'])
+                                    ->whereIn('b_id', $target['ids']);
+                            });
+                        }
+                    });
+            })
+            ->orWhere(function ($query) use ($fiberIds, $targets) {
+                $query->where('b_type', 'FIBER')
+                    ->whereIn('b_id', $fiberIds)
+                    ->where(function ($q) use ($targets) {
+                        foreach ($targets as $target) {
+                            $q->orWhere(function ($inner) use ($target) {
+                                $inner->where('a_type', $target['type'])
+                                    ->whereIn('a_id', $target['ids']);
+                            });
+                        }
+                    });
+            })
+            ->delete();
     }
 
     private function normalizeRoutePoints(array $route): array

@@ -3356,7 +3356,8 @@ function initToolShortcuts() {
         }
         if (key === "d") {
             event.preventDefault();
-            toggleTool("bulk-delete");
+            setActiveSidebarTool("edit");
+            setTool("bulk-delete");
             return;
         }
         if (key === "i") {
@@ -7931,6 +7932,23 @@ function renderCableCabinetCard(cable, options = {}) {
         cable_id: cable.id,
         cable_name: cable.name,
     }));
+    const activeAssetType = String(
+        options.assetType || getActiveCabinetType() || "",
+    )
+        .trim()
+        .toUpperCase();
+    const activeAssetId = Number(
+        options.assetId ?? getActiveCabinetId(),
+    );
+    const isEndpointAsset = Boolean(
+        activeAssetType &&
+            Number.isFinite(activeAssetId) &&
+            activeAssetId > 0 &&
+            ((String(cable?.a_type || "").toUpperCase() === activeAssetType &&
+                Number(cable?.a_id) === activeAssetId) ||
+                (String(cable?.b_type || "").toUpperCase() === activeAssetType &&
+                    Number(cable?.b_id) === activeAssetId)),
+    );
     const localClosureIds = new Set(
         (options.localClosureIds || [])
             .map((id) => Number(id))
@@ -7939,6 +7957,10 @@ function renderCableCabinetCard(cable, options = {}) {
     const localFibers = [];
     const passingFibers = [];
     fibers.forEach((fiber) => {
+        if (!isEndpointAsset) {
+            passingFibers.push(fiber);
+            return;
+        }
         const closureIds = getFiberClosureIds(fiber);
         if (!closureIds.length) {
             localFibers.push(fiber);
@@ -10417,9 +10439,9 @@ function renderContinueCableSetupMarkup(options = {}) {
                     <option value="color">Match by core color first (Recommended)</option>
                     <option value="order">Match by order (Tube/Core sequence)</option>
                     <option value="manual_color">Manual tube map + color match</option>
-                    <option value="manual_order">Manual tube map + core-by-core</option>
+                    <option value="manual_order">Manual tube map + exact core no (N->N)</option>
                   </select>
-                  <div class="form-hint">Works even when colors repeat across many tubes.</div>
+                  <div class="form-hint">Core-by-core means source core number N is paired only with destination core number N in the mapped tube.</div>
                 </div>
               </div>
               <div class="form-field">
@@ -17480,13 +17502,23 @@ function normalizeFiberColorKey(fiber) {
         .toLowerCase();
 }
 
-function parsePositiveTubeNo(value) {
+function parsePositiveInt(value) {
     const parsed = Number.parseInt(String(value ?? "").trim(), 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+function parsePositiveTubeNo(value) {
+    return parsePositiveInt(value);
+}
+
 function getFiberTubeNo(fiber) {
     return parsePositiveTubeNo(fiber?.tube_no ?? fiber?.tubeNo ?? fiber?.tube);
+}
+
+function getFiberCoreNo(fiber) {
+    return parsePositiveInt(
+        fiber?.local_no ?? fiber?.localNo ?? fiber?.fiber_no ?? fiber?.fiberNo,
+    );
 }
 
 function normalizeTransitionTubeMap(tubeMap) {
@@ -17514,12 +17546,57 @@ function normalizeTransitionTubeMap(tubeMap) {
     return map;
 }
 
-function buildTransitionSplicePairsByMode(sourceFibers, destFibers, mode = "color") {
+function buildTransitionSplicePairsByCoreNumber(sourceFibers, destFibers) {
     const sortedSource = sortFibersForTransition(sourceFibers);
     const sortedDest = sortFibersForTransition(destFibers);
     if (!sortedSource.length || !sortedDest.length) {
         return [];
     }
+    const destByCoreNo = new Map();
+    sortedDest.forEach((fiber) => {
+        const coreNo = getFiberCoreNo(fiber);
+        if (!coreNo) {
+            return;
+        }
+        if (!destByCoreNo.has(coreNo)) {
+            destByCoreNo.set(coreNo, []);
+        }
+        destByCoreNo.get(coreNo).push(fiber);
+    });
+    const pairs = [];
+    sortedSource.forEach((sourceFiber) => {
+        const coreNo = getFiberCoreNo(sourceFiber);
+        if (!coreNo) {
+            return;
+        }
+        const bucket = destByCoreNo.get(coreNo);
+        if (!bucket?.length) {
+            return;
+        }
+        const destFiber = bucket.shift();
+        if (destFiber) {
+            pairs.push({ source: sourceFiber, dest: destFiber });
+        }
+    });
+    return pairs;
+}
+
+function buildTransitionSplicePairsByMode(
+    sourceFibers,
+    destFibers,
+    mode = "color",
+    options = {},
+) {
+    if (options?.matchByCoreNumber === true) {
+        return buildTransitionSplicePairsByCoreNumber(sourceFibers, destFibers);
+    }
+
+    const sortedSource = sortFibersForTransition(sourceFibers);
+    const sortedDest = sortFibersForTransition(destFibers);
+    if (!sortedSource.length || !sortedDest.length) {
+        return [];
+    }
+    const strictColor = options?.strictColor === true;
     const unusedDest = [...sortedDest];
     const pairs = [];
     sortedSource.forEach((sourceFiber) => {
@@ -17537,6 +17614,9 @@ function buildTransitionSplicePairsByMode(sourceFibers, destFibers, mode = "colo
                 if (matchIndex >= 0) {
                     [destFiber] = unusedDest.splice(matchIndex, 1);
                 }
+            }
+            if (!destFiber && strictColor) {
+                return;
             }
         }
         if (!destFiber) {
@@ -17562,6 +17642,7 @@ function buildTransitionSplicePairs(
             sourceFibers,
             destFibers,
             normalizedMode,
+            options,
         );
     }
 
@@ -17612,6 +17693,7 @@ function buildTransitionSplicePairs(
                 sourceGroup,
                 destPool,
                 normalizedMode,
+                options,
             );
             if (!groupPairs.length) {
                 return;
@@ -17729,18 +17811,21 @@ async function applyCableTransitionAfterCreate(
         })),
     );
     const mappingMode = String(transition?.splice?.mappingMode || "color");
+    const isManualColorMode = mappingMode === "manual_color";
+    const isManualOrderMode = mappingMode === "manual_order";
     const splicePairs = buildTransitionSplicePairs(
         eligibleSourceFibers,
         destFibers,
-        mappingMode === "order" || mappingMode === "manual_order"
+        mappingMode === "order" || isManualOrderMode
             ? "order"
             : "color",
         {
             tubeMap:
-                mappingMode === "manual_color" ||
-                mappingMode === "manual_order"
+                isManualColorMode || isManualOrderMode
                     ? transition?.splice?.tubeMap || null
                     : null,
+            strictColor: isManualColorMode,
+            matchByCoreNumber: isManualOrderMode,
         },
     );
     result.unpairedCount = Math.max(

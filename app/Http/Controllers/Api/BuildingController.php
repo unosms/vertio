@@ -40,8 +40,21 @@ class BuildingController extends Controller
             })
             ->pluck('id')
             ->all();
+        $segmentCableIds = DB::table('cable_segments')
+            ->where(function ($query) use ($building) {
+                $query->where('from_type', 'BUILDING')
+                    ->where('from_id', $building->id);
+            })
+            ->orWhere(function ($query) use ($building) {
+                $query->where('to_type', 'BUILDING')
+                    ->where('to_id', $building->id);
+            })
+            ->pluck('cable_id')
+            ->all();
         $allCableIds = array_values(
-            array_unique(array_merge($closureCableIds, $endpointCableIds)),
+            array_unique(
+                array_merge($closureCableIds, $endpointCableIds, $segmentCableIds),
+            ),
         );
         $cables = $allCableIds
             ? Cable::query()

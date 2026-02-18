@@ -40,8 +40,21 @@ class ManholeController extends Controller
             })
             ->pluck('id')
             ->all();
+        $segmentCableIds = DB::table('cable_segments')
+            ->where(function ($query) use ($manhole) {
+                $query->where('from_type', 'MANHOLE')
+                    ->where('from_id', $manhole->id);
+            })
+            ->orWhere(function ($query) use ($manhole) {
+                $query->where('to_type', 'MANHOLE')
+                    ->where('to_id', $manhole->id);
+            })
+            ->pluck('cable_id')
+            ->all();
         $allCableIds = array_values(
-            array_unique(array_merge($closureCableIds, $endpointCableIds)),
+            array_unique(
+                array_merge($closureCableIds, $endpointCableIds, $segmentCableIds),
+            ),
         );
         $cables = $allCableIds
             ? Cable::query()
