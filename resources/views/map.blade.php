@@ -3729,6 +3729,64 @@
       align-items: center;
       min-width: 0;
     }
+    .continue-tube-map {
+      display: grid;
+      gap: 10px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--card-bg);
+      box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.04);
+    }
+    .continue-tube-map__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .continue-tube-map__list {
+      display: grid;
+      gap: 8px;
+    }
+    .continue-tube-map__row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: end;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px;
+      background: var(--surface);
+    }
+    .continue-tube-map__source {
+      min-width: 0;
+    }
+    .continue-tube-map__target {
+      min-width: 0;
+      display: grid;
+      gap: 6px;
+    }
+    .continue-tube-map__target .form-label {
+      margin: 0;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+    }
+    .continue-tube-map__target input {
+      margin: 0;
+    }
+    .continue-tube-map__preview {
+      display: inline-flex;
+      align-items: center;
+      min-height: 34px;
+      padding-bottom: 2px;
+    }
+    @media (max-width: 980px) {
+      .continue-tube-map__row {
+        grid-template-columns: 1fr;
+      }
+      .continue-tube-map__preview {
+        padding-bottom: 0;
+      }
+    }
 
     .manual-hero {
       display: grid;
@@ -4894,7 +4952,7 @@
                 <span class="manual-chip">Add Site <code>S</code></span>
                 <span class="manual-chip">Add Manhole <code>M</code></span>
                 <span class="manual-chip">Add Tower <code>T</code></span>
-                <span class="manual-chip">Add Building <code>B</code></span>
+                <span class="manual-chip">Add / Edit panel <code>B</code></span>
                 <span class="manual-chip">Draw Cable <code>C</code></span>
                 <span class="manual-chip">Bulk Delete <code>D</code></span>
               </div>

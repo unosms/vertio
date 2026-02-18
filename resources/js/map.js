@@ -3346,7 +3346,7 @@ function initToolShortcuts() {
         }
         if (key === "b") {
             event.preventDefault();
-            toggleTool("building");
+            setActiveSidebarTool("edit");
             return;
         }
         if (key === "c") {
@@ -10336,6 +10336,8 @@ function renderContinueCableSetupMarkup(options = {}) {
         options.spliceClosureOptions || '<option value="">No splice boxes available</option>';
     const spliceFiberOptions =
         options.spliceFiberOptions || '<div class="small">No source cores available.</div>';
+    const manualMapRows =
+        options.manualMapRows || '<div class="small">Select source cores to configure manual tube mapping.</div>';
 
     return `
       <div class="asset-form asset-form--modal">
@@ -10410,10 +10412,12 @@ function renderContinueCableSetupMarkup(options = {}) {
                   <div class="form-hint">The transition splice between old and new cable will be placed in this box.</div>
                 </div>
                 <div class="form-field">
-                  <label class="form-label" for="continue-transition-mapping">Auto-map Strategy</label>
+                  <label class="form-label" for="continue-transition-mapping">Splice Mapping Strategy</label>
                   <select id="continue-transition-mapping">
                     <option value="color">Match by core color first (Recommended)</option>
                     <option value="order">Match by order (Tube/Core sequence)</option>
+                    <option value="manual_color">Manual tube map + color match</option>
+                    <option value="manual_order">Manual tube map + core-by-core</option>
                   </select>
                   <div class="form-hint">Works even when colors repeat across many tubes.</div>
                 </div>
@@ -10436,6 +10440,19 @@ function renderContinueCableSetupMarkup(options = {}) {
                   </div>
                 </div>
                 <div class="form-hint">Select the exact source cores to carry forward. Others can stay dropped locally.</div>
+              </div>
+              <div class="form-field" id="continue-transition-manual-map" style="display:none;">
+                <label class="form-label">Manual Tube Mapping</label>
+                <div class="continue-tube-map">
+                  <div class="continue-tube-map__actions">
+                    <button class="btn btn-inline" type="button" data-transition-map-auto>Auto: Same tube number</button>
+                    <button class="btn btn-inline btn-ghost" type="button" data-transition-map-clear>Clear map</button>
+                  </div>
+                  <div class="continue-tube-map__list" id="continue-transition-manual-list">
+                    ${manualMapRows}
+                  </div>
+                </div>
+                <div class="form-hint">Map source tubes to destination tubes. Multiple source tubes can map to one destination tube.</div>
               </div>
             </div>
             <div class="form-actions">
@@ -16468,9 +16485,13 @@ function cableForm() {
         });
     }
     updateTotal();
+    let cableSaveInFlight = false;
 
     if (cancelBtn) {
         cancelBtn.onclick = async () => {
+            if (cableSaveInFlight) {
+                return;
+            }
             if (isJob) {
                 const routingLabel = splitterRouteState
                     ? "output routing"
@@ -16499,6 +16520,22 @@ function cableForm() {
 
     if (saveBtn) {
         saveBtn.onclick = async () => {
+            if (cableSaveInFlight) {
+                return;
+            }
+            cableSaveInFlight = true;
+            const saveLabel = saveBtn.textContent || "Save Cable";
+            const cancelLabel = cancelBtn?.textContent || "Cancel";
+            saveBtn.disabled = true;
+            saveBtn.textContent = isTransition
+                ? "Saving Transition..."
+                : "Saving...";
+            if (cancelBtn) {
+                cancelBtn.disabled = true;
+                cancelBtn.textContent = "Please wait...";
+            }
+
+            try {
             const useCustom = isJob ? true : !!customToggle?.checked;
             let tubeCount = 0;
             let fiberCount = 0;
@@ -16651,7 +16688,7 @@ function cableForm() {
                 const warnings = [];
                 if (transitionResult.unpairedCount > 0) {
                     warnings.push(
-                        `${transitionResult.unpairedCount} source core(s) were not paired because the new cable has fewer usable cores.`,
+                        `${transitionResult.unpairedCount} source core(s) were not paired (capacity or mapping limit).`,
                     );
                 }
                 if (transitionResult.sourceBusyCount > 0) {
@@ -16685,6 +16722,19 @@ function cableForm() {
                     tone: "info",
                     confirmText: "OK",
                 });
+            }
+            } catch (err) {
+                console.error(err);
+            } finally {
+                cableSaveInFlight = false;
+                if (saveBtn) {
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = saveLabel;
+                }
+                if (cancelBtn) {
+                    cancelBtn.disabled = false;
+                    cancelBtn.textContent = cancelLabel;
+                }
             }
         };
     }
@@ -17430,7 +17480,41 @@ function normalizeFiberColorKey(fiber) {
         .toLowerCase();
 }
 
-function buildTransitionSplicePairs(sourceFibers, destFibers, mode = "color") {
+function parsePositiveTubeNo(value) {
+    const parsed = Number.parseInt(String(value ?? "").trim(), 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function getFiberTubeNo(fiber) {
+    return parsePositiveTubeNo(fiber?.tube_no ?? fiber?.tubeNo ?? fiber?.tube);
+}
+
+function normalizeTransitionTubeMap(tubeMap) {
+    const map = new Map();
+    if (tubeMap instanceof Map) {
+        tubeMap.forEach((dest, source) => {
+            const sourceNo = parsePositiveTubeNo(source);
+            const destNo = parsePositiveTubeNo(dest);
+            if (sourceNo && destNo) {
+                map.set(sourceNo, destNo);
+            }
+        });
+        return map;
+    }
+    if (!tubeMap || typeof tubeMap !== "object") {
+        return map;
+    }
+    Object.entries(tubeMap).forEach(([source, dest]) => {
+        const sourceNo = parsePositiveTubeNo(source);
+        const destNo = parsePositiveTubeNo(dest);
+        if (sourceNo && destNo) {
+            map.set(sourceNo, destNo);
+        }
+    });
+    return map;
+}
+
+function buildTransitionSplicePairsByMode(sourceFibers, destFibers, mode = "color") {
     const sortedSource = sortFibersForTransition(sourceFibers);
     const sortedDest = sortFibersForTransition(destFibers);
     if (!sortedSource.length || !sortedDest.length) {
@@ -17462,6 +17546,92 @@ function buildTransitionSplicePairs(sourceFibers, destFibers, mode = "color") {
             pairs.push({ source: sourceFiber, dest: destFiber });
         }
     });
+    return pairs;
+}
+
+function buildTransitionSplicePairs(
+    sourceFibers,
+    destFibers,
+    mode = "color",
+    options = {},
+) {
+    const normalizedMode = mode === "order" ? "order" : "color";
+    const manualTubeMap = normalizeTransitionTubeMap(options?.tubeMap);
+    if (!manualTubeMap.size) {
+        return buildTransitionSplicePairsByMode(
+            sourceFibers,
+            destFibers,
+            normalizedMode,
+        );
+    }
+
+    const sortedSource = sortFibersForTransition(sourceFibers);
+    const sortedDest = sortFibersForTransition(destFibers);
+    if (!sortedSource.length || !sortedDest.length) {
+        return [];
+    }
+
+    const sourceByTube = new Map();
+    sortedSource.forEach((fiber) => {
+        const tubeNo = getFiberTubeNo(fiber);
+        if (!tubeNo) {
+            return;
+        }
+        if (!sourceByTube.has(tubeNo)) {
+            sourceByTube.set(tubeNo, []);
+        }
+        sourceByTube.get(tubeNo).push(fiber);
+    });
+
+    const destPoolByTube = new Map();
+    sortedDest.forEach((fiber) => {
+        const tubeNo = getFiberTubeNo(fiber);
+        if (!tubeNo) {
+            return;
+        }
+        if (!destPoolByTube.has(tubeNo)) {
+            destPoolByTube.set(tubeNo, []);
+        }
+        destPoolByTube.get(tubeNo).push(fiber);
+    });
+
+    const pairs = [];
+    Array.from(sourceByTube.keys())
+        .sort((a, b) => a - b)
+        .forEach((sourceTubeNo) => {
+            const destTubeNo = manualTubeMap.get(sourceTubeNo);
+            if (!destTubeNo) {
+                return;
+            }
+            const sourceGroup = sourceByTube.get(sourceTubeNo) || [];
+            const destPool = destPoolByTube.get(destTubeNo) || [];
+            if (!sourceGroup.length || !destPool.length) {
+                return;
+            }
+            const groupPairs = buildTransitionSplicePairsByMode(
+                sourceGroup,
+                destPool,
+                normalizedMode,
+            );
+            if (!groupPairs.length) {
+                return;
+            }
+            pairs.push(...groupPairs);
+            const usedDestIds = new Set(
+                groupPairs
+                    .map((pair) => Number(pair?.dest?.id))
+                    .filter((id) => Number.isFinite(id) && id > 0),
+            );
+            if (usedDestIds.size) {
+                destPoolByTube.set(
+                    destTubeNo,
+                    destPool.filter(
+                        (fiber) => !usedDestIds.has(Number(fiber?.id)),
+                    ),
+                );
+            }
+        });
+
     return pairs;
 }
 
@@ -17558,10 +17728,20 @@ async function applyCableTransitionAfterCreate(
             cable_name: createdCableName,
         })),
     );
+    const mappingMode = String(transition?.splice?.mappingMode || "color");
     const splicePairs = buildTransitionSplicePairs(
         eligibleSourceFibers,
         destFibers,
-        transition?.splice?.mappingMode === "order" ? "order" : "color",
+        mappingMode === "order" || mappingMode === "manual_order"
+            ? "order"
+            : "color",
+        {
+            tubeMap:
+                mappingMode === "manual_color" ||
+                mappingMode === "manual_order"
+                    ? transition?.splice?.tubeMap || null
+                    : null,
+        },
     );
     result.unpairedCount = Math.max(
         0,
@@ -17708,6 +17888,18 @@ async function openContinueCableSetup(kind, asset) {
     const mappingSelect = document.getElementById(
         "continue-transition-mapping",
     );
+    const manualMapField = document.getElementById(
+        "continue-transition-manual-map",
+    );
+    const manualMapList = document.getElementById(
+        "continue-transition-manual-list",
+    );
+    const manualMapAutoBtn = document.querySelector(
+        "[data-transition-map-auto]",
+    );
+    const manualMapClearBtn = document.querySelector(
+        "[data-transition-map-clear]",
+    );
     const dropPicker = document.getElementById("continue-core-picker");
     const dropFiberList = document.getElementById("continue-core-list");
     const dropFiberFilter = document.getElementById("continue-core-filter");
@@ -17723,6 +17915,8 @@ async function openContinueCableSetup(kind, asset) {
     const startBtn = document.getElementById("continue-cable-start");
     const cancelBtn = document.getElementById("continue-cable-cancel");
     let splicePickerDirty = false;
+    let transitionSpliceCandidates = [];
+    let transitionTubeMap = new Map();
 
     const dropPickerController = createFiberPickerController({
         prefix: "continue",
@@ -17747,6 +17941,9 @@ async function openContinueCableSetup(kind, asset) {
         emptyMessage: "No source cores available.",
         onSelectionChange: () => {
             splicePickerDirty = true;
+            if (isManualMappingMode()) {
+                renderTransitionManualMap();
+            }
         },
     });
 
@@ -17770,6 +17967,84 @@ async function openContinueCableSetup(kind, asset) {
                 ? dropPickerController.readSelectedFiberIds()
                 : [],
         );
+
+    const isManualMappingMode = () =>
+        String(mappingSelect?.value || "").startsWith("manual_");
+
+    const getSelectedTransitionSourceTubes = () => {
+        const selectedIds = new Set(splicePickerController.readSelectedFiberIds());
+        const tubes = new Set();
+        transitionSpliceCandidates.forEach((fiber) => {
+            const fiberId = Number(fiber?.id);
+            if (!selectedIds.has(fiberId)) {
+                return;
+            }
+            const tubeNo = getFiberTubeNo(fiber);
+            if (tubeNo) {
+                tubes.add(tubeNo);
+            }
+        });
+        return Array.from(tubes).sort((a, b) => a - b);
+    };
+
+    const pruneTransitionTubeMap = (sourceTubes = []) => {
+        const allowed = new Set(sourceTubes);
+        transitionTubeMap = new Map(
+            Array.from(transitionTubeMap.entries())
+                .map(([source, dest]) => [
+                    parsePositiveTubeNo(source),
+                    parsePositiveTubeNo(dest),
+                ])
+                .filter(
+                    ([sourceNo, destNo]) =>
+                        !!sourceNo && !!destNo && allowed.has(sourceNo),
+                ),
+        );
+    };
+
+    const renderTransitionManualMap = () => {
+        if (!manualMapList) {
+            return;
+        }
+        const sourceTubes = getSelectedTransitionSourceTubes();
+        pruneTransitionTubeMap(sourceTubes);
+        if (!sourceTubes.length) {
+            manualMapList.innerHTML =
+                '<div class="small">Select source cores to configure manual tube mapping.</div>';
+            return;
+        }
+        manualMapList.innerHTML = sourceTubes
+            .map((sourceTubeNo) => {
+                const mappedTubeNo = transitionTubeMap.get(sourceTubeNo);
+                const mappedValue =
+                    Number.isFinite(mappedTubeNo) && mappedTubeNo > 0
+                        ? String(mappedTubeNo)
+                        : "";
+                const preview = mappedValue
+                    ? renderTubeToken(Number(mappedValue), { compact: true })
+                    : '<span class="small">Not mapped</span>';
+                return `
+                  <div class="continue-tube-map__row" data-transition-map-row="${sourceTubeNo}">
+                    <div class="continue-tube-map__source">${renderTubeToken(
+                        sourceTubeNo,
+                        {
+                            compact: true,
+                        },
+                    )}</div>
+                    <div class="continue-tube-map__target">
+                      <label class="form-label" for="transition-map-input-${sourceTubeNo}">Destination tube</label>
+                      <input id="transition-map-input-${sourceTubeNo}" type="number" min="1" step="1" placeholder="Tube #" value="${escapeHtml(
+                          mappedValue,
+                      )}" data-transition-map-input="${sourceTubeNo}" />
+                    </div>
+                    <div class="continue-tube-map__preview" data-transition-map-preview="${sourceTubeNo}">
+                      ${preview}
+                    </div>
+                  </div>
+                `;
+            })
+            .join("");
+    };
 
     const updateDropFiberOptions = () => {
         const fibers = getSelectedCableFibers();
@@ -17803,7 +18078,11 @@ async function openContinueCableSetup(kind, asset) {
                 .map((fiber) => Number(fiber?.id))
                 .filter((id) => Number.isFinite(id) && id > 0);
         }
+        transitionSpliceCandidates = spliceCandidates;
         splicePickerController.setFibers(spliceCandidates, selected);
+        if (isManualMappingMode()) {
+            renderTransitionManualMap();
+        }
     };
 
     const updateDropFields = () => {
@@ -17817,6 +18096,13 @@ async function openContinueCableSetup(kind, asset) {
         const isTransition = modeSelect?.value === "transition";
         if (transitionFields) {
             transitionFields.style.display = isTransition ? "grid" : "none";
+        }
+        const showManualMap = isTransition && isManualMappingMode();
+        if (manualMapField) {
+            manualMapField.style.display = showManualMap ? "grid" : "none";
+        }
+        if (showManualMap) {
+            renderTransitionManualMap();
         }
         if (startBtn) {
             startBtn.textContent = isTransition
@@ -17839,11 +18125,59 @@ async function openContinueCableSetup(kind, asset) {
     if (modeSelect) {
         modeSelect.onchange = () => updateModeFields();
     }
+    if (mappingSelect) {
+        mappingSelect.onchange = () => updateModeFields();
+    }
     if (dropToggle) {
         dropToggle.onchange = () => {
             updateDropFields();
             updateTransitionFiberOptions();
         };
+    }
+    if (manualMapAutoBtn) {
+        manualMapAutoBtn.onclick = (event) => {
+            event.preventDefault();
+            getSelectedTransitionSourceTubes().forEach((tubeNo) => {
+                transitionTubeMap.set(tubeNo, tubeNo);
+            });
+            renderTransitionManualMap();
+        };
+    }
+    if (manualMapClearBtn) {
+        manualMapClearBtn.onclick = (event) => {
+            event.preventDefault();
+            transitionTubeMap = new Map();
+            renderTransitionManualMap();
+        };
+    }
+    if (manualMapList) {
+        manualMapList.addEventListener("input", (event) => {
+            const input =
+                event.target instanceof HTMLInputElement ? event.target : null;
+            if (!input || !input.hasAttribute("data-transition-map-input")) {
+                return;
+            }
+            const sourceTubeNo = parsePositiveTubeNo(
+                input.getAttribute("data-transition-map-input"),
+            );
+            if (!sourceTubeNo) {
+                return;
+            }
+            const destTubeNo = parsePositiveTubeNo(input.value);
+            if (destTubeNo) {
+                transitionTubeMap.set(sourceTubeNo, destTubeNo);
+            } else {
+                transitionTubeMap.delete(sourceTubeNo);
+            }
+            const preview = manualMapList.querySelector(
+                `[data-transition-map-preview="${sourceTubeNo}"]`,
+            );
+            if (preview) {
+                preview.innerHTML = destTubeNo
+                    ? renderTubeToken(destTubeNo, { compact: true })
+                    : '<span class="small">Not mapped</span>';
+            }
+        });
     }
 
     updateDropFields();
@@ -17995,6 +18329,53 @@ async function openContinueCableSetup(kind, asset) {
                     return;
                 }
 
+                const rawMappingMode = String(mappingSelect?.value || "color");
+                const mappingMode =
+                    rawMappingMode === "order" ||
+                    rawMappingMode === "manual_color" ||
+                    rawMappingMode === "manual_order"
+                        ? rawMappingMode
+                        : "color";
+                let tubeMap = null;
+                if (
+                    mappingMode === "manual_color" ||
+                    mappingMode === "manual_order"
+                ) {
+                    const sourceTubeNos = Array.from(
+                        new Set(
+                            sourceFibers
+                                .map((fiber) => getFiberTubeNo(fiber))
+                                .filter((tubeNo) => !!tubeNo),
+                        ),
+                    ).sort((a, b) => a - b);
+                    const normalizedMap = {};
+                    const missingTubes = [];
+                    sourceTubeNos.forEach((sourceTubeNo) => {
+                        const destTubeNo = parsePositiveTubeNo(
+                            transitionTubeMap.get(sourceTubeNo),
+                        );
+                        if (!destTubeNo) {
+                            missingTubes.push(sourceTubeNo);
+                            return;
+                        }
+                        normalizedMap[sourceTubeNo] = destTubeNo;
+                    });
+                    if (missingTubes.length) {
+                        await showAlert(
+                            `Map destination tube for: ${missingTubes
+                                .map((tubeNo) => `Tube ${tubeNo}`)
+                                .join(", ")}.`,
+                            {
+                                title: "Incomplete manual tube map",
+                                tone: "info",
+                                confirmText: "OK",
+                            },
+                        );
+                        return;
+                    }
+                    tubeMap = normalizedMap;
+                }
+
                 pendingCableTransition = {
                     sourceCableId: cable.id,
                     sourceCableName: cable.name || formatCableFallbackName(cable.id),
@@ -18010,8 +18391,8 @@ async function openContinueCableSetup(kind, asset) {
                         closureLabel: formatClosureLabel(spliceClosure),
                         sourceFiberIds: Array.from(new Set(spliceIds)),
                         sourceFibers,
-                        mappingMode:
-                            mappingSelect?.value === "order" ? "order" : "color",
+                        mappingMode,
+                        tubeMap,
                     },
                 };
 
