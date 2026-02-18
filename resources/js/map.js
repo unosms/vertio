@@ -4635,10 +4635,32 @@ function getFiberDisplayNumber(fiber) {
     );
 }
 
-function getFiberClosureId(fiber) {
+function getFiberClosureIds(fiber) {
+    const rawList = Array.isArray(fiber?.closure_ids)
+        ? fiber.closure_ids
+        : Array.isArray(fiber?.closureIds)
+          ? fiber.closureIds
+          : null;
+    if (rawList) {
+        const ids = rawList
+            .map((value) => Number(value))
+            .filter((id) => Number.isFinite(id) && id > 0);
+        if (ids.length) {
+            return Array.from(new Set(ids));
+        }
+    }
     const raw = fiber?.closure_id ?? fiber?.closureId ?? null;
     const id = Number(raw);
-    return Number.isFinite(id) && id > 0 ? id : null;
+    return Number.isFinite(id) && id > 0 ? [id] : [];
+}
+
+function getFiberClosureId(fiber) {
+    const explicit = Number(fiber?.closure_id ?? fiber?.closureId);
+    if (Number.isFinite(explicit) && explicit > 0) {
+        return explicit;
+    }
+    const ids = getFiberClosureIds(fiber);
+    return ids.length ? ids[0] : null;
 }
 
 function normalizeColorLabel(value) {
@@ -7917,12 +7939,30 @@ function renderCableCabinetCard(cable, options = {}) {
     const localFibers = [];
     const passingFibers = [];
     fibers.forEach((fiber) => {
-        const closureId = getFiberClosureId(fiber);
-        if (closureId && !localClosureIds.has(closureId)) {
+        const closureIds = getFiberClosureIds(fiber);
+        if (!closureIds.length) {
+            localFibers.push(fiber);
+            return;
+        }
+        const hasLocal = closureIds.some((id) => localClosureIds.has(id));
+        const hasRemote = closureIds.some((id) => !localClosureIds.has(id));
+        if (hasLocal && !hasRemote) {
+            localFibers.push(fiber);
+            return;
+        }
+        if (!hasLocal && hasRemote) {
             passingFibers.push(fiber);
             return;
         }
-        localFibers.push(fiber);
+        const preferredClosureId = getFiberClosureId(fiber);
+        if (
+            Number.isFinite(preferredClosureId) &&
+            localClosureIds.has(Number(preferredClosureId))
+        ) {
+            localFibers.push(fiber);
+            return;
+        }
+        passingFibers.push(fiber);
     });
 
     const localFiberGroups = groupFibersByCableTube(localFibers);
@@ -16614,6 +16654,16 @@ function cableForm() {
                         `${transitionResult.unpairedCount} source core(s) were not paired because the new cable has fewer usable cores.`,
                     );
                 }
+                if (transitionResult.sourceBusyCount > 0) {
+                    warnings.push(
+                        `${transitionResult.sourceBusyCount} source core(s) were busy and skipped.`,
+                    );
+                }
+                if (transitionResult.destBusyCount > 0) {
+                    warnings.push(
+                        `${transitionResult.destBusyCount} destination core(s) were busy and skipped.`,
+                    );
+                }
                 if (transitionResult.spliceFailedCount > 0) {
                     warnings.push(
                         `${transitionResult.spliceFailedCount} splice connection(s) failed and may need manual connection.`,
@@ -17427,6 +17477,8 @@ async function applyCableTransitionAfterCreate(
         spliceConnectedCount: 0,
         spliceFailedCount: 0,
         unpairedCount: 0,
+        sourceBusyCount: 0,
+        destBusyCount: 0,
     };
     if (!transition?.splice?.closureId || !newCableId) {
         return result;
@@ -17462,13 +17514,24 @@ async function applyCableTransitionAfterCreate(
         return result;
     }
 
+    const eligibleSourceFibers = [];
     for (const fiber of sourceFibers) {
+        const sourceId = Number(fiber.id);
+        if (!canAcceptConnection("FIBER", sourceId, "FIBER")) {
+            result.sourceBusyCount += 1;
+            continue;
+        }
         try {
-            await assignFiberToClosure(spliceClosureId, { id: Number(fiber.id) });
+            await assignFiberToClosure(spliceClosureId, { id: sourceId });
             result.sourceAssignedCount += 1;
+            eligibleSourceFibers.push(fiber);
         } catch (err) {
             console.error(err);
         }
+    }
+    if (!eligibleSourceFibers.length) {
+        result.unpairedCount = sourceFibers.length;
+        return result;
     }
 
     let createdCable = null;
@@ -17496,11 +17559,14 @@ async function applyCableTransitionAfterCreate(
         })),
     );
     const splicePairs = buildTransitionSplicePairs(
-        sourceFibers,
+        eligibleSourceFibers,
         destFibers,
         transition?.splice?.mappingMode === "order" ? "order" : "color",
     );
-    result.unpairedCount = Math.max(0, sourceFibers.length - splicePairs.length);
+    result.unpairedCount = Math.max(
+        0,
+        sourceFibers.length - splicePairs.length - result.sourceBusyCount,
+    );
 
     const transitionNote = `Transition splice: ${
         transition?.sourceCableName || "Source cable"
@@ -17510,8 +17576,20 @@ async function applyCableTransitionAfterCreate(
         const spliceColor = resolveSwatchColor(
             pair?.source?.color || getCoreTokenData(pair.source).colorValue,
         );
+        const sourceId = Number(pair?.source?.id);
+        const destId = Number(pair?.dest?.id);
+        if (!canAcceptConnection("FIBER", sourceId, "FIBER")) {
+            result.spliceFailedCount += 1;
+            result.sourceBusyCount += 1;
+            continue;
+        }
+        if (!canAcceptConnection("FIBER", destId, "FIBER")) {
+            result.spliceFailedCount += 1;
+            result.destBusyCount += 1;
+            continue;
+        }
         try {
-            await assignFiberToClosure(spliceClosureId, { id: Number(pair.dest.id) });
+            await assignFiberToClosure(spliceClosureId, { id: destId });
             result.destAssignedCount += 1;
         } catch (err) {
             console.error(err);
@@ -17519,11 +17597,16 @@ async function applyCableTransitionAfterCreate(
             continue;
         }
         try {
-            await connectEndpoints(
-                { type: "FIBER", id: Number(pair.source.id) },
-                { type: "FIBER", id: Number(pair.dest.id) },
-                transitionNote,
-                spliceColor || DEFAULT_CONN_COLOR,
+            await api(
+                "/api/connections",
+                "POST",
+                {
+                    a: { type: "FIBER", id: sourceId },
+                    b: { type: "FIBER", id: destId },
+                    note: transitionNote,
+                    color: spliceColor || DEFAULT_CONN_COLOR,
+                },
+                { silent: true },
             );
             result.spliceConnectedCount += 1;
         } catch (err) {
@@ -17705,6 +17788,8 @@ async function openContinueCableSetup(kind, asset) {
         const dropped = getDropSelectedSet();
         const spliceCandidates = fibers.filter(
             (fiber) => !dropped.has(Number(fiber?.id)),
+        ).filter((fiber) =>
+            canAcceptConnection("FIBER", Number(fiber?.id), "FIBER"),
         );
         const previousSelected = splicePickerController.readSelectedFiberIds();
         const allowed = new Set(
@@ -17876,6 +17961,8 @@ async function openContinueCableSetup(kind, asset) {
                 const availableFibers = getAvailableDropFibersForContinuation(
                     cable,
                     closures,
+                ).filter((fiber) =>
+                    canAcceptConnection("FIBER", Number(fiber?.id), "FIBER"),
                 );
                 const byId = new Map(
                     availableFibers.map((fiber) => [Number(fiber.id), fiber]),

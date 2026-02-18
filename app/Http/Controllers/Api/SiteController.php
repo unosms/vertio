@@ -97,12 +97,28 @@ class SiteController extends Controller
             ->unique()
             ->values()
             ->all();
-        $fiberClosureMap = $fiberIds
+        $fiberClosureRows = $fiberIds
             ? DB::table('closure_fibers')
                 ->whereIn('fiber_id', $fiberIds)
-                ->pluck('closure_id', 'fiber_id')
-                ->all()
-            : [];
+                ->orderByDesc('updated_at')
+                ->orderByDesc('id')
+                ->get(['fiber_id', 'closure_id'])
+            : collect();
+        $fiberClosureMap = [];
+        $fiberClosureIdsMap = [];
+        foreach ($fiberClosureRows as $row) {
+            $fiberId = (int) $row->fiber_id;
+            $closureId = (int) $row->closure_id;
+            if (!isset($fiberClosureMap[$fiberId])) {
+                $fiberClosureMap[$fiberId] = $closureId;
+            }
+            if (!isset($fiberClosureIdsMap[$fiberId])) {
+                $fiberClosureIdsMap[$fiberId] = [];
+            }
+            if (!in_array($closureId, $fiberClosureIdsMap[$fiberId], true)) {
+                $fiberClosureIdsMap[$fiberId][] = $closureId;
+            }
+        }
 
         $connections = [];
         if ($odfPortIds || $oltPortIds || $onuPortIds || $fiberIds) {
@@ -255,8 +271,8 @@ class SiteController extends Controller
                     ])->values(),
                 ];
             })->values(),
-            'cables' => $cables->map(function ($cable) use ($fiberClosureMap) {
-                $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap) {
+            'cables' => $cables->map(function ($cable) use ($fiberClosureMap, $fiberClosureIdsMap) {
+                $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap, $fiberClosureIdsMap) {
                     return [
                         'id' => $fiber->id,
                         'fiber_no' => $fiber->fiber_no,
@@ -265,6 +281,7 @@ class SiteController extends Controller
                         'tube_id' => $fiber->tube_id,
                         'tube_no' => $fiber->tube ? $fiber->tube->tube_no : null,
                         'closure_id' => $fiberClosureMap[$fiber->id] ?? null,
+                        'closure_ids' => $fiberClosureIdsMap[$fiber->id] ?? [],
                         'cable_id' => $cable->id,
                         'cable_name' => $cable->name,
                     ];
