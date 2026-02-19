@@ -18487,6 +18487,13 @@ async function openContinueCableSetup(kind, asset) {
             emptyMessage: "No source cores available.",
         },
     );
+    let removeContinueShortcut = null;
+    const cleanupContinueShortcut = () => {
+        if (typeof removeContinueShortcut === "function") {
+            removeContinueShortcut();
+            removeContinueShortcut = null;
+        }
+    };
 
     openFormModal({
         eyebrow: "Cable",
@@ -18499,6 +18506,9 @@ async function openContinueCableSetup(kind, asset) {
             spliceClosureOptions,
             spliceFiberOptions: firstTransitionFiberOptions,
         }),
+        onClose: () => {
+            cleanupContinueShortcut();
+        },
     });
 
     const cableSelect = document.getElementById("continue-cable-id");
@@ -18981,6 +18991,31 @@ async function openContinueCableSetup(kind, asset) {
     updateModeFields();
     updateAllFiberOptions();
 
+    const continueShortcutHandler = (event) => {
+        if (!formModal?.classList.contains("is-open")) {
+            return;
+        }
+        if (actionModal?.classList.contains("is-open")) {
+            return;
+        }
+        if (!startBtn || !startBtn.isConnected || startBtn.disabled) {
+            return;
+        }
+        const isSubmitShortcut =
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            String(event.key || "").toLowerCase() === "enter";
+        if (!isSubmitShortcut) {
+            return;
+        }
+        event.preventDefault();
+        startBtn.click();
+    };
+    document.addEventListener("keydown", continueShortcutHandler);
+    removeContinueShortcut = () => {
+        document.removeEventListener("keydown", continueShortcutHandler);
+    };
+
     if (cancelBtn) {
         cancelBtn.onclick = () => closeFormModal();
     }
@@ -19261,6 +19296,7 @@ async function openContinueCableSetup(kind, asset) {
                     },
                 };
 
+                cleanupContinueShortcut();
                 closeFormModal({ skipOnClose: true });
                 beginCableFromAsset(kind, asset.id, {
                     transition: pendingCableTransition,
@@ -19280,6 +19316,7 @@ async function openContinueCableSetup(kind, asset) {
                 drop,
             };
 
+            cleanupContinueShortcut();
             closeFormModal({ skipOnClose: true });
             beginCableFromAsset(kind, asset.id, {
                 continuation: pendingCableContinuation,
