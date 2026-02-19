@@ -18687,14 +18687,20 @@ async function openContinueCableSetup(kind, asset) {
                     const sourceId = Number(sourceFiber?.id);
                     const sourceTubeNo = getFiberTubeNo(sourceFiber);
                     const sourceCoreNo = getFiberTubeLocalCoreNo(sourceFiber);
+                    const sourceTubeToken = getTubeTokenData(sourceTubeNo);
+                    const sourceCoreToken = getCoreTokenData(sourceFiber);
                     const mapped = transitionCoreMap.get(sourceId);
                     const mappedTubeNo = parsePositiveTubeNo(mapped?.tubeNo);
                     const mappedCoreNo = parsePositiveInt(mapped?.coreNo);
                     const mappedTubeValue = mappedTubeNo ? String(mappedTubeNo) : "";
                     const mappedCoreValue = mappedCoreNo ? String(mappedCoreNo) : "";
                     const sourceMeta = [
-                        sourceTubeNo ? `Tube ${sourceTubeNo}` : null,
-                        sourceCoreNo ? `Core ${sourceCoreNo}` : null,
+                        sourceTubeNo
+                            ? `Tube ${sourceTubeNo} [${sourceTubeToken.colorLabel}]`
+                            : null,
+                        sourceCoreNo
+                            ? `Core ${sourceCoreNo} [${sourceCoreToken.colorLabel}]`
+                            : null,
                     ]
                         .filter(Boolean)
                         .join(" / ");
