@@ -4018,6 +4018,17 @@
     .continue-tube-map__target input {
       margin: 0;
     }
+    .continue-tube-map__target--pair {
+      align-content: start;
+    }
+    .continue-tube-map__pair-inputs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .continue-tube-map__pair-inputs input {
+      margin: 0;
+    }
     .continue-tube-map__preview {
       display: inline-flex;
       align-items: center;
@@ -4030,6 +4041,9 @@
       }
       .continue-tube-map__preview {
         padding-bottom: 0;
+      }
+      .continue-tube-map__pair-inputs {
+        grid-template-columns: 1fr;
       }
     }
 
