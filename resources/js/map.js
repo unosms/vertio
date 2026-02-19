@@ -16068,6 +16068,50 @@ function setDropTarget(target) {
     if (currentDropTarget) {
         currentDropTarget.classList.add("port-drop-target");
     }
+    syncCabinetContextBarForDrag();
+}
+
+function syncCabinetContextBarForDrag() {
+    const contentEl = document.getElementById("cabinet-content");
+    if (!contentEl) {
+        return;
+    }
+    if (!dragSource || !dragSource.type || !Number.isFinite(dragSource.id)) {
+        updateConnectStatus();
+        return;
+    }
+
+    const sourceLabel =
+        dragSource.label || getPortLabel(dragSource.type, dragSource.id);
+    const sourceText = formatEndpointLabel(
+        dragSource.type,
+        dragSource.id,
+        sourceLabel,
+    );
+
+    let targetText = "Not selected";
+    if (currentDropTarget) {
+        const targetData = getPortData(currentDropTarget);
+        if (
+            targetData &&
+            targetData.type &&
+            Number.isFinite(Number(targetData.id))
+        ) {
+            targetText = formatEndpointLabel(
+                targetData.type,
+                targetData.id,
+                targetData.label || getPortLabel(targetData.type, targetData.id),
+            );
+        }
+    }
+
+    updateCabinetContextBar(contentEl, {
+        sourceText,
+        targetText,
+        actionText: currentDropTarget
+            ? "Release to connect source and target."
+            : "Drag source to a valid target port.",
+    });
 }
 
 function clearDragState() {
@@ -16339,6 +16383,7 @@ function handlePortDragStart(event, node, connectDrag) {
     dragSource = { ...data, el: node, scope: getPortScope(node) };
     node.classList.add("port-dragging");
     document.body.classList.add("port-drag-active");
+    syncCabinetContextBarForDrag();
     if (event.dataTransfer) {
         event.dataTransfer.effectAllowed = "link";
         event.dataTransfer.setData(
