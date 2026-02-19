@@ -2541,6 +2541,41 @@
       padding: 10px 12px;
       margin-bottom: 14px;
     }
+    .cabinet-context-bar {
+      position: sticky;
+      top: 0;
+      z-index: 6;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: color-mix(in srgb, var(--card-bg) 92%, #ffffff 8%);
+      box-shadow: var(--shadow-soft);
+      backdrop-filter: blur(4px);
+    }
+    .cabinet-context-bar__item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .cabinet-context-bar__label {
+      font-size: 10px;
+      letter-spacing: 0.45px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .cabinet-context-bar__value {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .cabinet-view-actions {
       display: flex;
       flex-wrap: wrap;
@@ -2550,6 +2585,59 @@
     .cabinet-view-actions .btn {
       margin: 0;
       width: auto;
+    }
+    .cabinet-view-actions__summary {
+      align-self: center;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .cabinet-assistant__reason {
+      color: #b45309;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+    .cabinet-card.is-hidden-actionable {
+      display: none;
+    }
+    .cabinet-section.is-hidden-actionable-section {
+      display: none;
+    }
+    .cabinet-more {
+      position: relative;
+      display: inline-flex;
+      margin: 0;
+    }
+    .cabinet-more__toggle {
+      list-style: none;
+      cursor: pointer;
+      margin: 0;
+      width: auto;
+    }
+    .cabinet-more__toggle::-webkit-details-marker {
+      display: none;
+    }
+    .cabinet-more__menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      min-width: 180px;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      z-index: 12;
+    }
+    .cabinet-more[open] .cabinet-more__menu {
+      display: flex;
+    }
+    .cabinet-more__menu .btn {
+      width: 100%;
+      justify-content: flex-start;
+      margin: 0;
     }
     .cabinet-grid {
       display: grid;

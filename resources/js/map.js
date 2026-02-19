@@ -42,14 +42,61 @@ import {
     FIBER_COLORS,
     LAYER_GROUPS,
     PIN_COLORS,
-    PIN_PATH,
     SIDEBAR_TOOL_LABELS,
     TOOL_LABELS,
 } from "./map/constants.js";
+import {
+    buildSimpleThresholds,
+    clampClusterRadius,
+    clampZoomValue,
+    CLUSTER_DISABLE_ZOOM_STORAGE_KEY,
+    CLUSTER_RADIUS_MAX,
+    CLUSTER_RADIUS_MIN,
+    CLUSTER_RADIUS_STEP,
+    CLUSTER_THRESHOLDS_STORAGE_KEY,
+    DEFAULT_CLUSTER_DISABLE_ZOOM,
+    DEFAULT_CLUSTER_RADIUS,
+    DEFAULT_MERGE_THRESHOLDS,
+    getClusterRadiusForZoom,
+    getSimpleClusterRadius,
+    MAX_MAP_ZOOM,
+    resolveClusterMaxZoom,
+    validateMergeThresholds,
+} from "./map/clusterSettings.js";
+import {
+    BASEMAP_MODE_STREETS,
+    getBasemapLabel,
+    getBasemapStyle,
+    getNextBasemapMode,
+    normalizeBasemapMode,
+} from "./map/basemap.js";
+import {
+    bearingDegrees,
+    haversineDistance,
+    pointAlongSegments,
+} from "./map/geo.js";
+import {
+    buildConnectionNote,
+    formatPowerValue,
+    parsePercentFromNote,
+    stripPowerFromNote,
+} from "./map/connectionNotes.js";
+import {
+    generateBulkNames,
+    getExistingAssetNames,
+    parseBulkAddLines,
+} from "./map/bulkAdd.js";
+import {
+    formatCableFallbackName,
+    getAssetNamePrefix,
+    getNextAssetName,
+    getNextCableName,
+} from "./map/naming.js";
+import { createPinImageData, PIN_ICONS, withAlpha } from "./map/pins.js";
 import { initAssetSearch, initLocationSearch } from "./map/search.js";
 import { createApi, resolveApiUrl } from "./map/api.js";
 import { createSplitterRouting } from "./map/splitterRouting.js";
-import { escapeHtml } from "./map/utils.js";
+import { buildMetaLine, escapeHtml } from "./map/utils.js";
 
 let tool = null; // 'site'|'manhole'|'building'|'cable'|'connect-ports'
 let cableRoute = [];
@@ -75,8 +122,10 @@ let cabinetAssistantSourceKey = "";
 let cabinetAssistantTargetKey = "";
 let cabinetAssistantFilter = "";
 let cabinetConnectSidebarCollapsed = true;
+let cabinetShowActionableOnly = false;
 let cabinetNavigatorFilter = "";
 let cabinetNavigatorActiveKey = "";
+let cabinetNavigatorAutoExpandQuery = "";
 let cabinetJumpHighlightTimer = null;
 let moveDrag = null;
 let pendingCableJob = null;
@@ -129,31 +178,13 @@ let lastSplitterRouteTrigger = 0;
 const BASEMAP_STORAGE_KEY = "fiber-basemap";
 const CABINET_CONNECT_SIDEBAR_STORAGE_KEY =
     "cabinet-connect-sidebar-collapsed";
-const BASEMAP_MODE_STREETS = "streets";
-const BASEMAP_MODE_SATELLITE_ESRI = "satellite-esri";
-const BASEMAP_MODE_SATELLITE_ESRI_LABELS = "satellite-esri-labels";
-const BASEMAP_MODE_SATELLITE_STREETS_MAPBOX = "satellite-streets-mapbox";
 let basemapMode = BASEMAP_MODE_STREETS;
 let activeSidebarTool = "info";
 let clusterEventsBound = false;
 
-const MAX_MAP_ZOOM = 24;
 const DEFAULT_MAP_CENTER = [38.9968, 34.8021];
 const DEFAULT_MAP_ZOOM = 6;
-const DEFAULT_MERGE_THRESHOLDS = [
-    { zoomMin: 0, zoomMax: 6, clusterRadiusPx: 90 },
-    { zoomMin: 6, zoomMax: 10, clusterRadiusPx: 60 },
-    { zoomMin: 10, zoomMax: 14, clusterRadiusPx: 35 },
-    { zoomMin: 14, zoomMax: 24, clusterRadiusPx: 0 },
-];
-const DEFAULT_CLUSTER_DISABLE_ZOOM = 14;
-const CLUSTER_THRESHOLDS_STORAGE_KEY = "fiber-cluster-thresholds";
-const CLUSTER_DISABLE_ZOOM_STORAGE_KEY = "fiber-cluster-disable-zoom";
 let zoomDisableClustering = DEFAULT_CLUSTER_DISABLE_ZOOM;
-const CLUSTER_RADIUS_MIN = 0;
-const CLUSTER_RADIUS_MAX = 200;
-const CLUSTER_RADIUS_STEP = 5;
-const DEFAULT_CLUSTER_RADIUS = 90;
 const PIN_SIZE_DEFAULT = 1;
 const PIN_SIZE_MIN = 0.7;
 const PIN_SIZE_MAX = 1.4;
@@ -169,20 +200,6 @@ const CABLE_ARROW_SIZE_STEP = 1;
 const CABLE_ARROW_SPACING = 220;
 const CABLE_ARROW_SPEED = 28;
 const CABLE_ARROW_FPS = 12;
-const ESRI_IMAGERY_MAX_ZOOM = 19;
-const ESRI_REFERENCE_MAX_ZOOM = 16;
-const CABLE_NAME_PREFIX = "CBL";
-const LEGACY_CABLE_NAME_PREFIX = "CABLE";
-const CABLE_NAME_MIN_DIGITS = 3;
-const CABLE_NAME_MAX_DIGITS = 5;
-const ASSET_NAME_MIN_DIGITS = 3;
-const ASSET_NAME_MAX_DIGITS = 5;
-const ASSET_NAME_PREFIXES = {
-    site: "SITE",
-    manhole: "MAN",
-    tower: "TWR",
-    building: "BLD",
-};
 const BULK_DELETE_TYPES = [
     { kind: "site", key: "sites", label: "Site", endpoint: "/api/sites" },
     { kind: "manhole", key: "manholes", label: "Manhole", endpoint: "/api/manholes" },
@@ -257,88 +274,7 @@ const bulkSelection = {
     building: new Set(),
 };
 
-function validateMergeThresholds(thresholds) {
-    if (!Array.isArray(thresholds) || thresholds.length === 0) {
-        throw new Error("mergeThresholds must be a non-empty array.");
-    }
-    const normalized = thresholds.map((entry, index) => {
-        const zoomMin = Number(entry.zoomMin);
-        const zoomMax = Number(entry.zoomMax);
-        const clusterRadiusPx = Number(entry.clusterRadiusPx);
-        if (!Number.isFinite(zoomMin) || !Number.isFinite(zoomMax)) {
-            throw new Error(
-                `mergeThresholds[${index}] must include numeric zoomMin and zoomMax.`,
-            );
-        }
-        if (zoomMax <= zoomMin) {
-            throw new Error(
-                `mergeThresholds[${index}] has zoomMax <= zoomMin.`,
-            );
-        }
-        if (!Number.isFinite(clusterRadiusPx) || clusterRadiusPx < 0) {
-            throw new Error(
-                `mergeThresholds[${index}] must include a non-negative clusterRadiusPx.`,
-            );
-        }
-        return { zoomMin, zoomMax, clusterRadiusPx };
-    });
-    normalized.sort((a, b) => a.zoomMin - b.zoomMin);
-    if (normalized[0].zoomMin > 0) {
-        throw new Error("mergeThresholds must cover zoom range starting at 0.");
-    }
-    for (let i = 1; i < normalized.length; i += 1) {
-        const prev = normalized[i - 1];
-        const curr = normalized[i];
-        if (curr.zoomMin < prev.zoomMax) {
-            throw new Error(
-                `mergeThresholds overlap between ${prev.zoomMin}-${prev.zoomMax} and ${curr.zoomMin}-${curr.zoomMax}.`,
-            );
-        }
-        if (curr.zoomMin > prev.zoomMax) {
-            throw new Error(
-                `mergeThresholds missing coverage between ${prev.zoomMax} and ${curr.zoomMin}.`,
-            );
-        }
-    }
-    const last = normalized[normalized.length - 1];
-    if (last.zoomMax < MAX_MAP_ZOOM) {
-        throw new Error(
-            `mergeThresholds must cover zoom range up to ${MAX_MAP_ZOOM}.`,
-        );
-    }
-    return normalized;
-}
-
 let validatedMergeThresholds = validateMergeThresholds(DEFAULT_MERGE_THRESHOLDS);
-
-function getClusterRadiusForZoom(zoom, thresholds = validatedMergeThresholds) {
-    const safeZoom = Math.max(0, Math.min(MAX_MAP_ZOOM, Number(zoom)));
-    const entry = thresholds.find(
-        (range) => safeZoom >= range.zoomMin && safeZoom < range.zoomMax,
-    );
-    if (!entry) {
-        return 0;
-    }
-    return entry.clusterRadiusPx;
-}
-
-function resolveClusterMaxZoom(
-    thresholds = validatedMergeThresholds,
-    hardStop = zoomDisableClustering,
-) {
-    const maxZoom = thresholds.reduce((value, entry) => {
-        if (entry.clusterRadiusPx > 0) {
-            return Math.max(value, entry.zoomMax);
-        }
-        return value;
-    }, 0);
-    const stop =
-        Number.isFinite(hardStop) && hardStop >= 0 ? hardStop : MAX_MAP_ZOOM;
-    if (!maxZoom) {
-        return Math.min(MAX_MAP_ZOOM, stop);
-    }
-    return Math.min(MAX_MAP_ZOOM, Math.min(maxZoom, stop));
-}
 
 let currentClusterMaxZoom = resolveClusterMaxZoom(
     validatedMergeThresholds,
@@ -355,55 +291,6 @@ function resolveClusterRadiusForZoom(zoom) {
 
 function isClusteringEnabled(radius = currentClusterRadius) {
     return Number.isFinite(radius) && radius > 0;
-}
-
-function clampZoomValue(value, fallback = DEFAULT_CLUSTER_DISABLE_ZOOM) {
-    if (!Number.isFinite(value)) {
-        return fallback;
-    }
-    return Math.min(MAX_MAP_ZOOM, Math.max(0, value));
-}
-
-function clampClusterRadius(value) {
-    if (!Number.isFinite(value)) {
-        return DEFAULT_CLUSTER_RADIUS;
-    }
-    return Math.min(CLUSTER_RADIUS_MAX, Math.max(CLUSTER_RADIUS_MIN, value));
-}
-
-function getSimpleClusterRadius(thresholds) {
-    if (!Array.isArray(thresholds)) {
-        return DEFAULT_CLUSTER_RADIUS;
-    }
-    const entry = thresholds.find((range) => Number(range.clusterRadiusPx) > 0);
-    if (!entry) {
-        return 0;
-    }
-    return clampClusterRadius(Number(entry.clusterRadiusPx));
-}
-
-function buildSimpleThresholds(radius, disableZoom) {
-    const clampedRadius = clampClusterRadius(radius);
-    const clampedDisable = clampZoomValue(disableZoom, DEFAULT_CLUSTER_DISABLE_ZOOM);
-    if (clampedRadius <= 0) {
-        return [
-            { zoomMin: 0, zoomMax: MAX_MAP_ZOOM, clusterRadiusPx: 0 },
-        ];
-    }
-    if (clampedDisable <= 0) {
-        return [
-            { zoomMin: 0, zoomMax: MAX_MAP_ZOOM, clusterRadiusPx: 0 },
-        ];
-    }
-    if (clampedDisable >= MAX_MAP_ZOOM) {
-        return [
-            { zoomMin: 0, zoomMax: MAX_MAP_ZOOM, clusterRadiusPx: clampedRadius },
-        ];
-    }
-    return [
-        { zoomMin: 0, zoomMax: clampedDisable, clusterRadiusPx: clampedRadius },
-        { zoomMin: clampedDisable, zoomMax: MAX_MAP_ZOOM, clusterRadiusPx: 0 },
-    ];
 }
 
 function setClusterSettingsState(thresholds, disableZoom) {
@@ -594,315 +481,6 @@ const layerVisibility = {
 };
 
 
-function drawSiteInner(ctx, color) {
-    ctx.fillStyle = color;
-    const triangle = new Path2D("M32 13L24 29H40Z");
-    ctx.fill(triangle);
-    ctx.fillRect(27, 29, 10, 4);
-}
-
-function drawManholeInner(ctx, color) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.arc(32, 22, 7, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(25, 22);
-    ctx.lineTo(39, 22);
-    ctx.moveTo(32, 15);
-    ctx.lineTo(32, 29);
-    ctx.stroke();
-}
-
-function drawBuildingInner(ctx, color) {
-    ctx.fillStyle = color;
-    ctx.fillRect(23, 13, 18, 20);
-    ctx.fillStyle = "rgba(255,255,255,0.9)";
-    ctx.fillRect(26, 16, 3, 3);
-    ctx.fillRect(35, 16, 3, 3);
-    ctx.fillRect(26, 21, 3, 3);
-    ctx.fillRect(35, 21, 3, 3);
-    ctx.fillRect(30, 26, 4, 7);
-}
-
-function drawTowerInner(ctx, color) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(32, 11);
-    ctx.lineTo(32, 32.5);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(25, 22.5);
-    ctx.lineTo(39, 22.5);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(32, 11, 4, 0, Math.PI);
-    ctx.stroke();
-}
-
-function clamp(value, min = 0, max = 255) {
-    return Math.min(max, Math.max(min, value));
-}
-
-function withAlpha(hex, alpha) {
-    const rgb = hexToRgb(hex);
-    if (!rgb) {
-        return hex;
-    }
-    const safeAlpha = Math.max(0, Math.min(1, alpha));
-    return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${safeAlpha})`;
-}
-
-function hexToRgb(hex) {
-    const value = hex.replace("#", "");
-    if (value.length !== 6) {
-        return null;
-    }
-    const intValue = Number.parseInt(value, 16);
-    if (Number.isNaN(intValue)) {
-        return null;
-    }
-    return {
-        r: (intValue >> 16) & 255,
-        g: (intValue >> 8) & 255,
-        b: intValue & 255,
-    };
-}
-
-function rgbToHex(r, g, b) {
-    return (
-        "#" +
-        [r, g, b]
-            .map((channel) => clamp(channel).toString(16).padStart(2, "0"))
-            .join("")
-    );
-}
-
-function adjustColor(hex, amount) {
-    const rgb = hexToRgb(hex);
-    if (!rgb) {
-        return hex;
-    }
-    return rgbToHex(rgb.r + amount, rgb.g + amount, rgb.b + amount);
-}
-
-function createPinImageData(color, drawInner) {
-    const size = 64;
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-
-    const base = color;
-    const darker = adjustColor(base, -22);
-    const lighter = adjustColor(base, 18);
-    const glyphColor = adjustColor(base, -32);
-    const pinPath = new Path2D(PIN_PATH);
-
-    ctx.save();
-    ctx.shadowColor = "rgba(15, 23, 42, 0.35)";
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 6;
-    ctx.fillStyle = darker;
-    ctx.fill(pinPath);
-    ctx.restore();
-
-    const gradient = ctx.createLinearGradient(32, 6, 32, 54);
-    gradient.addColorStop(0, lighter);
-    gradient.addColorStop(1, darker);
-    ctx.fillStyle = gradient;
-    ctx.strokeStyle = "rgba(255,255,255,0.85)";
-    ctx.lineWidth = 2.2;
-    ctx.fill(pinPath);
-    ctx.stroke(pinPath);
-
-    ctx.save();
-    ctx.globalAlpha = 0.28;
-    ctx.beginPath();
-    ctx.ellipse(32, 14, 10, 6, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
-    ctx.restore();
-
-    ctx.beginPath();
-    ctx.arc(32, 23, 12, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255,255,255,0.96)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.12)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    drawInner(ctx, glyphColor);
-    return ctx.getImageData(0, 0, size, size);
-}
-
-const PIN_ICONS = [
-    {
-        id: "pin-site",
-        color: PIN_COLORS.site,
-        drawInner: drawSiteInner,
-    },
-    {
-        id: "pin-manhole",
-        color: PIN_COLORS.manhole,
-        drawInner: drawManholeInner,
-    },
-    {
-        id: "pin-tower",
-        color: PIN_COLORS.tower,
-        drawInner: drawTowerInner,
-    },
-    {
-        id: "pin-building",
-        color: PIN_COLORS.building,
-        drawInner: drawBuildingInner,
-    },
-];
-
-function streetsStyle() {
-    return {
-        version: 8,
-        sources: {
-            osm: {
-                type: "raster",
-                tiles: [
-                    "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
-                    "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png",
-                    "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png",
-                ],
-                tileSize: 256,
-                attribution: "© OpenStreetMap contributors",
-            },
-        },
-        layers: [{ id: "osm", type: "raster", source: "osm" }],
-    };
-}
-
-function satelliteEsriStyle() {
-    return {
-        version: 8,
-        sources: {
-            esri: {
-                type: "raster",
-                tiles: [
-                    "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-                ],
-                tileSize: 256,
-                maxzoom: ESRI_IMAGERY_MAX_ZOOM,
-                attribution: "Tiles © Esri",
-            },
-        },
-        layers: [{ id: "esri", type: "raster", source: "esri" }],
-    };
-}
-
-function satelliteEsriLabelsStyle() {
-    return {
-        version: 8,
-        sources: {
-            esri: {
-                type: "raster",
-                tiles: [
-                    "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-                ],
-                tileSize: 256,
-                maxzoom: ESRI_IMAGERY_MAX_ZOOM,
-                attribution: "Tiles © Esri",
-            },
-            esri_labels: {
-                type: "raster",
-                tiles: [
-                    "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
-                ],
-                tileSize: 256,
-                maxzoom: ESRI_REFERENCE_MAX_ZOOM,
-                attribution: "Labels © Esri",
-            },
-            esri_roads: {
-                type: "raster",
-                tiles: [
-                    "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
-                ],
-                tileSize: 256,
-                maxzoom: ESRI_REFERENCE_MAX_ZOOM,
-                attribution: "Roads © Esri",
-            },
-        },
-        layers: [
-            { id: "esri", type: "raster", source: "esri" },
-            { id: "esri_roads", type: "raster", source: "esri_roads" },
-            { id: "esri_labels", type: "raster", source: "esri_labels" },
-        ],
-    };
-}
-
-function satelliteStreetsMapboxStyle(token) {
-    return `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12?access_token=${encodeURIComponent(
-        token,
-    )}`;
-}
-
-function getMapboxToken() {
-    return String(document.body?.dataset?.mapboxToken || "").trim();
-}
-
-function getAvailableBasemapModes() {
-    const modes = [
-        BASEMAP_MODE_STREETS,
-        BASEMAP_MODE_SATELLITE_ESRI,
-        BASEMAP_MODE_SATELLITE_ESRI_LABELS,
-    ];
-    if (getMapboxToken()) {
-        modes.push(BASEMAP_MODE_SATELLITE_STREETS_MAPBOX);
-    }
-    return modes;
-}
-
-function normalizeBasemapMode(mode) {
-    const modes = getAvailableBasemapModes();
-    return modes.includes(mode) ? mode : modes[0];
-}
-
-function getBasemapLabel(mode) {
-    if (mode === BASEMAP_MODE_SATELLITE_ESRI) {
-        return "Satellite (Esri)";
-    }
-    if (mode === BASEMAP_MODE_SATELLITE_ESRI_LABELS) {
-        return "Satellite + Labels (Free)";
-    }
-    if (mode === BASEMAP_MODE_SATELLITE_STREETS_MAPBOX) {
-        return "Satellite Streets (Mapbox)";
-    }
-    return "Streets";
-}
-
-function getBasemapStyle(mode) {
-    const normalized = normalizeBasemapMode(mode);
-    if (normalized === BASEMAP_MODE_SATELLITE_ESRI) {
-        return satelliteEsriStyle();
-    }
-    if (normalized === BASEMAP_MODE_SATELLITE_ESRI_LABELS) {
-        return satelliteEsriLabelsStyle();
-    }
-    if (normalized === BASEMAP_MODE_SATELLITE_STREETS_MAPBOX) {
-        const token = getMapboxToken();
-        if (token) {
-            return satelliteStreetsMapboxStyle(token);
-        }
-        return satelliteEsriStyle();
-    }
-    return streetsStyle();
-}
-
 function loadBasemapModeFromStorage() {
     try {
         const stored = window.localStorage.getItem(BASEMAP_STORAGE_KEY);
@@ -915,12 +493,6 @@ function loadBasemapModeFromStorage() {
     basemapMode = normalizeBasemapMode(basemapMode);
 }
 
-function getNextBasemapMode(currentMode = basemapMode) {
-    const modes = getAvailableBasemapModes();
-    const index = modes.indexOf(currentMode);
-    const safeIndex = index >= 0 ? index : 0;
-    return modes[(safeIndex + 1) % modes.length];
-}
 
 loadBasemapModeFromStorage();
 
@@ -1243,138 +815,6 @@ function openFormModal(options = {}) {
     }
 }
 
-function getAssetPluralKey(kind) {
-    if (kind === "site") return "sites";
-    if (kind === "manhole") return "manholes";
-    if (kind === "tower") return "towers";
-    if (kind === "building") return "buildings";
-    return null;
-}
-
-function getExistingAssetNames(kind) {
-    const key = getAssetPluralKey(kind);
-    if (!key || !mapFeatureData?.[key]?.features) {
-        return [];
-    }
-    return mapFeatureData[key].features
-        .map((feature) => feature?.properties?.name)
-        .filter((name) => name);
-}
-
-function getAssetNamePrefix(kind) {
-    return ASSET_NAME_PREFIXES[String(kind || "").toLowerCase()] || "AST";
-}
-
-function formatAssetNameNumber(value, minDigits = ASSET_NAME_MIN_DIGITS) {
-    const numeric = Number(value);
-    if (!Number.isFinite(numeric) || numeric <= 0) {
-        return "001";
-    }
-    const asInt = Math.floor(numeric);
-    const digits = String(asInt);
-    const width = Math.max(minDigits, digits.length);
-    return digits.padStart(width, "0");
-}
-
-function parseAssetNameNumber(name, prefix) {
-    if (!name || !prefix) {
-        return null;
-    }
-    const trimmed = String(name).trim();
-    if (!trimmed) {
-        return null;
-    }
-    const upper = trimmed.toUpperCase();
-    if (!upper.startsWith(`${String(prefix).toUpperCase()}-`)) {
-        return null;
-    }
-    const match = trimmed.match(/(\d+)$/);
-    if (!match || match[1].length > ASSET_NAME_MAX_DIGITS) {
-        return null;
-    }
-    const parsed = Number.parseInt(match[1], 10);
-    return Number.isFinite(parsed) ? parsed : null;
-}
-
-function getNextAssetName(kind, names = []) {
-    const prefix = getAssetNamePrefix(kind);
-    const normalizedExisting = new Set(
-        (names || [])
-            .map((name) => String(name || "").trim().toUpperCase())
-            .filter(Boolean),
-    );
-    let max = 0;
-    let count = 0;
-    (names || []).forEach((name) => {
-        const parsed = parseAssetNameNumber(name, prefix);
-        if (!Number.isFinite(parsed)) {
-            return;
-        }
-        count += 1;
-        max = Math.max(max, parsed);
-    });
-    let next = max > 0 ? max + 1 : Math.max(count + 1, 1);
-    let candidate = `${prefix}-${formatAssetNameNumber(next)}`;
-    while (normalizedExisting.has(candidate.toUpperCase())) {
-        next += 1;
-        candidate = `${prefix}-${formatAssetNameNumber(next)}`;
-    }
-    return candidate;
-}
-
-function generateBulkNames(prefix, count, existingNames = []) {
-    const base = String(prefix || "Asset");
-    const next = nextIncrementalName(base, existingNames, { maxDigits: 5 });
-    const match = next.match(/(\d+)$/);
-    const start = match ? Number.parseInt(match[1], 10) : 1;
-    return Array.from({ length: count }, (_, index) => {
-        return `${base}-${start + index}`;
-    });
-}
-
-function parseBulkAddLines(lines) {
-    const rows = String(lines || "")
-        .split(/\r?\n/)
-        .map((row) => row.trim())
-        .filter((row) => row);
-    const entries = [];
-    const errors = [];
-    rows.forEach((line, index) => {
-        const parts = line.split(",").map((part) => part.trim());
-        if (parts.length < 2) {
-            errors.push(`Line ${index + 1}: expected "lng,lat" or "name,lng,lat".`);
-            return;
-        }
-        let name = "";
-        let lng = null;
-        let lat = null;
-        let customers = null;
-        if (parts.length >= 3) {
-            name = parts[0];
-            lng = parts[1];
-            lat = parts[2];
-            customers = parts[3] ?? null;
-        } else {
-            lng = parts[0];
-            lat = parts[1];
-        }
-        const lngNum = Number(lng);
-        const latNum = Number(lat);
-        if (!Number.isFinite(lngNum) || !Number.isFinite(latNum)) {
-            errors.push(`Line ${index + 1}: invalid lng/lat values.`);
-            return;
-        }
-        entries.push({
-            name: name || "",
-            lng: lngNum,
-            lat: latNum,
-            customers,
-            line: index + 1,
-        });
-    });
-    return { entries, errors };
-}
-
 function renderBulkAddQuickMarkup() {
     return `
       <div class="asset-form asset-form--modal">
@@ -1579,12 +1019,17 @@ function openBulkAddModal() {
                         });
                         return;
                     }
-                    const existingNames = getExistingAssetNames(type);
+                    const existingNames = getExistingAssetNames(type, mapFeatureData);
                     const missing = entries.filter((entry) => !entry.name).length;
                     const prefix = prefixInput?.value?.trim() || defaults[type] || "Asset";
                     const generatedNames =
                         missing > 0
-                            ? generateBulkNames(prefix, missing, existingNames)
+                            ? generateBulkNames(
+                                  prefix,
+                                  missing,
+                                  existingNames,
+                                  nextIncrementalName,
+                              )
                             : [];
                     let nameIndex = 0;
                     entries.forEach((entry) => {
@@ -4055,7 +3500,7 @@ function initSidebar() {
 
     if (basemapToggleBtn) {
         basemapToggleBtn.onclick = () => {
-            setBasemap(getNextBasemapMode());
+            setBasemap(getNextBasemapMode(basemapMode));
         };
         updateBasemapToggleLabel();
     }
@@ -4321,136 +3766,6 @@ function getExistingCableNames() {
         .filter((name) => name);
 }
 
-function formatCableNumber(value, minDigits = CABLE_NAME_MIN_DIGITS) {
-    const numeric = Number(value);
-    if (!Number.isFinite(numeric) || numeric <= 0) {
-        return "001";
-    }
-    const asInt = Math.floor(numeric);
-    const digits = String(asInt);
-    const width = Math.max(minDigits, digits.length);
-    return digits.padStart(width, "0");
-}
-
-function parseCableNameNumber(name) {
-    if (!name) {
-        return null;
-    }
-    const trimmed = String(name).trim();
-    if (!trimmed) {
-        return null;
-    }
-    const upper = trimmed.toUpperCase();
-    if (
-        !upper.startsWith(CABLE_NAME_PREFIX) &&
-        !upper.startsWith(LEGACY_CABLE_NAME_PREFIX)
-    ) {
-        return null;
-    }
-    const match = trimmed.match(/(\d+)$/);
-    if (!match) {
-        return null;
-    }
-    if (match[1].length > CABLE_NAME_MAX_DIGITS) {
-        return null;
-    }
-    const num = Number.parseInt(match[1], 10);
-    return Number.isFinite(num) ? num : null;
-}
-
-function getNextCableName(names = []) {
-    let max = 0;
-    let count = 0;
-    (names || []).forEach((name) => {
-        if (!name) {
-            return;
-        }
-        const trimmed = String(name).trim();
-        if (!trimmed) {
-            return;
-        }
-        const upper = trimmed.toUpperCase();
-        if (
-            !upper.startsWith(CABLE_NAME_PREFIX) &&
-            !upper.startsWith(LEGACY_CABLE_NAME_PREFIX)
-        ) {
-            return;
-        }
-        count += 1;
-        const num = parseCableNameNumber(trimmed);
-        if (Number.isFinite(num)) {
-            max = Math.max(max, num);
-        }
-    });
-    const next = max > 0 ? max + 1 : Math.max(count, 1);
-    return `${CABLE_NAME_PREFIX}-${formatCableNumber(next)}`;
-}
-
-function formatCableFallbackName(id) {
-    return `${CABLE_NAME_PREFIX}-${formatCableNumber(id)}`;
-}
-
-function buildMetaLine(parts) {
-    const cleaned = parts.filter((part) => part);
-    if (!cleaned.length) {
-        return "";
-    }
-    return `<div class="small">${cleaned
-        .map((part) => escapeHtml(part))
-        .join(" / ")}</div>`;
-}
-
-function toRadians(value) {
-    return (Number(value) * Math.PI) / 180;
-}
-
-function haversineDistance(a, b) {
-    if (!Array.isArray(a) || !Array.isArray(b)) {
-        return 0;
-    }
-    const lat1 = Number(a[1]);
-    const lon1 = Number(a[0]);
-    const lat2 = Number(b[1]);
-    const lon2 = Number(b[0]);
-    if (
-        !Number.isFinite(lat1) ||
-        !Number.isFinite(lon1) ||
-        !Number.isFinite(lat2) ||
-        !Number.isFinite(lon2)
-    ) {
-        return 0;
-    }
-    const R = 6371000;
-    const dLat = toRadians(lat2 - lat1);
-    const dLon = toRadians(lon2 - lon1);
-    const radLat1 = toRadians(lat1);
-    const radLat2 = toRadians(lat2);
-    const sinDLat = Math.sin(dLat / 2);
-    const sinDLon = Math.sin(dLon / 2);
-    const h =
-        sinDLat * sinDLat +
-        Math.cos(radLat1) * Math.cos(radLat2) * sinDLon * sinDLon;
-    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-
-function bearingDegrees(a, b) {
-    if (!Array.isArray(a) || !Array.isArray(b)) {
-        return 0;
-    }
-    const lat1 = toRadians(Number(a[1]));
-    const lat2 = toRadians(Number(b[1]));
-    const dLon = toRadians(Number(b[0]) - Number(a[0]));
-    if (!Number.isFinite(lat1) || !Number.isFinite(lat2) || !Number.isFinite(dLon)) {
-        return 0;
-    }
-    const y = Math.sin(dLon) * Math.cos(lat2);
-    const x =
-        Math.cos(lat1) * Math.sin(lat2) -
-        Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-    const brng = (Math.atan2(y, x) * 180) / Math.PI;
-    return (brng + 360) % 360;
-}
-
 function buildCableArrowCache() {
     const features = mapFeatureData?.cables?.features || [];
     const cache = [];
@@ -4494,28 +3809,6 @@ function buildCableArrowCache() {
         });
     });
     cableArrowCache = cache;
-}
-
-function pointAlongSegments(segments, distance) {
-    if (!segments?.length || !Number.isFinite(distance)) {
-        return null;
-    }
-    let remaining = distance;
-    for (const segment of segments) {
-        if (remaining <= segment.len) {
-            const t = segment.len > 0 ? remaining / segment.len : 0;
-            const lng = segment.a[0] + (segment.b[0] - segment.a[0]) * t;
-            const lat = segment.a[1] + (segment.b[1] - segment.a[1]) * t;
-            return { lng, lat, bearing: segment.bearing };
-        }
-        remaining -= segment.len;
-    }
-    const last = segments[segments.length - 1];
-    return {
-        lng: last?.b?.[0],
-        lat: last?.b?.[1],
-        bearing: last?.bearing ?? 0,
-    };
 }
 
 function buildCableArrowFeatures(phase) {
@@ -5049,43 +4342,6 @@ function setSiteConnections(connections) {
     schedulePortWireRender();
 }
 
-function parsePercentFromNote(note) {
-    if (!note) {
-        return null;
-    }
-    const match = String(note).match(/(\d+(?:\.\d+)?)\s*%/);
-    if (!match) {
-        return null;
-    }
-    const value = Number(match[1]);
-    return Number.isFinite(value) ? value : null;
-}
-
-function stripPowerFromNote(note) {
-    if (!note) {
-        return "";
-    }
-    return String(note)
-        .replace(/power\s*:\s*\d+(?:\.\d+)?\s*%/i, "")
-        .replace(/^[\s|:-]+|[\s|:-]+$/g, "")
-        .trim();
-}
-
-function buildConnectionNote(label, powerPercent) {
-    const cleanLabel = String(label || "").trim();
-    const hasPower = Number.isFinite(powerPercent);
-    if (!hasPower && !cleanLabel) {
-        return null;
-    }
-    if (hasPower && !cleanLabel) {
-        return `Power: ${formatPowerValue(powerPercent)}%`;
-    }
-    if (!hasPower) {
-        return cleanLabel;
-    }
-    return `Power: ${formatPowerValue(powerPercent)}% | ${cleanLabel}`;
-}
-
 function setSplitterPortMeta(ports = []) {
     splitterPortMeta = new Map();
     splitterIdByPortId = new Map();
@@ -5131,15 +4387,6 @@ function setSplitterPortMeta(ports = []) {
 
 function getConnectionById(id) {
     return connectionById.get(id) || null;
-}
-
-function formatPowerValue(value) {
-    if (!Number.isFinite(value)) {
-        return null;
-    }
-    const rounded =
-        value >= 10 ? Math.round(value * 10) / 10 : Math.round(value * 100) / 100;
-    return rounded % 1 === 0 ? String(rounded.toFixed(0)) : String(rounded);
 }
 
 function computeFiberPowerTrace(fiberId, visited = new Set()) {
@@ -7746,6 +6993,21 @@ function countAssignedCustomersInClosures(closures = []) {
     return total;
 }
 
+function renderCabinetActionMenu(items = [], label = "More actions") {
+    const menuItems = (items || []).filter(Boolean).join("");
+    if (!menuItems) {
+        return "";
+    }
+    return `
+      <details class="cabinet-more" data-cabinet-more>
+        <summary class="btn btn-inline btn-ghost cabinet-more__toggle">${escapeHtml(label)}</summary>
+        <div class="cabinet-more__menu">
+          ${menuItems}
+        </div>
+      </details>
+    `;
+}
+
 function renderOdfCabinetCard(odf) {
     const trays = odf.trays || [];
     const trayCount = trays.length;
@@ -7753,6 +7015,15 @@ function renderOdfCabinetCard(odf) {
         (sum, tray) => sum + (tray.ports || []).length,
         0,
     );
+    const freePortCount = trays.reduce(
+        (sum, tray) =>
+            sum +
+            (tray.ports || []).filter(
+                (port) => portStatusClass(port.status) === "free",
+            ).length,
+        0,
+    );
+    const isActionable = freePortCount > 0;
     const noteLine = buildMetaLine([
         odf.rack ? `Rack ${odf.rack}` : null,
         odf.u_position ? `U ${odf.u_position}` : null,
@@ -7813,7 +7084,9 @@ function renderOdfCabinetCard(odf) {
         : '<div class="small">No panels yet.</div>';
 
     return `
-      <article class="cabinet-card" data-cabinet-odf-id="${odf.id}">
+      <article class="cabinet-card" data-cabinet-odf-id="${odf.id}" data-actionable="${
+          isActionable ? "true" : "false"
+      }">
         <div class="cabinet-card__head">
           <div>
             <div class="cabinet-card__title">${escapeHtml(odf.name)}</div>
@@ -7821,7 +7094,7 @@ function renderOdfCabinetCard(odf) {
             ${notes}
           </div>
           <div class="cabinet-card__actions">
-            <div class="cabinet-card__stats">Panels: ${trayCount} | Ports: ${portCount}</div>
+            <div class="cabinet-card__stats">Panels: ${trayCount} | Ports: ${portCount} | Free: ${freePortCount}</div>
             <button class="btn btn-inline" data-odf-tray-add="${odf.id}">Add Panel</button>
             <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle aria-expanded="true" title="Collapse card">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -7844,6 +7117,15 @@ function renderOltCabinetCard(olt) {
         (sum, board) => sum + (board.ports || []).length,
         0,
     );
+    const freePortCount = boards.reduce(
+        (sum, board) =>
+            sum +
+            (board.ports || []).filter(
+                (port) => portStatusClass(port.status) === "free",
+            ).length,
+        0,
+    );
+    const isActionable = freePortCount > 0;
     const vendorModel = [olt.vendor, olt.model].filter(Boolean).join(" ");
     const metaLine = buildMetaLine([
         vendorModel || null,
@@ -7932,7 +7214,9 @@ function renderOltCabinetCard(olt) {
         : '<div class="small">No boards yet.</div>';
 
     return `
-      <article class="cabinet-card cabinet-card--olt" data-cabinet-olt-id="${olt.id}">
+      <article class="cabinet-card cabinet-card--olt" data-cabinet-olt-id="${olt.id}" data-actionable="${
+          isActionable ? "true" : "false"
+      }">
         <div class="cabinet-card__head">
           <div>
             <div class="cabinet-card__title">${escapeHtml(olt.name)}</div>
@@ -7940,7 +7224,7 @@ function renderOltCabinetCard(olt) {
             ${notes}
           </div>
           <div class="cabinet-card__actions">
-            <div class="cabinet-card__stats">Boards: ${boardCount} | Ports: ${portCount}</div>
+            <div class="cabinet-card__stats">Boards: ${boardCount} | Ports: ${portCount} | Free: ${freePortCount}</div>
             <button class="btn btn-inline" data-olt-board-add="${olt.id}">Add Board</button>
             <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle aria-expanded="true" title="Collapse card">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -7959,6 +7243,10 @@ function renderOltCabinetCard(olt) {
 function renderOnuCabinetCard(onu) {
     const ports = onu.ports || [];
     const portCount = ports.length;
+    const freePortCount = ports.filter(
+        (port) => portStatusClass(port.status) === "free",
+    ).length;
+    const isActionable = freePortCount > 0;
     const vendorModel = [onu.vendor, onu.model].filter(Boolean).join(" ");
     const metaLine = buildMetaLine([
         vendorModel || null,
@@ -7986,7 +7274,9 @@ function renderOnuCabinetCard(onu) {
         : '<div class="small">No ports yet.</div>';
 
     return `
-      <article class="cabinet-card cabinet-card--onu" data-cabinet-onu-id="${onu.id}">
+      <article class="cabinet-card cabinet-card--onu" data-cabinet-onu-id="${onu.id}" data-actionable="${
+          isActionable ? "true" : "false"
+      }">
         <div class="cabinet-card__head">
           <div>
             <div class="cabinet-card__title">${escapeHtml(onu.name)}</div>
@@ -7994,7 +7284,7 @@ function renderOnuCabinetCard(onu) {
             ${notes}
           </div>
           <div class="cabinet-card__actions">
-            <div class="cabinet-card__stats">Ports: ${portCount}</div>
+            <div class="cabinet-card__stats">Ports: ${portCount} | Free: ${freePortCount}</div>
             <button class="btn btn-inline" data-onu-port-add="${onu.id}">Add Port</button>
             <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle aria-expanded="true" title="Collapse card">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -8105,6 +7395,7 @@ function renderCableCabinetCard(cable, options = {}) {
         cable_id: cable.id,
         cable_name: cable.name,
     }));
+    const freeFiberCount = fibers.filter((fiber) => !isFiberBusy(fiber.id)).length;
     const fiberGroups = groupFibersByCableTube(fibers);
     const groupsHtml = fiberGroups.length
         ? fiberGroups
@@ -8133,17 +7424,23 @@ function renderCableCabinetCard(cable, options = {}) {
     const planButton = options.showPlanner
         ? `<button class="btn btn-inline" data-cable-plan="${cable.id}">Distribute</button>`
         : "";
+    const actionButtons = [dropButton, planButton].filter(Boolean);
+    const primaryAction = actionButtons[0] || "";
+    const overflowActions = actionButtons.slice(1);
+    const isActionable = freeFiberCount > 0;
     return `
-      <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}" data-sort-type="cable" data-sort-id="${cable.id}" data-sort-group="cables" draggable="true">
+      <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}" data-sort-type="cable" data-sort-id="${cable.id}" data-sort-group="cables" draggable="true" data-actionable="${
+          isActionable ? "true" : "false"
+      }">
         <div class="cabinet-card__head">
           <div>
             <div class="cabinet-card__title">${escapeHtml(cableName)}</div>
             <div class="cable-trace" data-cable-trace="${cable.id}">Loading path...</div>
           </div>
           <div class="cabinet-card__actions">
-            <div class="cabinet-card__stats">Tubes: ${tubeCount} | Fibers: ${fibers.length}</div>
-            ${dropButton}
-            ${planButton}
+            <div class="cabinet-card__stats">Tubes: ${tubeCount} | Fibers: ${fibers.length} | Free: ${freeFiberCount}</div>
+            ${primaryAction}
+            ${renderCabinetActionMenu(overflowActions)}
             <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle data-cable-toggle aria-expanded="true" title="Collapse cable">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#icon-chevron-down"></use>
@@ -8498,6 +7795,7 @@ function renderClosureSpliceStudioMarkup(closure, closures = [], cables = []) {
 
 function renderClosureCabinetCard(closure, labels) {
     const fibers = closure.fibers || [];
+    const freeFiberCount = fibers.filter((fiber) => !isFiberBusy(fiber.id)).length;
     const typeInfo = getClosureTypeInfo(closure.type);
     const isCustomerBox = ["FCB", "FCSB"].includes(
         String(typeInfo?.value || closure?.type || "").toUpperCase(),
@@ -8529,14 +7827,23 @@ function renderClosureCabinetCard(closure, labels) {
         : '<div class="small">No fibers assigned yet.</div>';
     const splitters = closure.splitters || [];
     const allowSplit = typeInfo.allowSplit !== false;
+    const openSplitterOutputCount = splitters.reduce((sum, splitter) => {
+        const openOutputs = getSplitterOutputPorts(splitter).filter(
+            (port) => !isPortConnected("SPLITTER_PORT", port.id),
+        ).length;
+        return sum + openOutputs;
+    }, 0);
+    const isActionable = freeFiberCount > 0 || openSplitterOutputCount > 0;
+    const splitterRatioButtons = ["1:2", "1:3", "1:4", "1:6", "1:8", "1:16", "1:32"].map(
+        (ratio) =>
+            `<button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="${ratio}">Add ${ratio}</button>`,
+    );
+    const splitterPrimaryRatioAction = splitterRatioButtons[0] || "";
+    const splitterRatioOverflow = splitterRatioButtons.slice(1);
     const splitterButtons = allowSplit
         ? `<div class="panel-actions panel-actions--mini">
-            ${["1:2", "1:3", "1:4", "1:6", "1:8", "1:16", "1:32"]
-                .map(
-                    (ratio) =>
-                        `<button class="btn btn-inline" data-closure-splitter-add="${closure.id}" data-ratio="${ratio}">Add ${ratio}</button>`,
-                )
-                .join("")}
+            ${splitterPrimaryRatioAction}
+            ${renderCabinetActionMenu(splitterRatioOverflow, "More ratios")}
           </div>`
         : '<div class="small">Splitters are not allowed for this box type.</div>';
     const splittersHtml = splitters.length
@@ -8563,6 +7870,11 @@ function renderClosureCabinetCard(closure, labels) {
                             .filter(Boolean)
                             .join("") ||
                         '<div class="small">No customer assignments yet.</div>';
+                  const splitterRouteAction = `<button class="btn btn-inline" data-splitter-route="${splitter.id}" data-closure-id="${closure.id}" onclick="window.routeSplitterOutputs && window.routeSplitterOutputs(event, ${closure.id}, ${splitter.id})">Route outputs</button>`;
+                  const splitterOverflowActions = [
+                      `<button class="btn btn-inline" data-splitter-config="${splitter.id}" data-closure-id="${closure.id}">Configure outputs</button>`,
+                      `<button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete</button>`,
+                  ];
                   return `
             <div class="panel-frame">
               <div class="panel-strip">
@@ -8572,9 +7884,8 @@ function renderClosureCabinetCard(closure, labels) {
               <div class="panel-ports">${portsHtml}</div>
               ${assignedCustomersHtml}
               <div class="panel-actions panel-actions--mini">
-                <button class="btn btn-inline" data-splitter-route="${splitter.id}" data-closure-id="${closure.id}" onclick="window.routeSplitterOutputs && window.routeSplitterOutputs(event, ${closure.id}, ${splitter.id})">Route outputs</button>
-                <button class="btn btn-inline" data-splitter-config="${splitter.id}" data-closure-id="${closure.id}">Configure outputs</button>
-                <button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete</button>
+                ${splitterRouteAction}
+                ${renderCabinetActionMenu(splitterOverflowActions)}
               </div>
             </div>
           `;
@@ -8587,16 +7898,19 @@ function renderClosureCabinetCard(closure, labels) {
     const splicePageAction = splicePagePath
         ? `<a class="btn btn-inline btn-ghost" href="${splicePagePath}" target="_blank" rel="noopener">Splice Page</a>`
         : `<button class="btn btn-inline btn-ghost" data-closure-splice-view="${closure.id}">Splice View</button>`;
+    const manageFibersAction = `<button class="btn btn-inline" data-closure-fiber-add="${closure.id}">Manage Fibers</button>`;
     return `
-      <article class="cabinet-card cabinet-card--closure" data-closure-id="${closure.id}">
+      <article class="cabinet-card cabinet-card--closure" data-closure-id="${closure.id}" data-actionable="${
+          isActionable ? "true" : "false"
+      }">
         <div class="cabinet-card__head">
           <div>
             <div class="cabinet-card__title">${escapeHtml(cardTitle)} ${renderClosureTypeChip(closure.type)}</div>
           </div>
           <div class="cabinet-card__actions">
-            <div class="cabinet-card__stats">Fibers: ${fibers.length}</div>
-            <button class="btn btn-inline" data-closure-fiber-add="${closure.id}">Manage Fibers</button>
-            ${splicePageAction}
+            <div class="cabinet-card__stats">Fibers: ${fibers.length} | Free: ${freeFiberCount} | Open outputs: ${openSplitterOutputCount}</div>
+            ${manageFibersAction}
+            ${renderCabinetActionMenu([splicePageAction])}
             <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle aria-expanded="true" title="Collapse card">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#icon-chevron-down"></use>
@@ -8872,6 +8186,9 @@ function renderCabinetWorkspace(options = {}) {
         ? "Expand Connect Assistant sidebar"
         : "Collapse Connect Assistant sidebar";
     const connectToggleIcon = connectCollapsed ? ">" : "<";
+    const actionableLabel = cabinetShowActionableOnly
+        ? "Showing actionable only"
+        : "Show actionable only";
     return `
       <div class="cabinet-workspace${
           connectCollapsed ? " is-connect-collapsed" : ""
@@ -8900,16 +8217,19 @@ function renderCabinetWorkspace(options = {}) {
                 <label class="form-label" for="cabinet-connect-source">Source port</label>
                 <select id="cabinet-connect-source"></select>
                 <button class="btn btn-inline btn-ghost" type="button" data-cabinet-connect-jump-source>Jump to source</button>
+                <div class="small cabinet-assistant__reason" data-connect-source-reason hidden></div>
               </div>
               <div class="cabinet-assistant__field">
                 <label class="form-label" for="cabinet-connect-target">Target port</label>
                 <select id="cabinet-connect-target"></select>
                 <button class="btn btn-inline btn-ghost" type="button" data-cabinet-connect-jump-target>Jump to target</button>
+                <div class="small cabinet-assistant__reason" data-connect-target-reason hidden></div>
               </div>
               <div class="cabinet-assistant__actions">
                 <button class="btn btn-inline" type="button" data-cabinet-connect-run>Connect selected</button>
                 <button class="btn btn-inline btn-ghost" type="button" data-cabinet-connect-clear>Clear</button>
               </div>
+              <div class="small cabinet-assistant__reason" data-connect-run-reason hidden></div>
               <div class="chip" data-connect-status>No port selected.</div>
             </section>
             <section class="cabinet-tool-card">
@@ -8931,9 +8251,31 @@ function renderCabinetWorkspace(options = {}) {
                   ? `<div class="cabinet-hint">${escapeHtml(hint)}</div>`
                   : ""
           }
+          <div class="cabinet-context-bar" data-cabinet-context>
+            <div class="cabinet-context-bar__item">
+              <span class="cabinet-context-bar__label">Source</span>
+              <span class="cabinet-context-bar__value" data-cabinet-context-source>Not selected</span>
+            </div>
+            <div class="cabinet-context-bar__item">
+              <span class="cabinet-context-bar__label">Target</span>
+              <span class="cabinet-context-bar__value" data-cabinet-context-target>Not selected</span>
+            </div>
+            <div class="cabinet-context-bar__item">
+              <span class="cabinet-context-bar__label">Pending</span>
+              <span class="cabinet-context-bar__value" data-cabinet-context-pending>None</span>
+            </div>
+            <div class="cabinet-context-bar__item">
+              <span class="cabinet-context-bar__label">Action</span>
+              <span class="cabinet-context-bar__value" data-cabinet-context-action>Choose source and target to connect.</span>
+            </div>
+          </div>
           <div class="cabinet-view-actions">
             <button class="btn btn-inline btn-ghost" type="button" data-cabinet-collapse-all>Collapse all</button>
             <button class="btn btn-inline btn-ghost" type="button" data-cabinet-expand-all>Expand all</button>
+            <button class="btn btn-inline btn-ghost" type="button" data-cabinet-actionable-toggle aria-pressed="${
+                cabinetShowActionableOnly ? "true" : "false"
+            }">${actionableLabel}</button>
+            <span class="small cabinet-view-actions__summary" data-cabinet-actionable-summary></span>
           </div>
           ${mainHtml}
         </div>
@@ -9061,6 +8403,7 @@ function getCabinetNavigatorItems(contentEl) {
         cable: 5,
     };
     return Array.from(contentEl.querySelectorAll(".cabinet-card"))
+        .filter((card) => !card.classList.contains("is-hidden-actionable"))
         .map((card) => getCabinetCardNavigatorMeta(card))
         .filter(Boolean)
         .sort((a, b) => {
@@ -9087,7 +8430,23 @@ function renderCabinetNavigatorList(contentEl) {
     );
     if (!items.length) {
         listEl.innerHTML = '<div class="small">No matching devices.</div>';
+        if (!query) {
+            cabinetNavigatorAutoExpandQuery = "";
+        }
+        cabinetNavigatorActiveKey = "";
         return;
+    }
+    if (
+        cabinetNavigatorActiveKey &&
+        !items.some((item) => item.key === cabinetNavigatorActiveKey)
+    ) {
+        cabinetNavigatorActiveKey = "";
+    }
+    if (query && items.length && cabinetNavigatorAutoExpandQuery !== query) {
+        cabinetNavigatorAutoExpandQuery = query;
+        expandCabinetNode(items[0].node);
+    } else if (!query) {
+        cabinetNavigatorAutoExpandQuery = "";
     }
     listEl.innerHTML = items
         .map((item) => {
@@ -9111,6 +8470,7 @@ function highlightCabinetJumpTarget(node) {
             .querySelectorAll(".cabinet-card.is-jump-target")
             .forEach((card) => card.classList.remove("is-jump-target"));
     }
+    expandCabinetNode(node);
     node.classList.add("is-jump-target");
     if (cabinetJumpHighlightTimer) {
         window.clearTimeout(cabinetJumpHighlightTimer);
@@ -9271,6 +8631,125 @@ function setSelectOptions(selectEl, options, placeholderText, selectedValue) {
     return selectEl.value || "";
 }
 
+function setExpandedToggleState(toggles, expanded) {
+    (toggles || []).forEach((btn) => {
+        btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    });
+}
+
+function expandCabinetNode(node) {
+    if (!node) {
+        return;
+    }
+    const card = node.closest(".cabinet-card");
+    if (card) {
+        card.classList.remove("is-collapsed");
+        setExpandedToggleState(
+            card.querySelectorAll("[data-cabinet-card-toggle], [data-cable-toggle]"),
+            true,
+        );
+    }
+    const section = node.closest(".cabinet-section");
+    if (section) {
+        section.classList.remove("is-collapsed");
+        setExpandedToggleState(
+            section.querySelectorAll("[data-cabinet-section-toggle]"),
+            true,
+        );
+    }
+    const fiberGroup = node.closest(".cabinet-fiber-group");
+    if (fiberGroup) {
+        fiberGroup.classList.remove("is-collapsed");
+        setExpandedToggleState(
+            fiberGroup.querySelectorAll("[data-tube-toggle]"),
+            true,
+        );
+    }
+    const tray = node.closest(".odf-tray");
+    if (tray) {
+        tray.classList.remove("is-collapsed");
+        setExpandedToggleState(tray.querySelectorAll("[data-panel-toggle]"), true);
+    }
+}
+
+function updateCabinetContextBar(contentEl, state = {}) {
+    if (!contentEl) {
+        return;
+    }
+    const sourceEl = contentEl.querySelector("[data-cabinet-context-source]");
+    const targetEl = contentEl.querySelector("[data-cabinet-context-target]");
+    const pendingEl = contentEl.querySelector("[data-cabinet-context-pending]");
+    const actionEl = contentEl.querySelector("[data-cabinet-context-action]");
+    if (!sourceEl || !targetEl || !pendingEl || !actionEl) {
+        return;
+    }
+
+    const sourceText = state.sourceText || "Not selected";
+    const targetText = state.targetText || "Not selected";
+    const pendingText = pendingConnection
+        ? formatEndpointLabel(
+              pendingConnection.type,
+              pendingConnection.id,
+              pendingConnection.label,
+          )
+        : "None";
+    const actionText = state.actionText || "Choose source and target to connect.";
+
+    sourceEl.textContent = sourceText;
+    targetEl.textContent = targetText;
+    pendingEl.textContent = pendingText;
+    actionEl.textContent = actionText;
+}
+
+function applyCabinetActionableFilter(contentEl) {
+    if (!contentEl) {
+        return;
+    }
+    const cards = Array.from(
+        contentEl.querySelectorAll(".cabinet-card[data-actionable]"),
+    );
+    let visible = 0;
+    cards.forEach((card) => {
+        const actionable = card.getAttribute("data-actionable") === "true";
+        const hidden = cabinetShowActionableOnly && !actionable;
+        card.classList.toggle("is-hidden-actionable", hidden);
+        if (!hidden) {
+            visible += 1;
+        }
+    });
+
+    contentEl.querySelectorAll(".cabinet-section").forEach((section) => {
+        const cardsInSection = Array.from(
+            section.querySelectorAll(".cabinet-card[data-actionable]"),
+        );
+        if (!cardsInSection.length) {
+            section.classList.remove("is-hidden-actionable-section");
+            return;
+        }
+        const visibleInSection = cardsInSection.some(
+            (card) => !card.classList.contains("is-hidden-actionable"),
+        );
+        section.classList.toggle(
+            "is-hidden-actionable-section",
+            cabinetShowActionableOnly && !visibleInSection,
+        );
+    });
+
+    const toggleBtn = contentEl.querySelector("[data-cabinet-actionable-toggle]");
+    if (toggleBtn) {
+        toggleBtn.setAttribute("aria-pressed", cabinetShowActionableOnly ? "true" : "false");
+        toggleBtn.textContent = cabinetShowActionableOnly
+            ? "Showing actionable only"
+            : "Show actionable only";
+    }
+    const summaryEl = contentEl.querySelector("[data-cabinet-actionable-summary]");
+    if (summaryEl) {
+        summaryEl.textContent = cabinetShowActionableOnly
+            ? `${visible} actionable card${visible === 1 ? "" : "s"} shown`
+            : `${cards.length} card${cards.length === 1 ? "" : "s"} total`;
+    }
+}
+
 function scrollToCabinetEndpoint(contentEl, endpoint) {
     if (!contentEl || !endpoint) {
         return;
@@ -9280,6 +8759,7 @@ function scrollToCabinetEndpoint(contentEl, endpoint) {
     if (!node) {
         return;
     }
+    expandCabinetNode(node);
     node.scrollIntoView({ behavior: "smooth", block: "center" });
     node.classList.add("is-jump-target-port");
     window.setTimeout(() => {
@@ -9302,6 +8782,9 @@ function refreshCabinetConnectAssistant(contentEl) {
     );
     const runBtn = contentEl.querySelector("[data-cabinet-connect-run]");
     const statusEl = contentEl.querySelector("[data-connect-status]");
+    const sourceReasonEl = contentEl.querySelector("[data-connect-source-reason]");
+    const targetReasonEl = contentEl.querySelector("[data-connect-target-reason]");
+    const runReasonEl = contentEl.querySelector("[data-connect-run-reason]");
     if (!sourceSelect || !targetSelect) {
         return;
     }
@@ -9317,6 +8800,9 @@ function refreshCabinetConnectAssistant(contentEl) {
         }
         return query ? entry.search.includes(query) : true;
     });
+    if (query && sourceCandidates.length) {
+        expandCabinetNode(sourceCandidates[0].node);
+    }
 
     let nextSourceKey = cabinetAssistantSourceKey || "";
     if (!nextSourceKey && pendingConnection) {
@@ -9363,14 +8849,56 @@ function refreshCabinetConnectAssistant(contentEl) {
     cabinetAssistantTargetKey = nextTargetKey;
     const selectedTarget = byKey.get(cabinetAssistantTargetKey) || null;
 
+    let runDisabledReason = "";
+    if (!selectedSource) {
+        runDisabledReason = sourceCandidates.length
+            ? "Pick a source port first."
+            : "No source ports are available.";
+    } else if (!selectedTarget) {
+        runDisabledReason = targetCandidates.length
+            ? "Pick a target port to continue."
+            : "No valid targets for the selected source.";
+    }
+
     if (runBtn) {
         runBtn.disabled = !(selectedSource && selectedTarget);
+        runBtn.title = runDisabledReason || "Connect selected ports";
     }
     if (sourceJumpBtn) {
         sourceJumpBtn.disabled = !selectedSource;
+        sourceJumpBtn.title = selectedSource
+            ? "Jump to source"
+            : "Select a source to enable jump";
     }
     if (targetJumpBtn) {
         targetJumpBtn.disabled = !selectedTarget;
+        targetJumpBtn.title = selectedTarget
+            ? "Jump to target"
+            : "Select a target to enable jump";
+    }
+    if (sourceReasonEl) {
+        const message = selectedSource
+            ? ""
+            : sourceCandidates.length
+              ? "Select a source to enable jump."
+              : "No source ports available.";
+        sourceReasonEl.textContent = message;
+        sourceReasonEl.hidden = !message;
+    }
+    if (targetReasonEl) {
+        const message = selectedTarget
+            ? ""
+            : selectedSource
+              ? targetCandidates.length
+                  ? "Choose a target from the list."
+                  : "No valid targets for this source."
+              : "Choose source first.";
+        targetReasonEl.textContent = message;
+        targetReasonEl.hidden = !message;
+    }
+    if (runReasonEl) {
+        runReasonEl.textContent = runDisabledReason;
+        runReasonEl.hidden = !runDisabledReason;
     }
     if (statusEl) {
         if (!selectedSource && !sourceCandidates.length) {
@@ -9397,6 +8925,25 @@ function refreshCabinetConnectAssistant(contentEl) {
             )}`;
         }
     }
+    updateCabinetContextBar(contentEl, {
+        sourceText: selectedSource
+            ? formatEndpointLabel(
+                  selectedSource.type,
+                  selectedSource.id,
+                  selectedSource.traceLabel,
+              )
+            : "Not selected",
+        targetText: selectedTarget
+            ? formatEndpointLabel(
+                  selectedTarget.type,
+                  selectedTarget.id,
+                  selectedTarget.traceLabel,
+              )
+            : "Not selected",
+        actionText:
+            runDisabledReason ||
+            "Ready to connect selected source and target.",
+    });
 }
 
 function bindCabinetConnectAssistant(contentEl) {
@@ -9515,6 +9062,7 @@ function bindCabinetWorkspaceTools(contentEl) {
     bindCabinetConnectSidebar(contentEl);
     bindCabinetConnectAssistant(contentEl);
     bindCabinetNavigator(contentEl);
+    setCabinetCollapsedState(contentEl, true);
 }
 
 function refreshCabinetWorkspaceTools() {
@@ -9526,6 +9074,7 @@ function refreshCabinetWorkspaceTools() {
     if (navSearchInput && navSearchInput.value !== cabinetNavigatorFilter) {
         navSearchInput.value = cabinetNavigatorFilter;
     }
+    applyCabinetActionableFilter(contentEl);
     refreshCabinetConnectAssistant(contentEl);
     renderCabinetNavigatorList(contentEl);
 }
@@ -9589,12 +9138,23 @@ function bindCabinetViewActions(contentEl) {
     contentEl.dataset.cabinetViewActionsBound = "true";
     const collapseAllBtn = contentEl.querySelector("[data-cabinet-collapse-all]");
     const expandAllBtn = contentEl.querySelector("[data-cabinet-expand-all]");
+    const actionableToggleBtn = contentEl.querySelector(
+        "[data-cabinet-actionable-toggle]",
+    );
     if (collapseAllBtn) {
         collapseAllBtn.onclick = () => setCabinetCollapsedState(contentEl, true);
     }
     if (expandAllBtn) {
         expandAllBtn.onclick = () => setCabinetCollapsedState(contentEl, false);
     }
+    if (actionableToggleBtn) {
+        actionableToggleBtn.onclick = () => {
+            cabinetShowActionableOnly = !cabinetShowActionableOnly;
+            applyCabinetActionableFilter(contentEl);
+            renderCabinetNavigatorList(contentEl);
+        };
+    }
+    applyCabinetActionableFilter(contentEl);
 }
 
 function renderCabinetSection(title, count, bodyHtml, className = "") {
@@ -10229,6 +9789,7 @@ function closeCabinetModal() {
     cabinetAssistantFilter = "";
     cabinetNavigatorFilter = "";
     cabinetNavigatorActiveKey = "";
+    cabinetNavigatorAutoExpandQuery = "";
     if (cabinetJumpHighlightTimer) {
         window.clearTimeout(cabinetJumpHighlightTimer);
         cabinetJumpHighlightTimer = null;
@@ -15677,7 +15238,7 @@ function assetCreateForm(kind, lngLat, options = {}) {
     if (!config) {
         return;
     }
-    const existingNames = getExistingAssetNames(kind);
+    const existingNames = getExistingAssetNames(kind, mapFeatureData);
     const defaultAssetName = getNextAssetName(kind, existingNames);
 
     if (kind === "building") {
@@ -16514,19 +16075,38 @@ function updateConnectStatus(message) {
 
     if (message) {
         setText(message);
+        const pendingLabel = pendingConnection
+            ? formatEndpointLabel(
+                  pendingConnection.type,
+                  pendingConnection.id,
+                  pendingConnection.label,
+              )
+            : "Not selected";
+        updateCabinetContextBar(document.getElementById("cabinet-content"), {
+            sourceText: pendingLabel,
+            actionText: message,
+        });
         return;
     }
 
     if (!pendingConnection) {
         setText("No port selected.");
+        updateCabinetContextBar(document.getElementById("cabinet-content"), {
+            actionText: "Choose source and target to connect.",
+        });
         return;
     }
 
-    setText(`Selected: ${formatEndpointLabel(
+    const selectedLabel = formatEndpointLabel(
         pendingConnection.type,
         pendingConnection.id,
         pendingConnection.label,
-    )}`);
+    );
+    setText(`Selected: ${selectedLabel}`);
+    updateCabinetContextBar(document.getElementById("cabinet-content"), {
+        sourceText: selectedLabel,
+        actionText: "Select a target to complete the connection.",
+    });
 }
 
 function clearPendingConnection() {
