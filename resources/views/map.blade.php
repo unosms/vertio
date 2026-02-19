@@ -2053,6 +2053,7 @@
       width: min(1760px, calc(100% - 20px));
       max-height: none;
       height: auto;
+      overflow: visible;
       box-shadow: var(--shadow);
     }
     body.cabinet-standalone .cabinet-modal__body {
