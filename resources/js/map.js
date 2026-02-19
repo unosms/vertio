@@ -127,6 +127,8 @@ let cabinetNavigatorFilter = "";
 let cabinetNavigatorActiveKey = "";
 let cabinetNavigatorAutoExpandQuery = "";
 let cabinetJumpHighlightTimer = null;
+let cabinetInitialCollapseDone = false;
+let cabinetInitialCollapseContextKey = "";
 let moveDrag = null;
 let pendingCableJob = null;
 let pendingCableContinuation = null;
@@ -6644,6 +6646,9 @@ function bindCabinetClosureActions(container, context) {
     );
     splitterAddButtons.forEach((btn) => {
         btn.onclick = async () => {
+            if (btn.dataset.busy === "true") {
+                return;
+            }
             const closureId = Number(
                 btn.getAttribute("data-closure-splitter-add"),
             );
@@ -6651,11 +6656,25 @@ function bindCabinetClosureActions(container, context) {
             if (!closureId || !ratio) {
                 return;
             }
-            await api(`/api/closures/${closureId}/splitters`, "POST", {
-                ratio,
-                in_port_label: "IN",
-            });
-            await reload();
+            const originalText = btn.textContent;
+            btn.dataset.busy = "true";
+            btn.disabled = true;
+            btn.textContent = "Adding...";
+            const menu = btn.closest("details.cabinet-more");
+            if (menu) {
+                menu.removeAttribute("open");
+            }
+            try {
+                await api(`/api/closures/${closureId}/splitters`, "POST", {
+                    ratio,
+                    in_port_label: "IN",
+                });
+                await reload();
+            } finally {
+                btn.dataset.busy = "false";
+                btn.disabled = false;
+                btn.textContent = originalText;
+            }
         };
     });
 
@@ -9062,7 +9081,10 @@ function bindCabinetWorkspaceTools(contentEl) {
     bindCabinetConnectSidebar(contentEl);
     bindCabinetConnectAssistant(contentEl);
     bindCabinetNavigator(contentEl);
-    setCabinetCollapsedState(contentEl, true);
+    if (!cabinetInitialCollapseDone) {
+        setCabinetCollapsedState(contentEl, true);
+        cabinetInitialCollapseDone = true;
+    }
 }
 
 function refreshCabinetWorkspaceTools() {
@@ -9755,6 +9777,11 @@ function openCabinetModal(data, mode = "site") {
     });
     const modal = document.getElementById("cabinet-modal");
     if (!modal) return;
+    const contextKey = `${mode}:${resolvedMode}:${target.id}`;
+    if (cabinetInitialCollapseContextKey !== contextKey) {
+        cabinetInitialCollapseContextKey = contextKey;
+        cabinetInitialCollapseDone = false;
+    }
     if (mode === "tower") {
         renderTowerCabinetModal(target);
     } else if (mode === "manhole") {
@@ -9790,6 +9817,8 @@ function closeCabinetModal() {
     cabinetNavigatorFilter = "";
     cabinetNavigatorActiveKey = "";
     cabinetNavigatorAutoExpandQuery = "";
+    cabinetInitialCollapseDone = false;
+    cabinetInitialCollapseContextKey = "";
     if (cabinetJumpHighlightTimer) {
         window.clearTimeout(cabinetJumpHighlightTimer);
         cabinetJumpHighlightTimer = null;
