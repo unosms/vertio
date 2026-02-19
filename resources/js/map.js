@@ -9154,10 +9154,9 @@ function setCabinetCollapsedState(contentEl, collapsed) {
 }
 
 function bindCabinetViewActions(contentEl) {
-    if (!contentEl || contentEl.dataset.cabinetViewActionsBound) {
+    if (!contentEl) {
         return;
     }
-    contentEl.dataset.cabinetViewActionsBound = "true";
     const collapseAllBtn = contentEl.querySelector("[data-cabinet-collapse-all]");
     const expandAllBtn = contentEl.querySelector("[data-cabinet-expand-all]");
     const actionableToggleBtn = contentEl.querySelector(
