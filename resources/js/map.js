@@ -17893,6 +17893,14 @@ function getFiberCoreNo(fiber) {
     return parsePositiveInt(fiber?.local_no ?? fiber?.localNo);
 }
 
+function getFiberTubeLocalCoreNo(fiber) {
+    const localCoreNo = parsePositiveInt(fiber?.local_no ?? fiber?.localNo);
+    if (localCoreNo) {
+        return localCoreNo;
+    }
+    return parsePositiveInt(fiber?.fiber_no ?? fiber?.fiberNo);
+}
+
 function normalizeTransitionTubeMap(tubeMap) {
     const map = new Map();
     if (tubeMap instanceof Map) {
@@ -18067,7 +18075,7 @@ function buildTransitionSplicePairsByCoreMap(
     const destBySlot = new Map();
     sortedDest.forEach((fiber) => {
         const tubeNo = getFiberTubeNo(fiber);
-        const coreNo = getFiberCoreNo(fiber);
+        const coreNo = getFiberTubeLocalCoreNo(fiber);
         if (!tubeNo || !coreNo) {
             return;
         }
@@ -18678,7 +18686,7 @@ async function openContinueCableSetup(kind, asset) {
                 .map((sourceFiber) => {
                     const sourceId = Number(sourceFiber?.id);
                     const sourceTubeNo = getFiberTubeNo(sourceFiber);
-                    const sourceCoreNo = getFiberCoreNo(sourceFiber);
+                    const sourceCoreNo = getFiberTubeLocalCoreNo(sourceFiber);
                     const mapped = transitionCoreMap.get(sourceId);
                     const mappedTubeNo = parsePositiveTubeNo(mapped?.tubeNo);
                     const mappedCoreNo = parsePositiveInt(mapped?.coreNo);
@@ -18870,7 +18878,7 @@ async function openContinueCableSetup(kind, asset) {
                 getSelectedTransitionSourceFibers().forEach((fiber) => {
                     const sourceId = Number(fiber?.id);
                     const tubeNo = getFiberTubeNo(fiber);
-                    const coreNo = getFiberCoreNo(fiber);
+                    const coreNo = getFiberTubeLocalCoreNo(fiber);
                     if (sourceId && tubeNo && coreNo) {
                         transitionCoreMap.set(sourceId, { tubeNo, coreNo });
                     }
