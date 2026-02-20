@@ -4148,6 +4148,16 @@
       min-height: 40px;
       flex: 0 0 auto;
     }
+    .continue-transition-side--dest .continue-transition-core-row {
+      grid-template-columns: 30px minmax(0, 1fr);
+    }
+    .continue-transition-side--dest .continue-transition-core-handle--dest {
+      grid-column: 1;
+      justify-self: center;
+    }
+    .continue-transition-side--dest .continue-transition-core-line {
+      grid-column: 2;
+    }
     .continue-transition-core-row.is-empty {
       opacity: 0.55;
     }
@@ -4172,7 +4182,8 @@
       transform: translateY(-50%);
       border-radius: 999px;
       background: var(--core-color);
-      opacity: 0.85;
+      opacity: 0.95;
+      box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.35);
     }
     .continue-transition-core-text,
     .continue-transition-core-meta {

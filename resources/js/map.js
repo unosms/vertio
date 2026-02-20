@@ -18595,20 +18595,27 @@ async function openContinueCableSetup(kind, asset) {
             const x2 = destRect.left + destRect.width / 2 - boardRect.left;
             const y2 = destRect.top + destRect.height / 2 - boardRect.top;
             const curve = Math.max(70, Math.abs(x2 - x1) * 0.45);
+            const strokeColor =
+                sourceHandle.getAttribute("data-transition-core-color") ||
+                "#2563eb";
+            const pathShape = `M ${x1} ${y1} C ${x1 + curve} ${y1}, ${x2 - curve} ${y2}, ${x2} ${y2}`;
+            const haloPath = document.createElementNS(
+                "http://www.w3.org/2000/svg",
+                "path",
+            );
+            haloPath.setAttribute("d", pathShape);
+            haloPath.setAttribute("fill", "none");
+            haloPath.setAttribute("stroke", "rgba(15, 23, 42, 0.35)");
+            haloPath.setAttribute("stroke-width", "4.5");
+            haloPath.setAttribute("stroke-linecap", "round");
+            transitionLines.appendChild(haloPath);
             const path = document.createElementNS(
                 "http://www.w3.org/2000/svg",
                 "path",
             );
-            path.setAttribute(
-                "d",
-                `M ${x1} ${y1} C ${x1 + curve} ${y1}, ${x2 - curve} ${y2}, ${x2} ${y2}`,
-            );
+            path.setAttribute("d", pathShape);
             path.setAttribute("fill", "none");
-            path.setAttribute(
-                "stroke",
-                sourceHandle.getAttribute("data-transition-core-color") ||
-                    "#2563eb",
-            );
+            path.setAttribute("stroke", strokeColor);
             path.setAttribute("stroke-width", "2.5");
             path.setAttribute("stroke-linecap", "round");
             transitionLines.appendChild(path);
