@@ -4133,6 +4133,14 @@
       position: sticky;
       top: 8px;
       z-index: 4;
+      max-height: min(72vh, calc(100vh - 260px));
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    .continue-transition-tube.is-pinned .continue-transition-tube-line {
+      position: sticky;
+      top: 0;
+      z-index: 1;
     }
     .continue-transition-tube-line {
       display: flex;
