@@ -10336,10 +10336,6 @@ function renderContinueCableSetupMarkup(options = {}) {
     const fiberOptions = options.fiberOptions || '<div class="small">No free cores available.</div>';
     const spliceClosureOptions =
         options.spliceClosureOptions || '<option value="">No splice boxes available</option>';
-    const spliceFiberOptions =
-        options.spliceFiberOptions || '<div class="small">No source cores available.</div>';
-    const manualMapRows =
-        options.manualMapRows || '<div class="small">Select source cores to configure manual tube mapping.</div>';
 
     return `
       <div class="asset-form asset-form--modal">
@@ -10414,48 +10410,56 @@ function renderContinueCableSetupMarkup(options = {}) {
                   <div class="form-hint">The transition splice between old and new cable will be placed in this box.</div>
                 </div>
                 <div class="form-field">
-                  <label class="form-label" for="continue-transition-mapping">Splice Mapping Strategy</label>
-                  <select id="continue-transition-mapping">
-                    <option value="color">Match by core color first (Recommended)</option>
-                    <option value="order">Match by order (Tube/Core sequence)</option>
-                    <option value="manual_color">Manual tube map + color match</option>
-                    <option value="manual_order">Manual tube map + exact core no (N->N)</option>
-                    <option value="manual_pairs">Manual core-to-core map (Source -> Destination)</option>
-                  </select>
-                  <div class="form-hint">Core-by-core means source core number N is paired only with destination core number N in the mapped tube.</div>
+                  <label class="form-label">Core Mapping</label>
+                  <div class="form-hint">Drag from a source core handle on the left to a destination core handle on the right.</div>
                 </div>
               </div>
-              <div class="form-field">
-                <label class="form-label">Source cores to splice into the new cable</label>
-                <div class="continue-core-picker" id="transition-core-picker">
-                  <div class="continue-core-picker__toolbar">
-                    <input id="transition-core-filter" type="search" placeholder="Filter tube/core/color..." />
-                    <div class="continue-core-picker__actions">
-                      <button class="btn btn-inline" type="button" data-transition-core-select-all>Select visible</button>
-                      <button class="btn btn-inline btn-ghost" type="button" data-transition-core-clear>Clear all</button>
-                      <button class="btn btn-inline btn-ghost" type="button" data-transition-core-expand>Expand all</button>
-                      <button class="btn btn-inline btn-ghost" type="button" data-transition-core-collapse>Collapse all</button>
+              <div class="continue-transition-config">
+                <div class="continue-transition-config__group">
+                  <div class="form-label">Source Cable (Left)</div>
+                  <div class="continue-transition-config__grid">
+                    <div class="form-field">
+                      <label class="form-label" for="continue-transition-source-tubes">Tubes</label>
+                      <input id="continue-transition-source-tubes" type="number" min="1" max="144" step="1" value="4" />
                     </div>
-                    <span class="chip continue-core-picker__count" id="transition-core-selected-count">0 selected</span>
-                  </div>
-                  <div class="continue-core-picker__list" id="transition-core-list">
-                    ${spliceFiberOptions}
+                    <div class="form-field">
+                      <label class="form-label" for="continue-transition-source-cores">Cores per tube</label>
+                      <input id="continue-transition-source-cores" type="number" min="1" max="1728" step="1" value="12" />
+                    </div>
                   </div>
                 </div>
-                <div class="form-hint">Select the exact source cores to carry forward. Others can stay dropped locally.</div>
+                <div class="continue-transition-config__group">
+                  <div class="form-label">Destination Cable (Right)</div>
+                  <div class="continue-transition-config__grid">
+                    <div class="form-field">
+                      <label class="form-label" for="continue-transition-dest-tubes">Tubes</label>
+                      <input id="continue-transition-dest-tubes" type="number" min="1" max="144" step="1" value="4" />
+                    </div>
+                    <div class="form-field">
+                      <label class="form-label" for="continue-transition-dest-cores">Cores per tube</label>
+                      <input id="continue-transition-dest-cores" type="number" min="1" max="1728" step="1" value="12" />
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div class="form-field" id="continue-transition-manual-map" style="display:none;">
-                <label class="form-label">Manual Mapping</label>
-                <div class="continue-tube-map">
-                  <div class="continue-tube-map__actions">
-                    <button class="btn btn-inline" type="button" data-transition-map-auto>Auto: Same tube number</button>
-                    <button class="btn btn-inline btn-ghost" type="button" data-transition-map-clear>Clear map</button>
-                  </div>
-                  <div class="continue-tube-map__list" id="continue-transition-manual-list">
-                    ${manualMapRows}
-                  </div>
-                </div>
-                <div class="form-hint" id="continue-transition-manual-hint">Map source tubes to destination tubes. Multiple source tubes can map to one destination tube.</div>
+              <div class="continue-transition-toolbar">
+                <button class="btn btn-inline" type="button" data-transition-map-auto>Auto connect by order</button>
+                <button class="btn btn-inline btn-ghost" type="button" data-transition-map-clear>Clear connections</button>
+                <span class="chip continue-transition-connected" id="continue-transition-connected-count">0 connected</span>
+              </div>
+              <div class="continue-transition-board" id="continue-transition-board">
+                <div class="continue-transition-side continue-transition-side--source" id="continue-transition-source-side"></div>
+                <svg class="continue-transition-lines" id="continue-transition-lines" viewBox="0 0 10 10" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <div class="continue-transition-side continue-transition-side--dest" id="continue-transition-dest-side"></div>
+              </div>
+              <div class="form-hint" id="continue-transition-map-status">
+                Drag from a source core handle (left) to a destination core handle (right).
+              </div>
+              <div class="continue-transition-map-list" id="continue-transition-map-list">
+                <div class="small">No core mappings yet.</div>
+              </div>
+              <div class="form-hint">
+                Unconnected source cores are left untouched. Connected source cores are spliced into the new cable.
               </div>
             </div>
             <div class="form-actions">
@@ -16815,6 +16819,20 @@ function cableForm() {
             });
         }
     }
+    if (isTransition && !isJob) {
+        const defaultDestTubeCount = parsePositiveInt(
+            transition?.splice?.destSpec?.tubeCount,
+        );
+        const defaultDestCoreCount = parsePositiveInt(
+            transition?.splice?.destSpec?.coresPerTube,
+        );
+        if (defaultDestTubeCount && tubesInput) {
+            tubesInput.value = String(defaultDestTubeCount);
+        }
+        if (defaultDestCoreCount && coresInput) {
+            coresInput.value = String(defaultDestCoreCount);
+        }
+    }
 
     const readCustomTotals = () => {
         if (!tubeList) {
@@ -17866,12 +17884,6 @@ function sortFibersForTransition(fibers = []) {
     });
 }
 
-function normalizeFiberColorKey(fiber) {
-    return String(getCoreTokenData(fiber)?.colorLabel || "")
-        .trim()
-        .toLowerCase();
-}
-
 function parsePositiveInt(value) {
     const parsed = Number.parseInt(String(value ?? "").trim(), 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
@@ -17885,45 +17897,12 @@ function getFiberTubeNo(fiber) {
     return parsePositiveTubeNo(fiber?.tube_no ?? fiber?.tubeNo ?? fiber?.tube);
 }
 
-function getFiberCoreNo(fiber) {
-    const cableCoreNo = parsePositiveInt(fiber?.fiber_no ?? fiber?.fiberNo);
-    if (cableCoreNo) {
-        return cableCoreNo;
-    }
-    return parsePositiveInt(fiber?.local_no ?? fiber?.localNo);
-}
-
 function getFiberTubeLocalCoreNo(fiber) {
     const localCoreNo = parsePositiveInt(fiber?.local_no ?? fiber?.localNo);
     if (localCoreNo) {
         return localCoreNo;
     }
     return parsePositiveInt(fiber?.fiber_no ?? fiber?.fiberNo);
-}
-
-function normalizeTransitionTubeMap(tubeMap) {
-    const map = new Map();
-    if (tubeMap instanceof Map) {
-        tubeMap.forEach((dest, source) => {
-            const sourceNo = parsePositiveTubeNo(source);
-            const destNo = parsePositiveTubeNo(dest);
-            if (sourceNo && destNo) {
-                map.set(sourceNo, destNo);
-            }
-        });
-        return map;
-    }
-    if (!tubeMap || typeof tubeMap !== "object") {
-        return map;
-    }
-    Object.entries(tubeMap).forEach(([source, dest]) => {
-        const sourceNo = parsePositiveTubeNo(source);
-        const destNo = parsePositiveTubeNo(dest);
-        if (sourceNo && destNo) {
-            map.set(sourceNo, destNo);
-        }
-    });
-    return map;
 }
 
 function normalizeTransitionCoreMap(coreMap) {
@@ -17977,89 +17956,6 @@ function normalizeTransitionCoreMap(coreMap) {
     return map;
 }
 
-function buildTransitionSplicePairsByCoreNumber(sourceFibers, destFibers) {
-    const sortedSource = sortFibersForTransition(sourceFibers);
-    const sortedDest = sortFibersForTransition(destFibers);
-    if (!sortedSource.length || !sortedDest.length) {
-        return [];
-    }
-    const destByCoreNo = new Map();
-    sortedDest.forEach((fiber) => {
-        const coreNo = getFiberCoreNo(fiber);
-        if (!coreNo) {
-            return;
-        }
-        if (!destByCoreNo.has(coreNo)) {
-            destByCoreNo.set(coreNo, []);
-        }
-        destByCoreNo.get(coreNo).push(fiber);
-    });
-    const pairs = [];
-    sortedSource.forEach((sourceFiber) => {
-        const coreNo = getFiberCoreNo(sourceFiber);
-        if (!coreNo) {
-            return;
-        }
-        const bucket = destByCoreNo.get(coreNo);
-        if (!bucket?.length) {
-            return;
-        }
-        const destFiber = bucket.shift();
-        if (destFiber) {
-            pairs.push({ source: sourceFiber, dest: destFiber });
-        }
-    });
-    return pairs;
-}
-
-function buildTransitionSplicePairsByMode(
-    sourceFibers,
-    destFibers,
-    mode = "color",
-    options = {},
-) {
-    if (options?.matchByCoreNumber === true) {
-        return buildTransitionSplicePairsByCoreNumber(sourceFibers, destFibers);
-    }
-
-    const sortedSource = sortFibersForTransition(sourceFibers);
-    const sortedDest = sortFibersForTransition(destFibers);
-    if (!sortedSource.length || !sortedDest.length) {
-        return [];
-    }
-    const strictColor = options?.strictColor === true;
-    const unusedDest = [...sortedDest];
-    const pairs = [];
-    sortedSource.forEach((sourceFiber) => {
-        if (!unusedDest.length) {
-            return;
-        }
-        let destFiber = null;
-        if (mode === "color") {
-            const colorKey = normalizeFiberColorKey(sourceFiber);
-            if (colorKey) {
-                const matchIndex = unusedDest.findIndex(
-                    (candidate) =>
-                        normalizeFiberColorKey(candidate) === colorKey,
-                );
-                if (matchIndex >= 0) {
-                    [destFiber] = unusedDest.splice(matchIndex, 1);
-                }
-            }
-            if (!destFiber && strictColor) {
-                return;
-            }
-        }
-        if (!destFiber) {
-            [destFiber] = unusedDest.splice(0, 1);
-        }
-        if (destFiber) {
-            pairs.push({ source: sourceFiber, dest: destFiber });
-        }
-    });
-    return pairs;
-}
-
 function buildTransitionSplicePairsByCoreMap(
     sourceFibers,
     destFibers,
@@ -18106,94 +18002,6 @@ function buildTransitionSplicePairsByCoreMap(
             pairs.push({ source: sourceFiber, dest: destFiber });
         }
     });
-
-    return pairs;
-}
-
-function buildTransitionSplicePairs(
-    sourceFibers,
-    destFibers,
-    mode = "color",
-    options = {},
-) {
-    const normalizedMode = mode === "order" ? "order" : "color";
-    const manualTubeMap = normalizeTransitionTubeMap(options?.tubeMap);
-    if (!manualTubeMap.size) {
-        return buildTransitionSplicePairsByMode(
-            sourceFibers,
-            destFibers,
-            normalizedMode,
-            options,
-        );
-    }
-
-    const sortedSource = sortFibersForTransition(sourceFibers);
-    const sortedDest = sortFibersForTransition(destFibers);
-    if (!sortedSource.length || !sortedDest.length) {
-        return [];
-    }
-
-    const sourceByTube = new Map();
-    sortedSource.forEach((fiber) => {
-        const tubeNo = getFiberTubeNo(fiber);
-        if (!tubeNo) {
-            return;
-        }
-        if (!sourceByTube.has(tubeNo)) {
-            sourceByTube.set(tubeNo, []);
-        }
-        sourceByTube.get(tubeNo).push(fiber);
-    });
-
-    const destPoolByTube = new Map();
-    sortedDest.forEach((fiber) => {
-        const tubeNo = getFiberTubeNo(fiber);
-        if (!tubeNo) {
-            return;
-        }
-        if (!destPoolByTube.has(tubeNo)) {
-            destPoolByTube.set(tubeNo, []);
-        }
-        destPoolByTube.get(tubeNo).push(fiber);
-    });
-
-    const pairs = [];
-    Array.from(sourceByTube.keys())
-        .sort((a, b) => a - b)
-        .forEach((sourceTubeNo) => {
-            const destTubeNo = manualTubeMap.get(sourceTubeNo);
-            if (!destTubeNo) {
-                return;
-            }
-            const sourceGroup = sourceByTube.get(sourceTubeNo) || [];
-            const destPool = destPoolByTube.get(destTubeNo) || [];
-            if (!sourceGroup.length || !destPool.length) {
-                return;
-            }
-            const groupPairs = buildTransitionSplicePairsByMode(
-                sourceGroup,
-                destPool,
-                normalizedMode,
-                options,
-            );
-            if (!groupPairs.length) {
-                return;
-            }
-            pairs.push(...groupPairs);
-            const usedDestIds = new Set(
-                groupPairs
-                    .map((pair) => Number(pair?.dest?.id))
-                    .filter((id) => Number.isFinite(id) && id > 0),
-            );
-            if (usedDestIds.size) {
-                destPoolByTube.set(
-                    destTubeNo,
-                    destPool.filter(
-                        (fiber) => !usedDestIds.has(Number(fiber?.id)),
-                    ),
-                );
-            }
-        });
 
     return pairs;
 }
@@ -18316,31 +18124,11 @@ async function applyCableTransitionAfterCreate(
             cable_name: createdCableName,
         })),
     );
-    const mappingMode = String(transition?.splice?.mappingMode || "color");
-    const isManualColorMode = mappingMode === "manual_color";
-    const isManualOrderMode = mappingMode === "manual_order";
-    const isManualPairMode = mappingMode === "manual_pairs";
-    const splicePairs = isManualPairMode
-        ? buildTransitionSplicePairsByCoreMap(
-              eligibleSourceFibers,
-              destFibers,
-              transition?.splice?.coreMap || null,
-          )
-        : buildTransitionSplicePairs(
-              eligibleSourceFibers,
-              destFibers,
-              mappingMode === "order" || isManualOrderMode
-                  ? "order"
-                  : "color",
-              {
-                  tubeMap:
-                      isManualColorMode || isManualOrderMode
-                          ? transition?.splice?.tubeMap || null
-                          : null,
-                  strictColor: isManualColorMode,
-                  matchByCoreNumber: isManualOrderMode,
-              },
-          );
+    const splicePairs = buildTransitionSplicePairsByCoreMap(
+        eligibleSourceFibers,
+        destFibers,
+        transition?.splice?.coreMap || null,
+    );
     result.unpairedCount = Math.max(
         0,
         sourceFibers.length - splicePairs.length - result.sourceBusyCount,
@@ -18479,20 +18267,23 @@ async function openContinueCableSetup(kind, asset) {
         prefix: "continue",
         emptyMessage: "No free cores available.",
     });
-    const firstTransitionFiberOptions = buildContinueFiberPickerMarkup(
-        firstFibers,
-        firstFibers.map((fiber) => Number(fiber.id)),
-        {
-            prefix: "transition",
-            emptyMessage: "No source cores available.",
-        },
-    );
     let removeContinueShortcut = null;
+    let removeTransitionBoardHandlers = null;
     const cleanupContinueShortcut = () => {
         if (typeof removeContinueShortcut === "function") {
             removeContinueShortcut();
             removeContinueShortcut = null;
         }
+    };
+    const cleanupTransitionBoard = () => {
+        if (typeof removeTransitionBoardHandlers === "function") {
+            removeTransitionBoardHandlers();
+            removeTransitionBoardHandlers = null;
+        }
+    };
+    const cleanupContinueSetup = () => {
+        cleanupContinueShortcut();
+        cleanupTransitionBoard();
     };
 
     openFormModal({
@@ -18504,10 +18295,9 @@ async function openContinueCableSetup(kind, asset) {
             closureOptions,
             fiberOptions: firstFiberOptions,
             spliceClosureOptions,
-            spliceFiberOptions: firstTransitionFiberOptions,
         }),
         onClose: () => {
-            cleanupContinueShortcut();
+            cleanupContinueSetup();
         },
     });
 
@@ -18522,23 +18312,40 @@ async function openContinueCableSetup(kind, asset) {
     const spliceClosureSelect = document.getElementById(
         "continue-transition-closure",
     );
-    const mappingSelect = document.getElementById(
-        "continue-transition-mapping",
+    const sourceTubesInput = document.getElementById(
+        "continue-transition-source-tubes",
     );
-    const manualMapField = document.getElementById(
-        "continue-transition-manual-map",
+    const sourceCoresInput = document.getElementById(
+        "continue-transition-source-cores",
     );
-    const manualMapList = document.getElementById(
-        "continue-transition-manual-list",
+    const destTubesInput = document.getElementById(
+        "continue-transition-dest-tubes",
     );
-    const manualMapHint = document.getElementById(
-        "continue-transition-manual-hint",
+    const destCoresInput = document.getElementById(
+        "continue-transition-dest-cores",
     );
-    const manualMapAutoBtn = document.querySelector(
+    const transitionMapAutoBtn = document.querySelector(
         "[data-transition-map-auto]",
     );
-    const manualMapClearBtn = document.querySelector(
+    const transitionMapClearBtn = document.querySelector(
         "[data-transition-map-clear]",
+    );
+    const transitionConnectedCount = document.getElementById(
+        "continue-transition-connected-count",
+    );
+    const transitionBoard = document.getElementById("continue-transition-board");
+    const transitionSourceSide = document.getElementById(
+        "continue-transition-source-side",
+    );
+    const transitionDestSide = document.getElementById(
+        "continue-transition-dest-side",
+    );
+    const transitionLines = document.getElementById("continue-transition-lines");
+    const transitionMapStatus = document.getElementById(
+        "continue-transition-map-status",
+    );
+    const transitionMapList = document.getElementById(
+        "continue-transition-map-list",
     );
     const dropPicker = document.getElementById("continue-core-picker");
     const dropFiberList = document.getElementById("continue-core-list");
@@ -18546,18 +18353,17 @@ async function openContinueCableSetup(kind, asset) {
     const dropSelectedCount = document.getElementById(
         "continue-core-selected-count",
     );
-    const splicePicker = document.getElementById("transition-core-picker");
-    const spliceFiberList = document.getElementById("transition-core-list");
-    const spliceFiberFilter = document.getElementById("transition-core-filter");
-    const spliceSelectedCount = document.getElementById(
-        "transition-core-selected-count",
-    );
     const startBtn = document.getElementById("continue-cable-start");
     const cancelBtn = document.getElementById("continue-cable-cancel");
-    let splicePickerDirty = false;
+    const TRANSITION_MAX_TUBES = 144;
+    const TRANSITION_MAX_CORES_PER_TUBE = 1728;
     let transitionSpliceCandidates = [];
-    let transitionTubeMap = new Map();
+    let transitionSourceSlots = [];
     let transitionCoreMap = new Map();
+    let transitionSourceOverflowCount = 0;
+    let transitionSourceSpecDirty = false;
+    let transitionDestSpecDirty = false;
+    let transitionDragSourceId = null;
 
     const dropPickerController = createFiberPickerController({
         prefix: "continue",
@@ -18568,22 +18374,7 @@ async function openContinueCableSetup(kind, asset) {
         emptyMessage: "No free cores available.",
         onSelectionChange: () => {
             if (dropToggle?.checked) {
-                updateTransitionFiberOptions();
-            }
-        },
-    });
-
-    const splicePickerController = createFiberPickerController({
-        prefix: "transition",
-        picker: splicePicker,
-        list: spliceFiberList,
-        filterInput: spliceFiberFilter,
-        countEl: spliceSelectedCount,
-        emptyMessage: "No source cores available.",
-        onSelectionChange: () => {
-            splicePickerDirty = true;
-            if (isManualMappingMode()) {
-                renderTransitionManualMap();
+                updateTransitionSourceCandidates();
             }
         },
     });
@@ -18609,184 +18400,456 @@ async function openContinueCableSetup(kind, asset) {
                 : [],
         );
 
-    const getMappingMode = () => String(mappingSelect?.value || "color");
+    const getDestSlotKey = (tubeNo, coreNo) => `${tubeNo}:${coreNo}`;
 
-    const isManualMappingMode = () =>
-        getMappingMode().startsWith("manual_");
-
-    const isManualPairMappingMode = () => getMappingMode() === "manual_pairs";
-
-    const getSelectedTransitionSourceFibers = () => {
-        const selectedIds = new Set(splicePickerController.readSelectedFiberIds());
-        return sortFibersForTransition(
-            transitionSpliceCandidates.filter((fiber) =>
-                selectedIds.has(Number(fiber?.id)),
-            ),
-        );
+    const clampTransitionValue = (value, max, fallback = 1) => {
+        const parsed = parsePositiveInt(value);
+        if (parsed) {
+            return Math.max(1, Math.min(max, parsed));
+        }
+        return Math.max(1, Math.min(max, fallback));
     };
 
-    const getSelectedTransitionSourceTubes = () => {
-        const tubes = new Set();
-        getSelectedTransitionSourceFibers().forEach((fiber) => {
-            const tubeNo = getFiberTubeNo(fiber);
-            if (tubeNo) {
-                tubes.add(tubeNo);
-            }
-        });
-        return Array.from(tubes).sort((a, b) => a - b);
-    };
+    const readSourceSpec = () => ({
+        tubeCount: clampTransitionValue(
+            sourceTubesInput?.value,
+            TRANSITION_MAX_TUBES,
+            1,
+        ),
+        coresPerTube: clampTransitionValue(
+            sourceCoresInput?.value,
+            TRANSITION_MAX_CORES_PER_TUBE,
+            1,
+        ),
+    });
 
-    const pruneTransitionTubeMap = (sourceTubes = []) => {
-        const allowed = new Set(sourceTubes);
-        transitionTubeMap = new Map(
-            Array.from(transitionTubeMap.entries())
-                .map(([source, dest]) => [
-                    parsePositiveTubeNo(source),
-                    parsePositiveTubeNo(dest),
-                ])
-                .filter(
-                    ([sourceNo, destNo]) =>
-                        !!sourceNo && !!destNo && allowed.has(sourceNo),
+    const readDestSpec = () => ({
+        tubeCount: clampTransitionValue(
+            destTubesInput?.value,
+            TRANSITION_MAX_TUBES,
+            1,
+        ),
+        coresPerTube: clampTransitionValue(
+            destCoresInput?.value,
+            TRANSITION_MAX_CORES_PER_TUBE,
+            1,
+        ),
+    });
+
+    const writeSourceSpec = (spec = {}) => {
+        if (sourceTubesInput) {
+            sourceTubesInput.value = String(
+                clampTransitionValue(spec.tubeCount, TRANSITION_MAX_TUBES, 1),
+            );
+        }
+        if (sourceCoresInput) {
+            sourceCoresInput.value = String(
+                clampTransitionValue(
+                    spec.coresPerTube,
+                    TRANSITION_MAX_CORES_PER_TUBE,
+                    1,
                 ),
-        );
+            );
+        }
     };
 
-    const pruneTransitionCoreMap = (sourceFibers = []) => {
-        const allowed = new Set(
-            (sourceFibers || [])
-                .map((fiber) => Number(fiber?.id))
+    const writeDestSpec = (spec = {}) => {
+        if (destTubesInput) {
+            destTubesInput.value = String(
+                clampTransitionValue(spec.tubeCount, TRANSITION_MAX_TUBES, 1),
+            );
+        }
+        if (destCoresInput) {
+            destCoresInput.value = String(
+                clampTransitionValue(
+                    spec.coresPerTube,
+                    TRANSITION_MAX_CORES_PER_TUBE,
+                    1,
+                ),
+            );
+        }
+    };
+
+    const buildSlotGrid = (tubeCount, coresPerTube) => {
+        const slots = [];
+        for (let tubeNo = 1; tubeNo <= tubeCount; tubeNo += 1) {
+            for (let coreNo = 1; coreNo <= coresPerTube; coreNo += 1) {
+                slots.push({ tubeNo, coreNo });
+            }
+        }
+        return slots;
+    };
+
+    const resolveDefaultSourceSpec = (fibers = [], cable = null) => {
+        const safeFibers = ensureLocalFiberNumbers(
+            Array.isArray(fibers) ? fibers : [],
+        );
+        const cableTubeCount = parsePositiveInt(cable?.tube_count);
+        const tubeNos = safeFibers
+            .map((fiber) => getFiberTubeNo(fiber))
+            .filter((tubeNo) => Number.isFinite(tubeNo) && tubeNo > 0);
+        const maxTubeNo = tubeNos.length ? Math.max(...tubeNos) : 1;
+        const tubeCount = clampTransitionValue(
+            cableTubeCount || maxTubeNo || 1,
+            TRANSITION_MAX_TUBES,
+            1,
+        );
+        const coreCounts = safeFibers
+            .map((fiber) => getFiberTubeLocalCoreNo(fiber))
+            .filter((coreNo) => Number.isFinite(coreNo) && coreNo > 0);
+        const coresPerTube = clampTransitionValue(
+            coreCounts.length ? Math.max(...coreCounts) : 1,
+            TRANSITION_MAX_CORES_PER_TUBE,
+            1,
+        );
+        return { tubeCount, coresPerTube };
+    };
+
+    const getCoreSwatchByNumber = (coreNo) => {
+        const parsed = parsePositiveInt(coreNo);
+        const index = parsed ? (parsed - 1) % FIBER_COLORS.length : 0;
+        const entry = FIBER_COLORS[index] || FIBER_COLORS[0];
+        return {
+            label: entry?.label || "Unknown",
+            value: entry?.value || "#94a3b8",
+        };
+    };
+
+    const setTransitionStatus = (message, tone = "muted") => {
+        if (!transitionMapStatus) {
+            return;
+        }
+        transitionMapStatus.textContent = String(message || "");
+        transitionMapStatus.setAttribute("data-tone", tone);
+    };
+
+    const updateTransitionConnectedCount = () => {
+        if (transitionConnectedCount) {
+            transitionConnectedCount.textContent = `${transitionCoreMap.size} connected`;
+        }
+    };
+
+    const pruneTransitionCoreMap = () => {
+        const allowedSourceIds = new Set(
+            transitionSourceSlots
+                .map((slot) => parsePositiveInt(slot?.fiber?.id))
                 .filter((id) => Number.isFinite(id) && id > 0),
         );
-        transitionCoreMap = new Map(
-            Array.from(transitionCoreMap.entries())
-                .map(([sourceId, entry]) => [
-                    parsePositiveInt(sourceId),
-                    {
-                        tubeNo: parsePositiveTubeNo(
-                            entry?.tubeNo ?? entry?.tube_no ?? entry?.tube,
-                        ),
-                        coreNo: parsePositiveInt(
-                            entry?.coreNo ?? entry?.core_no ?? entry?.core,
-                        ),
-                    },
-                ])
-                .filter(
-                    ([sourceId, entry]) =>
-                        !!sourceId &&
-                        allowed.has(sourceId) &&
-                        !!entry?.tubeNo &&
-                        !!entry?.coreNo,
-                ),
-        );
+        const destSpec = readDestSpec();
+        const usedDestinations = new Set();
+        const normalized = new Map();
+        transitionCoreMap.forEach((entry, sourceId) => {
+            const parsedSourceId = parsePositiveInt(sourceId);
+            const tubeNo = parsePositiveTubeNo(
+                entry?.tubeNo ?? entry?.tube_no ?? entry?.tube,
+            );
+            const coreNo = parsePositiveInt(
+                entry?.coreNo ?? entry?.core_no ?? entry?.core,
+            );
+            if (
+                !parsedSourceId ||
+                !allowedSourceIds.has(parsedSourceId) ||
+                !tubeNo ||
+                !coreNo ||
+                tubeNo > destSpec.tubeCount ||
+                coreNo > destSpec.coresPerTube
+            ) {
+                return;
+            }
+            const key = getDestSlotKey(tubeNo, coreNo);
+            if (usedDestinations.has(key)) {
+                return;
+            }
+            usedDestinations.add(key);
+            normalized.set(parsedSourceId, { tubeNo, coreNo });
+        });
+        transitionCoreMap = normalized;
+    };
+
+    const redrawTransitionLines = () => {
+        if (!transitionLines || !transitionBoard) {
+            return;
+        }
+        const boardRect = transitionBoard.getBoundingClientRect();
+        const width = Math.max(1, Math.round(boardRect.width));
+        const height = Math.max(1, Math.round(boardRect.height));
+        transitionLines.setAttribute("viewBox", `0 0 ${width} ${height}`);
+        transitionLines.innerHTML = "";
+        transitionCoreMap.forEach((mapped, sourceId) => {
+            const sourceHandle = transitionBoard.querySelector(
+                `[data-transition-source-id="${sourceId}"]`,
+            );
+            const destHandle = transitionBoard.querySelector(
+                `[data-transition-dest-tube="${mapped.tubeNo}"][data-transition-dest-core="${mapped.coreNo}"]`,
+            );
+            if (!(sourceHandle instanceof HTMLElement)) {
+                return;
+            }
+            if (!(destHandle instanceof HTMLElement)) {
+                return;
+            }
+            const sourceRect = sourceHandle.getBoundingClientRect();
+            const destRect = destHandle.getBoundingClientRect();
+            const x1 = sourceRect.left + sourceRect.width / 2 - boardRect.left;
+            const y1 = sourceRect.top + sourceRect.height / 2 - boardRect.top;
+            const x2 = destRect.left + destRect.width / 2 - boardRect.left;
+            const y2 = destRect.top + destRect.height / 2 - boardRect.top;
+            const curve = Math.max(70, Math.abs(x2 - x1) * 0.45);
+            const path = document.createElementNS(
+                "http://www.w3.org/2000/svg",
+                "path",
+            );
+            path.setAttribute(
+                "d",
+                `M ${x1} ${y1} C ${x1 + curve} ${y1}, ${x2 - curve} ${y2}, ${x2} ${y2}`,
+            );
+            path.setAttribute("fill", "none");
+            path.setAttribute(
+                "stroke",
+                sourceHandle.getAttribute("data-transition-core-color") ||
+                    "#2563eb",
+            );
+            path.setAttribute("stroke-width", "2.5");
+            path.setAttribute("stroke-linecap", "round");
+            transitionLines.appendChild(path);
+        });
     };
 
     const renderTransitionManualMap = () => {
-        if (!manualMapList) {
+        if (!transitionSourceSide || !transitionDestSide) {
             return;
         }
-        if (isManualPairMappingMode()) {
-            const sourceFibers = getSelectedTransitionSourceFibers();
-            pruneTransitionCoreMap(sourceFibers);
-            if (!sourceFibers.length) {
-                manualMapList.innerHTML =
-                    '<div class="small">Select source cores to configure manual core mapping.</div>';
-                return;
+        const sourceSpec = readSourceSpec();
+        const sourceSlots = buildSlotGrid(
+            sourceSpec.tubeCount,
+            sourceSpec.coresPerTube,
+        );
+        const sortedCandidates = sortFibersForTransition(
+            ensureLocalFiberNumbers(transitionSpliceCandidates),
+        );
+        transitionSourceOverflowCount = Math.max(
+            0,
+            sortedCandidates.length - sourceSlots.length,
+        );
+        transitionSourceSlots = sourceSlots.map((slot, index) => ({
+            ...slot,
+            fiber: sortedCandidates[index] || null,
+        }));
+        pruneTransitionCoreMap();
+
+        const renderSourceMarkup = () => {
+            if (!transitionSourceSlots.length) {
+                return '<div class="small">No source layout configured.</div>';
             }
-            manualMapList.innerHTML = sourceFibers
-                .map((sourceFiber) => {
-                    const sourceId = Number(sourceFiber?.id);
-                    const sourceTubeNo = getFiberTubeNo(sourceFiber);
-                    const sourceCoreNo = getFiberTubeLocalCoreNo(sourceFiber);
-                    const sourceTubeToken = getTubeTokenData(sourceTubeNo);
-                    const sourceCoreToken = getCoreTokenData(sourceFiber);
-                    const mapped = transitionCoreMap.get(sourceId);
-                    const mappedTubeNo = parsePositiveTubeNo(mapped?.tubeNo);
-                    const mappedCoreNo = parsePositiveInt(mapped?.coreNo);
-                    const mappedTubeValue = mappedTubeNo ? String(mappedTubeNo) : "";
-                    const mappedCoreValue = mappedCoreNo ? String(mappedCoreNo) : "";
-                    const sourceMeta = [
-                        sourceTubeNo
-                            ? `Tube ${sourceTubeNo} [${sourceTubeToken.colorLabel}]`
-                            : null,
-                        sourceCoreNo
-                            ? `Core ${sourceCoreNo} [${sourceCoreToken.colorLabel}]`
-                            : null,
-                    ]
-                        .filter(Boolean)
-                        .join(" / ");
-                    const preview =
-                        mappedTubeNo && mappedCoreNo
-                            ? `${renderTubeToken(mappedTubeNo, { compact: true })} <span class="chip">Core ${mappedCoreNo}</span>`
-                            : '<span class="small">Not mapped</span>';
+            const grouped = new Map();
+            transitionSourceSlots.forEach((slot) => {
+                if (!grouped.has(slot.tubeNo)) {
+                    grouped.set(slot.tubeNo, []);
+                }
+                grouped.get(slot.tubeNo).push(slot);
+            });
+            return Array.from(grouped.entries())
+                .map(([tubeNo, slots]) => {
+                    const tubeToken = getTubeTokenData(tubeNo);
+                    const rows = slots
+                        .map((slot) => {
+                            const sourceId = parsePositiveInt(slot?.fiber?.id);
+                            const coreInfo = sourceId
+                                ? getCoreTokenData(slot.fiber)
+                                : {
+                                      colorLabel: getCoreSwatchByNumber(slot.coreNo)
+                                          .label,
+                                      colorValue: getCoreSwatchByNumber(slot.coreNo)
+                                          .value,
+                                  };
+                            const sourceMeta = sourceId
+                                ? formatFiberOptionText(slot.fiber, {
+                                      includeCable: true,
+                                  })
+                                : "Empty source slot";
+                            const handleAttrs = sourceId
+                                ? `draggable="true" data-transition-source-id="${sourceId}" data-transition-core-color="${escapeHtml(
+                                      coreInfo.colorValue,
+                                  )}"`
+                                : "disabled";
+                            return `
+                              <div class="continue-transition-core-row${
+                                  sourceId ? "" : " is-empty"
+                              }">
+                                <div class="continue-transition-core-line" style="--core-color:${escapeHtml(
+                                    coreInfo.colorValue,
+                                )}">
+                                  <span class="continue-transition-core-text">${escapeHtml(
+                                      `Core ${slot.coreNo} [${coreInfo.colorLabel}]`,
+                                  )}</span>
+                                  <span class="continue-transition-core-meta">${escapeHtml(
+                                      sourceMeta,
+                                  )}</span>
+                                </div>
+                                <button type="button" class="continue-transition-core-handle continue-transition-core-handle--source" ${handleAttrs}></button>
+                              </div>
+                            `;
+                        })
+                        .join("");
                     return `
-                      <div class="continue-tube-map__row" data-transition-core-map-row="${sourceId}">
-                        <div class="continue-tube-map__source">
-                          <div>${escapeHtml(formatFiberLabel(sourceFiber))}</div>
-                          ${
-                              sourceMeta
-                                  ? `<div class="small">${escapeHtml(sourceMeta)}</div>`
-                                  : ""
-                          }
+                      <div class="continue-transition-tube">
+                        <div class="continue-transition-tube-line" style="--tube-color:${escapeHtml(
+                            tubeToken.colorValue,
+                        )}">
+                          <span class="continue-transition-tube-title">${escapeHtml(
+                              `Tube ${tubeNo} [${tubeToken.colorLabel}]`,
+                          )}</span>
+                          <span class="continue-transition-tube-count">${slots.length} cores</span>
                         </div>
-                        <div class="continue-tube-map__target continue-tube-map__target--pair">
-                          <label class="form-label" for="transition-core-map-tube-${sourceId}">Destination tube/core</label>
-                          <div class="continue-tube-map__pair-inputs">
-                            <input id="transition-core-map-tube-${sourceId}" type="number" min="1" step="1" placeholder="Tube #" value="${escapeHtml(
-                                mappedTubeValue,
-                            )}" data-transition-core-map-tube="${sourceId}" />
-                            <input id="transition-core-map-core-${sourceId}" type="number" min="1" step="1" placeholder="Core #" value="${escapeHtml(
-                                mappedCoreValue,
-                            )}" data-transition-core-map-core="${sourceId}" />
-                          </div>
-                        </div>
-                        <div class="continue-tube-map__preview" data-transition-core-map-preview="${sourceId}">
-                          ${preview}
-                        </div>
+                        <div class="continue-transition-core-list">${rows}</div>
                       </div>
                     `;
                 })
                 .join("");
-            return;
+        };
+
+        const renderDestMarkup = () => {
+            const destSpec = readDestSpec();
+            const destSlots = buildSlotGrid(
+                destSpec.tubeCount,
+                destSpec.coresPerTube,
+            );
+            if (!destSlots.length) {
+                return '<div class="small">No destination layout configured.</div>';
+            }
+            const grouped = new Map();
+            destSlots.forEach((slot) => {
+                if (!grouped.has(slot.tubeNo)) {
+                    grouped.set(slot.tubeNo, []);
+                }
+                grouped.get(slot.tubeNo).push(slot);
+            });
+            return Array.from(grouped.entries())
+                .map(([tubeNo, slots]) => {
+                    const tubeToken = getTubeTokenData(tubeNo);
+                    const rows = slots
+                        .map((slot) => {
+                            const coreInfo = getCoreSwatchByNumber(slot.coreNo);
+                            const key = getDestSlotKey(slot.tubeNo, slot.coreNo);
+                            return `
+                              <div class="continue-transition-core-row">
+                                <div class="continue-transition-core-line" style="--core-color:${escapeHtml(
+                                    coreInfo.value,
+                                )}">
+                                  <span class="continue-transition-core-text">${escapeHtml(
+                                      `Core ${slot.coreNo} [${coreInfo.label}]`,
+                                  )}</span>
+                                  <span class="continue-transition-core-meta">${escapeHtml(
+                                      `Tube ${slot.tubeNo} [${tubeToken.colorLabel}]`,
+                                  )}</span>
+                                </div>
+                                <button type="button" class="continue-transition-core-handle continue-transition-core-handle--dest" data-transition-dest-key="${escapeHtml(
+                                    key,
+                                )}" data-transition-dest-tube="${slot.tubeNo}" data-transition-dest-core="${slot.coreNo}"></button>
+                              </div>
+                            `;
+                        })
+                        .join("");
+                    return `
+                      <div class="continue-transition-tube">
+                        <div class="continue-transition-tube-line" style="--tube-color:${escapeHtml(
+                            tubeToken.colorValue,
+                        )}">
+                          <span class="continue-transition-tube-title">${escapeHtml(
+                              `Tube ${tubeNo} [${tubeToken.colorLabel}]`,
+                          )}</span>
+                          <span class="continue-transition-tube-count">${slots.length} cores</span>
+                        </div>
+                        <div class="continue-transition-core-list">${rows}</div>
+                      </div>
+                    `;
+                })
+                .join("");
+        };
+
+        transitionSourceSide.innerHTML = renderSourceMarkup();
+        transitionDestSide.innerHTML = renderDestMarkup();
+
+        if (transitionSourceOverflowCount > 0) {
+            setTransitionStatus(
+                `Source layout is too small. ${transitionSourceOverflowCount} source core(s) have no slot.`,
+                "danger",
+            );
+        } else if (!transitionCoreMap.size) {
+            setTransitionStatus(
+                "Drag from a source core handle (left) to a destination core handle (right).",
+                "muted",
+            );
+        } else {
+            setTransitionStatus(
+                `${transitionCoreMap.size} core mapping(s) ready.`,
+                "success",
+            );
+        }
+        updateTransitionConnectedCount();
+
+        const usedDestKeys = new Set();
+        transitionCoreMap.forEach((mapped) => {
+            usedDestKeys.add(getDestSlotKey(mapped.tubeNo, mapped.coreNo));
+        });
+        if (transitionBoard) {
+            transitionBoard
+                .querySelectorAll("[data-transition-source-id]")
+                .forEach((handle) => {
+                    const sourceId = parsePositiveInt(
+                        handle.getAttribute("data-transition-source-id"),
+                    );
+                    handle.classList.toggle(
+                        "is-connected",
+                        !!sourceId && transitionCoreMap.has(sourceId),
+                    );
+                });
+            transitionBoard
+                .querySelectorAll("[data-transition-dest-key]")
+                .forEach((handle) => {
+                    const key = handle.getAttribute("data-transition-dest-key");
+                    handle.classList.toggle(
+                        "is-connected",
+                        !!key && usedDestKeys.has(key),
+                    );
+                });
         }
 
-        const sourceTubes = getSelectedTransitionSourceTubes();
-        pruneTransitionTubeMap(sourceTubes);
-        if (!sourceTubes.length) {
-            manualMapList.innerHTML =
-                '<div class="small">Select source cores to configure manual tube mapping.</div>';
-            return;
+        if (transitionMapList) {
+            const rows = transitionSourceSlots
+                .filter((slot) => {
+                    const sourceId = parsePositiveInt(slot?.fiber?.id);
+                    return !!sourceId && transitionCoreMap.has(sourceId);
+                })
+                .map((slot) => {
+                    const sourceId = parsePositiveInt(slot?.fiber?.id);
+                    const mapped = sourceId ? transitionCoreMap.get(sourceId) : null;
+                    if (!sourceId || !slot.fiber || !mapped) {
+                        return "";
+                    }
+                    const sourceLabel = formatFiberLabel(slot.fiber);
+                    const destTube = getTubeTokenData(mapped.tubeNo);
+                    const destCore = getCoreSwatchByNumber(mapped.coreNo);
+                    return `
+                      <div class="continue-transition-map-item">
+                        <div class="continue-transition-map-item__source">${escapeHtml(
+                            sourceLabel,
+                        )}</div>
+                        <div class="continue-transition-map-item__arrow">-></div>
+                        <div class="continue-transition-map-item__dest">${escapeHtml(
+                            `Tube ${mapped.tubeNo} [${destTube.colorLabel}] / Core ${mapped.coreNo} [${destCore.label}]`,
+                        )}</div>
+                        <button class="btn btn-inline btn-ghost" type="button" data-transition-remove-source="${sourceId}">Remove</button>
+                      </div>
+                    `;
+                })
+                .filter(Boolean);
+            transitionMapList.innerHTML = rows.length
+                ? rows.join("")
+                : '<div class="small">No core mappings yet.</div>';
         }
-        manualMapList.innerHTML = sourceTubes
-            .map((sourceTubeNo) => {
-                const mappedTubeNo = transitionTubeMap.get(sourceTubeNo);
-                const mappedValue =
-                    Number.isFinite(mappedTubeNo) && mappedTubeNo > 0
-                        ? String(mappedTubeNo)
-                        : "";
-                const preview = mappedValue
-                    ? renderTubeToken(Number(mappedValue), { compact: true })
-                    : '<span class="small">Not mapped</span>';
-                return `
-                  <div class="continue-tube-map__row" data-transition-map-row="${sourceTubeNo}">
-                    <div class="continue-tube-map__source">${renderTubeToken(
-                        sourceTubeNo,
-                        {
-                            compact: true,
-                        },
-                    )}</div>
-                    <div class="continue-tube-map__target">
-                      <label class="form-label" for="transition-map-input-${sourceTubeNo}">Destination tube</label>
-                      <input id="transition-map-input-${sourceTubeNo}" type="number" min="1" step="1" placeholder="Tube #" value="${escapeHtml(
-                          mappedValue,
-                      )}" data-transition-map-input="${sourceTubeNo}" />
-                    </div>
-                    <div class="continue-tube-map__preview" data-transition-map-preview="${sourceTubeNo}">
-                      ${preview}
-                    </div>
-                  </div>
-                `;
-            })
-            .join("");
+
+        redrawTransitionLines();
     };
 
     const updateDropFiberOptions = () => {
@@ -18801,31 +18864,30 @@ async function openContinueCableSetup(kind, asset) {
         dropPickerController.setFibers(fibers, selected);
     };
 
-    const updateTransitionFiberOptions = () => {
+    const updateTransitionSourceCandidates = () => {
+        const selectedCable = getSelectedCable();
         const fibers = getSelectedCableFibers();
         const dropped = getDropSelectedSet();
-        const spliceCandidates = fibers.filter(
-            (fiber) => !dropped.has(Number(fiber?.id)),
-        ).filter((fiber) =>
-            canAcceptConnection("FIBER", Number(fiber?.id), "FIBER"),
+        transitionSpliceCandidates = sortFibersForTransition(
+            ensureLocalFiberNumbers(
+                fibers
+                    .filter((fiber) => !dropped.has(Number(fiber?.id)))
+                    .filter((fiber) =>
+                        canAcceptConnection("FIBER", Number(fiber?.id), "FIBER"),
+                    ),
+            ),
         );
-        const previousSelected = splicePickerController.readSelectedFiberIds();
-        const allowed = new Set(
-            spliceCandidates
-                .map((fiber) => Number(fiber?.id))
-                .filter((id) => Number.isFinite(id) && id > 0),
-        );
-        let selected = previousSelected.filter((id) => allowed.has(id));
-        if (!splicePickerDirty && !selected.length) {
-            selected = spliceCandidates
-                .map((fiber) => Number(fiber?.id))
-                .filter((id) => Number.isFinite(id) && id > 0);
+        if (!transitionSourceSpecDirty) {
+            const sourceSpec = resolveDefaultSourceSpec(
+                transitionSpliceCandidates,
+                selectedCable,
+            );
+            writeSourceSpec(sourceSpec);
+            if (!transitionDestSpecDirty) {
+                writeDestSpec(sourceSpec);
+            }
         }
-        transitionSpliceCandidates = spliceCandidates;
-        splicePickerController.setFibers(spliceCandidates, selected);
-        if (isManualMappingMode()) {
-            renderTransitionManualMap();
-        }
+        renderTransitionManualMap();
     };
 
     const updateDropFields = () => {
@@ -18840,21 +18902,7 @@ async function openContinueCableSetup(kind, asset) {
         if (transitionFields) {
             transitionFields.style.display = isTransition ? "grid" : "none";
         }
-        const showManualMap = isTransition && isManualMappingMode();
-        if (manualMapField) {
-            manualMapField.style.display = showManualMap ? "grid" : "none";
-        }
-        if (manualMapAutoBtn) {
-            manualMapAutoBtn.textContent = isManualPairMappingMode()
-                ? "Auto: Same tube/core"
-                : "Auto: Same tube number";
-        }
-        if (manualMapHint) {
-            manualMapHint.textContent = isManualPairMappingMode()
-                ? "Map each selected source core to an exact destination tube/core."
-                : "Map source tubes to destination tubes. Multiple source tubes can map to one destination tube.";
-        }
-        if (showManualMap) {
+        if (isTransition) {
             renderTransitionManualMap();
         }
         if (startBtn) {
@@ -18866,125 +18914,214 @@ async function openContinueCableSetup(kind, asset) {
 
     const updateAllFiberOptions = () => {
         updateDropFiberOptions();
-        updateTransitionFiberOptions();
+        updateTransitionSourceCandidates();
     };
 
     if (cableSelect) {
         cableSelect.onchange = () => {
-            splicePickerDirty = false;
+            transitionSourceSpecDirty = false;
             updateAllFiberOptions();
         };
     }
     if (modeSelect) {
         modeSelect.onchange = () => updateModeFields();
     }
-    if (mappingSelect) {
-        mappingSelect.onchange = () => updateModeFields();
-    }
     if (dropToggle) {
         dropToggle.onchange = () => {
             updateDropFields();
-            updateTransitionFiberOptions();
+            updateTransitionSourceCandidates();
         };
     }
-    if (manualMapAutoBtn) {
-        manualMapAutoBtn.onclick = (event) => {
-            event.preventDefault();
-            if (isManualPairMappingMode()) {
-                getSelectedTransitionSourceFibers().forEach((fiber) => {
-                    const sourceId = Number(fiber?.id);
-                    const tubeNo = getFiberTubeNo(fiber);
-                    const coreNo = getFiberTubeLocalCoreNo(fiber);
-                    if (sourceId && tubeNo && coreNo) {
-                        transitionCoreMap.set(sourceId, { tubeNo, coreNo });
-                    }
-                });
-            } else {
-                getSelectedTransitionSourceTubes().forEach((tubeNo) => {
-                    transitionTubeMap.set(tubeNo, tubeNo);
-                });
-            }
-            renderTransitionManualMap();
-        };
-    }
-    if (manualMapClearBtn) {
-        manualMapClearBtn.onclick = (event) => {
-            event.preventDefault();
-            if (isManualPairMappingMode()) {
-                transitionCoreMap = new Map();
-            } else {
-                transitionTubeMap = new Map();
-            }
-            renderTransitionManualMap();
-        };
-    }
-    if (manualMapList) {
-        manualMapList.addEventListener("input", (event) => {
-            const input =
-                event.target instanceof HTMLInputElement ? event.target : null;
-            if (!input) {
-                return;
-            }
+    const setTransitionMapping = (sourceId, tubeNo, coreNo) => {
+        const parsedSourceId = parsePositiveInt(sourceId);
+        const parsedTubeNo = parsePositiveTubeNo(tubeNo);
+        const parsedCoreNo = parsePositiveInt(coreNo);
+        if (!parsedSourceId || !parsedTubeNo || !parsedCoreNo) {
+            return;
+        }
+        transitionCoreMap.delete(parsedSourceId);
+        Array.from(transitionCoreMap.entries()).forEach(([otherSourceId, mapped]) => {
             if (
-                input.hasAttribute("data-transition-core-map-tube") ||
-                input.hasAttribute("data-transition-core-map-core")
+                Number(otherSourceId) !== parsedSourceId &&
+                parsePositiveTubeNo(mapped?.tubeNo) === parsedTubeNo &&
+                parsePositiveInt(mapped?.coreNo) === parsedCoreNo
             ) {
-                const sourceId = parsePositiveInt(
-                    input.getAttribute("data-transition-core-map-tube") ||
-                        input.getAttribute("data-transition-core-map-core"),
-                );
-                if (!sourceId) {
-                    return;
-                }
-                const row = input.closest("[data-transition-core-map-row]");
-                const tubeInput = row?.querySelector?.(
-                    `[data-transition-core-map-tube="${sourceId}"]`,
-                );
-                const coreInput = row?.querySelector?.(
-                    `[data-transition-core-map-core="${sourceId}"]`,
-                );
-                const tubeNo = parsePositiveTubeNo(tubeInput?.value || "");
-                const coreNo = parsePositiveInt(coreInput?.value || "");
-                if (tubeNo && coreNo) {
-                    transitionCoreMap.set(sourceId, { tubeNo, coreNo });
-                } else {
-                    transitionCoreMap.delete(sourceId);
-                }
-                const preview = manualMapList.querySelector(
-                    `[data-transition-core-map-preview="${sourceId}"]`,
-                );
-                if (preview) {
-                    preview.innerHTML =
-                        tubeNo && coreNo
-                            ? `${renderTubeToken(tubeNo, { compact: true })} <span class="chip">Core ${coreNo}</span>`
-                            : '<span class="small">Not mapped</span>';
-                }
-                return;
-            }
-            if (!input.hasAttribute("data-transition-map-input")) {
-                return;
-            }
-            const sourceTubeNo = parsePositiveTubeNo(
-                input.getAttribute("data-transition-map-input"),
-            );
-            if (!sourceTubeNo) {
-                return;
-            }
-            const destTubeNo = parsePositiveTubeNo(input.value);
-            if (destTubeNo) {
-                transitionTubeMap.set(sourceTubeNo, destTubeNo);
-            } else {
-                transitionTubeMap.delete(sourceTubeNo);
-            }
-            const preview = manualMapList.querySelector(
-                `[data-transition-map-preview="${sourceTubeNo}"]`,
-            );
-            if (preview) {
-                preview.innerHTML = destTubeNo
-                    ? renderTubeToken(destTubeNo, { compact: true })
-                    : '<span class="small">Not mapped</span>';
+                transitionCoreMap.delete(otherSourceId);
             }
         });
+        transitionCoreMap.set(parsedSourceId, {
+            tubeNo: parsedTubeNo,
+            coreNo: parsedCoreNo,
+        });
+        renderTransitionManualMap();
+    };
+
+    const clearTransitionMappings = () => {
+        transitionCoreMap = new Map();
+        renderTransitionManualMap();
+    };
+
+    const autoConnectTransitionMappings = () => {
+        const destSpec = readDestSpec();
+        const destSlots = buildSlotGrid(destSpec.tubeCount, destSpec.coresPerTube);
+        const sourceSlots = transitionSourceSlots.filter((slot) =>
+            parsePositiveInt(slot?.fiber?.id),
+        );
+        transitionCoreMap = new Map();
+        const pairCount = Math.min(destSlots.length, sourceSlots.length);
+        for (let index = 0; index < pairCount; index += 1) {
+            const sourceId = parsePositiveInt(sourceSlots[index]?.fiber?.id);
+            if (!sourceId) {
+                continue;
+            }
+            transitionCoreMap.set(sourceId, {
+                tubeNo: destSlots[index].tubeNo,
+                coreNo: destSlots[index].coreNo,
+            });
+        }
+        renderTransitionManualMap();
+    };
+
+    const clearTransitionDropTargets = () => {
+        if (!transitionBoard) {
+            return;
+        }
+        transitionBoard
+            .querySelectorAll(".continue-transition-core-handle--dest.is-drop-target")
+            .forEach((handle) => handle.classList.remove("is-drop-target"));
+    };
+
+    if (sourceTubesInput) {
+        sourceTubesInput.oninput = () => {
+            transitionSourceSpecDirty = true;
+            renderTransitionManualMap();
+        };
+    }
+    if (sourceCoresInput) {
+        sourceCoresInput.oninput = () => {
+            transitionSourceSpecDirty = true;
+            renderTransitionManualMap();
+        };
+    }
+    if (destTubesInput) {
+        destTubesInput.oninput = () => {
+            transitionDestSpecDirty = true;
+            renderTransitionManualMap();
+        };
+    }
+    if (destCoresInput) {
+        destCoresInput.oninput = () => {
+            transitionDestSpecDirty = true;
+            renderTransitionManualMap();
+        };
+    }
+    if (transitionMapAutoBtn) {
+        transitionMapAutoBtn.onclick = (event) => {
+            event.preventDefault();
+            autoConnectTransitionMappings();
+        };
+    }
+    if (transitionMapClearBtn) {
+        transitionMapClearBtn.onclick = (event) => {
+            event.preventDefault();
+            clearTransitionMappings();
+        };
+    }
+    if (transitionMapList) {
+        transitionMapList.addEventListener("click", (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const removeBtn = target?.closest("[data-transition-remove-source]");
+            if (!removeBtn) {
+                return;
+            }
+            const sourceId = parsePositiveInt(
+                removeBtn.getAttribute("data-transition-remove-source"),
+            );
+            if (!sourceId) {
+                return;
+            }
+            transitionCoreMap.delete(sourceId);
+            renderTransitionManualMap();
+        });
+    }
+    if (transitionBoard) {
+        transitionBoard.addEventListener("dragstart", (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const sourceHandle = target?.closest("[data-transition-source-id]");
+            if (!(sourceHandle instanceof HTMLElement)) {
+                return;
+            }
+            const sourceId = parsePositiveInt(
+                sourceHandle.getAttribute("data-transition-source-id"),
+            );
+            if (!sourceId) {
+                return;
+            }
+            transitionDragSourceId = sourceId;
+            if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = "copy";
+                event.dataTransfer.setData("text/plain", String(sourceId));
+            }
+        });
+        transitionBoard.addEventListener("dragover", (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const destHandle = target?.closest("[data-transition-dest-key]");
+            if (!(destHandle instanceof HTMLElement)) {
+                return;
+            }
+            event.preventDefault();
+            clearTransitionDropTargets();
+            destHandle.classList.add("is-drop-target");
+        });
+        transitionBoard.addEventListener("drop", (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const destHandle = target?.closest("[data-transition-dest-key]");
+            if (!(destHandle instanceof HTMLElement)) {
+                return;
+            }
+            event.preventDefault();
+            clearTransitionDropTargets();
+            const sourceId =
+                transitionDragSourceId ||
+                parsePositiveInt(event.dataTransfer?.getData("text/plain"));
+            const tubeNo = parsePositiveTubeNo(
+                destHandle.getAttribute("data-transition-dest-tube"),
+            );
+            const coreNo = parsePositiveInt(
+                destHandle.getAttribute("data-transition-dest-core"),
+            );
+            if (!sourceId || !tubeNo || !coreNo) {
+                return;
+            }
+            setTransitionMapping(sourceId, tubeNo, coreNo);
+        });
+        transitionBoard.addEventListener("dragend", () => {
+            clearTransitionDropTargets();
+            transitionDragSourceId = null;
+        });
+    }
+    {
+        const removeFns = [];
+        const onResize = () => redrawTransitionLines();
+        window.addEventListener("resize", onResize);
+        removeFns.push(() => window.removeEventListener("resize", onResize));
+        if (transitionSourceSide) {
+            const onScroll = () => redrawTransitionLines();
+            transitionSourceSide.addEventListener("scroll", onScroll);
+            removeFns.push(() =>
+                transitionSourceSide.removeEventListener("scroll", onScroll),
+            );
+        }
+        if (transitionDestSide) {
+            const onScroll = () => redrawTransitionLines();
+            transitionDestSide.addEventListener("scroll", onScroll);
+            removeFns.push(() =>
+                transitionDestSide.removeEventListener("scroll", onScroll),
+            );
+        }
+        removeTransitionBoardHandlers = () => {
+            removeFns.forEach((fn) => fn());
+        };
     }
 
     updateDropFields();
@@ -19109,49 +19246,107 @@ async function openContinueCableSetup(kind, asset) {
                     return;
                 }
 
-                const dropSet = new Set(drop?.fiberIds || []);
-                const spliceIds = splicePickerController
-                    .readSelectedFiberIds()
-                    .filter((id) => !dropSet.has(id));
-                if (!spliceIds.length) {
+                if (transitionSourceOverflowCount > 0) {
                     await showAlert(
-                        "Select at least one source core to splice into the new cable.",
+                        `Source layout is too small for all available source cores. Increase source tubes/cores first (${transitionSourceOverflowCount} core(s) missing).`,
                         {
-                            title: "Missing source cores",
+                            title: "Source layout too small",
+                            tone: "info",
+                            confirmText: "OK",
+                        },
+                    );
+                    return;
+                }
+
+                if (!transitionCoreMap.size) {
+                    await showAlert(
+                        "Connect at least one source core to a destination core first.",
+                        {
+                            title: "Missing core mappings",
                             tone: "info",
                         },
                     );
                     return;
                 }
 
+                const dropSet = new Set(drop?.fiberIds || []);
                 const availableFibers = getAvailableDropFibersForContinuation(
                     cable,
                     closures,
-                ).filter((fiber) =>
-                    canAcceptConnection("FIBER", Number(fiber?.id), "FIBER"),
-                );
+                )
+                    .filter((fiber) => !dropSet.has(Number(fiber?.id)))
+                    .filter((fiber) =>
+                        canAcceptConnection("FIBER", Number(fiber?.id), "FIBER"),
+                    );
                 const byId = new Map(
                     availableFibers.map((fiber) => [Number(fiber.id), fiber]),
                 );
-                const sourceFibers = spliceIds
-                    .map((id) => byId.get(Number(id)))
-                    .filter(Boolean)
-                    .map((fiber) => ({
-                        id: Number(fiber.id),
-                        tube_no: fiber.tube_no,
-                        tube_id: fiber.tube_id,
-                        fiber_no: fiber.fiber_no,
-                        local_no: fiber.local_no,
-                        color: fiber.color,
-                        cable_id: fiber.cable_id,
-                        cable_name:
-                            fiber.cable_name ||
-                            cable.name ||
-                            formatCableFallbackName(cable.id),
-                    }));
-                if (sourceFibers.length !== spliceIds.length) {
+                const destSpec = readDestSpec();
+                const normalizedCoreMap = {};
+                const sourceFibers = [];
+                const missingSources = [];
+                const duplicateDestinations = new Set();
+                const seenDestinations = new Set();
+
+                Array.from(transitionCoreMap.entries()).forEach(
+                    ([sourceIdRaw, mapped]) => {
+                        const sourceId = parsePositiveInt(sourceIdRaw);
+                        if (!sourceId) {
+                            return;
+                        }
+                        const fiber = byId.get(sourceId);
+                        if (!fiber) {
+                            missingSources.push(`Source core ${sourceId}`);
+                            return;
+                        }
+                        const destTubeNo = parsePositiveTubeNo(mapped?.tubeNo);
+                        const destCoreNo = parsePositiveInt(mapped?.coreNo);
+                        if (
+                            !destTubeNo ||
+                            !destCoreNo ||
+                            destTubeNo > destSpec.tubeCount ||
+                            destCoreNo > destSpec.coresPerTube
+                        ) {
+                            missingSources.push(formatFiberLabel(fiber));
+                            return;
+                        }
+                        const destKey = getDestSlotKey(destTubeNo, destCoreNo);
+                        if (seenDestinations.has(destKey)) {
+                            duplicateDestinations.add(destKey);
+                            return;
+                        }
+                        seenDestinations.add(destKey);
+                        normalizedCoreMap[sourceId] = {
+                            tube_no: destTubeNo,
+                            core_no: destCoreNo,
+                        };
+                        sourceFibers.push({
+                            id: Number(fiber.id),
+                            tube_no: fiber.tube_no,
+                            tube_id: fiber.tube_id,
+                            fiber_no: fiber.fiber_no,
+                            local_no: fiber.local_no,
+                            color: fiber.color,
+                            cable_id: fiber.cable_id,
+                            cable_name:
+                                fiber.cable_name ||
+                                cable.name ||
+                                formatCableFallbackName(cable.id),
+                        });
+                    },
+                );
+
+                if (missingSources.length) {
+                    const preview = missingSources
+                        .slice(0, 4)
+                        .map((label) => `- ${label}`)
+                        .join("\n");
+                    const suffix =
+                        missingSources.length > 4
+                            ? `\n...and ${missingSources.length - 4} more`
+                            : "";
                     await showAlert(
-                        "One or more selected cores are no longer available. Refresh and try again.",
+                        `One or more mapped source cores are no longer available:\n${preview}${suffix}`,
                         {
                             title: "Source cores changed",
                             tone: "danger",
@@ -19161,118 +19356,34 @@ async function openContinueCableSetup(kind, asset) {
                     return;
                 }
 
-                const rawMappingMode = String(mappingSelect?.value || "color");
-                const mappingMode =
-                    rawMappingMode === "order" ||
-                    rawMappingMode === "manual_color" ||
-                    rawMappingMode === "manual_order" ||
-                    rawMappingMode === "manual_pairs"
-                        ? rawMappingMode
-                        : "color";
-                let tubeMap = null;
-                let coreMap = null;
-                if (
-                    mappingMode === "manual_color" ||
-                    mappingMode === "manual_order"
-                ) {
-                    const sourceTubeNos = Array.from(
-                        new Set(
-                            sourceFibers
-                                .map((fiber) => getFiberTubeNo(fiber))
-                                .filter((tubeNo) => !!tubeNo),
-                        ),
-                    ).sort((a, b) => a - b);
-                    const normalizedMap = {};
-                    const missingTubes = [];
-                    sourceTubeNos.forEach((sourceTubeNo) => {
-                        const destTubeNo = parsePositiveTubeNo(
-                            transitionTubeMap.get(sourceTubeNo),
-                        );
-                        if (!destTubeNo) {
-                            missingTubes.push(sourceTubeNo);
-                            return;
-                        }
-                        normalizedMap[sourceTubeNo] = destTubeNo;
-                    });
-                    if (missingTubes.length) {
-                        await showAlert(
-                            `Map destination tube for: ${missingTubes
-                                .map((tubeNo) => `Tube ${tubeNo}`)
-                                .join(", ")}.`,
-                            {
-                                title: "Incomplete manual tube map",
-                                tone: "info",
-                                confirmText: "OK",
-                            },
-                        );
-                        return;
-                    }
-                    tubeMap = normalizedMap;
-                } else if (mappingMode === "manual_pairs") {
-                    const normalizedCoreMap = {};
-                    const missingSources = [];
-                    const duplicateDestinations = new Set();
-                    const seenDestinations = new Set();
-                    sourceFibers.forEach((fiber) => {
-                        const sourceId = parsePositiveInt(fiber?.id);
-                        if (!sourceId) {
-                            return;
-                        }
-                        const mapped = transitionCoreMap.get(sourceId);
-                        const destTubeNo = parsePositiveTubeNo(mapped?.tubeNo);
-                        const destCoreNo = parsePositiveInt(mapped?.coreNo);
-                        if (!destTubeNo || !destCoreNo) {
-                            missingSources.push(formatFiberLabel(fiber));
-                            return;
-                        }
-                        const destKey = `${destTubeNo}:${destCoreNo}`;
-                        if (seenDestinations.has(destKey)) {
-                            duplicateDestinations.add(destKey);
-                        }
-                        seenDestinations.add(destKey);
-                        normalizedCoreMap[sourceId] = {
-                            tube_no: destTubeNo,
-                            core_no: destCoreNo,
-                        };
-                    });
-                    if (missingSources.length) {
-                        const preview = missingSources
-                            .slice(0, 4)
-                            .map((label) => `- ${label}`)
-                            .join("\n");
-                        const suffix =
-                            missingSources.length > 4
-                                ? `\n...and ${missingSources.length - 4} more`
-                                : "";
-                        await showAlert(
-                            `Set destination tube/core for every selected source core:\n${preview}${suffix}`,
-                            {
-                                title: "Incomplete core mapping",
-                                tone: "info",
-                                confirmText: "OK",
-                            },
-                        );
-                        return;
-                    }
-                    if (duplicateDestinations.size) {
-                        const duplicateList = Array.from(duplicateDestinations)
-                            .slice(0, 6)
-                            .map((token) => {
-                                const [tubeNo, coreNo] = token.split(":");
-                                return `Tube ${tubeNo} / Core ${coreNo}`;
-                            })
-                            .join(", ");
-                        await showAlert(
-                            `Each destination core can be used once. Duplicate targets: ${duplicateList}`,
-                            {
-                                title: "Duplicate destination cores",
-                                tone: "info",
-                                confirmText: "OK",
-                            },
-                        );
-                        return;
-                    }
-                    coreMap = normalizedCoreMap;
+                if (duplicateDestinations.size) {
+                    const duplicateList = Array.from(duplicateDestinations)
+                        .slice(0, 6)
+                        .map((token) => {
+                            const [tubeNo, coreNo] = token.split(":");
+                            return `Tube ${tubeNo} / Core ${coreNo}`;
+                        })
+                        .join(", ");
+                    await showAlert(
+                        `Each destination core can be used once. Duplicate targets: ${duplicateList}`,
+                        {
+                            title: "Duplicate destination cores",
+                            tone: "info",
+                            confirmText: "OK",
+                        },
+                    );
+                    return;
+                }
+
+                if (!sourceFibers.length) {
+                    await showAlert(
+                        "Connect at least one valid source core before starting transition routing.",
+                        {
+                            title: "Missing source cores",
+                            tone: "info",
+                        },
+                    );
+                    return;
                 }
 
                 pendingCableTransition = {
@@ -19288,15 +19399,18 @@ async function openContinueCableSetup(kind, asset) {
                     splice: {
                         closureId: spliceClosureId,
                         closureLabel: formatClosureLabel(spliceClosure),
-                        sourceFiberIds: Array.from(new Set(spliceIds)),
+                        sourceFiberIds: sourceFibers.map((fiber) =>
+                            Number(fiber.id),
+                        ),
                         sourceFibers,
-                        mappingMode,
-                        tubeMap,
-                        coreMap,
+                        mappingMode: "drag_connect",
+                        coreMap: normalizedCoreMap,
+                        sourceSpec: readSourceSpec(),
+                        destSpec,
                     },
                 };
 
-                cleanupContinueShortcut();
+                cleanupContinueSetup();
                 closeFormModal({ skipOnClose: true });
                 beginCableFromAsset(kind, asset.id, {
                     transition: pendingCableTransition,
@@ -19316,7 +19430,7 @@ async function openContinueCableSetup(kind, asset) {
                 drop,
             };
 
-            cleanupContinueShortcut();
+            cleanupContinueSetup();
             closeFormModal({ skipOnClose: true });
             beginCableFromAsset(kind, asset.id, {
                 continuation: pendingCableContinuation,
