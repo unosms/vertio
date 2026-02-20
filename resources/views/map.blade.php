@@ -4095,7 +4095,7 @@
       padding: 10px;
       background: var(--card-bg);
       box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.04);
-      overflow-x: auto;
+      overflow: visible;
     }
     .continue-transition-lines {
       position: absolute;
@@ -4125,6 +4125,15 @@
       min-height: 0;
       overflow: visible;
     }
+    .continue-transition-tube.is-selected {
+      border-color: rgba(37, 99, 235, 0.5);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+    }
+    .continue-transition-tube.is-pinned {
+      position: sticky;
+      top: 8px;
+      z-index: 4;
+    }
     .continue-transition-tube-line {
       display: flex;
       justify-content: space-between;
@@ -4134,6 +4143,17 @@
       color: #f8fafc;
       font-weight: 700;
       background: linear-gradient(90deg, var(--tube-color), #0f172a);
+    }
+    .continue-transition-tube-line[data-transition-tube-pin] {
+      cursor: pointer;
+      user-select: none;
+    }
+    .continue-transition-tube-line[data-transition-tube-pin]:hover {
+      filter: brightness(1.06);
+    }
+    .continue-transition-tube-line[data-transition-tube-pin]:focus-visible {
+      outline: 2px solid rgba(37, 99, 235, 0.65);
+      outline-offset: 2px;
     }
     .continue-transition-tube-title {
       font-size: 11px;

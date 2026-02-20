@@ -18360,6 +18360,10 @@ async function openContinueCableSetup(kind, asset) {
     };
     let transitionDestSpecDirty = false;
     let transitionDragSourceId = null;
+    let transitionPinnedTubes = {
+        source: null,
+        dest: null,
+    };
 
     const dropPickerController = createFiberPickerController({
         prefix: "continue",
@@ -18397,6 +18401,14 @@ async function openContinueCableSetup(kind, asset) {
         );
 
     const getDestSlotKey = (tubeNo, coreNo) => `${tubeNo}:${coreNo}`;
+
+    const normalizeTransitionTubeSide = (value) => {
+        const side = String(value || "").toLowerCase();
+        if (side === "source" || side === "dest") {
+            return side;
+        }
+        return null;
+    };
 
     const clampTransitionValue = (value, max, fallback = 1) => {
         const parsed = parsePositiveInt(value);
@@ -18636,6 +18648,15 @@ async function openContinueCableSetup(kind, asset) {
             return;
         }
         const sourceSpec = readSourceSpec();
+        const destSpec = readDestSpec();
+        const pinnedSourceTube = parsePositiveTubeNo(transitionPinnedTubes.source);
+        const pinnedDestTube = parsePositiveTubeNo(transitionPinnedTubes.dest);
+        if (pinnedSourceTube && pinnedSourceTube > sourceSpec.tubeCount) {
+            transitionPinnedTubes.source = null;
+        }
+        if (pinnedDestTube && pinnedDestTube > destSpec.tubeCount) {
+            transitionPinnedTubes.dest = null;
+        }
         const sourceSlots = buildSlotGrid(
             sourceSpec.tubeCount,
             sourceSpec.coresPerTube,
@@ -18667,6 +18688,9 @@ async function openContinueCableSetup(kind, asset) {
             return Array.from(grouped.entries())
                 .map(([tubeNo, slots]) => {
                     const tubeToken = getTubeTokenData(tubeNo);
+                    const isPinned =
+                        parsePositiveTubeNo(transitionPinnedTubes.source) ===
+                        tubeNo;
                     const rows = slots
                         .map((slot) => {
                             const sourceId = parsePositiveInt(slot?.fiber?.id);
@@ -18708,14 +18732,18 @@ async function openContinueCableSetup(kind, asset) {
                         })
                         .join("");
                     return `
-                      <div class="continue-transition-tube">
+                      <div class="continue-transition-tube${
+                          isPinned ? " is-selected is-pinned" : ""
+                      }" data-transition-tube-side="source" data-transition-tube-no="${tubeNo}">
                         <div class="continue-transition-tube-line" style="--tube-color:${escapeHtml(
                             tubeToken.colorValue,
-                        )}">
+                        )}" data-transition-tube-pin="source" data-transition-tube-no="${tubeNo}" role="button" tabindex="0" aria-pressed="${isPinned ? "true" : "false"}">
                           <span class="continue-transition-tube-title">${escapeHtml(
                               `Tube ${tubeNo} [${tubeToken.colorLabel}]`,
                           )}</span>
-                          <span class="continue-transition-tube-count">${slots.length} cores</span>
+                          <span class="continue-transition-tube-count">${slots.length} cores${
+                              isPinned ? " | pinned" : ""
+                          }</span>
                         </div>
                         <div class="continue-transition-core-list">${rows}</div>
                       </div>
@@ -18725,7 +18753,6 @@ async function openContinueCableSetup(kind, asset) {
         };
 
         const renderDestMarkup = () => {
-            const destSpec = readDestSpec();
             const destSlots = buildSlotGrid(
                 destSpec.tubeCount,
                 destSpec.coresPerTube,
@@ -18743,6 +18770,9 @@ async function openContinueCableSetup(kind, asset) {
             return Array.from(grouped.entries())
                 .map(([tubeNo, slots]) => {
                     const tubeToken = getTubeTokenData(tubeNo);
+                    const isPinned =
+                        parsePositiveTubeNo(transitionPinnedTubes.dest) ===
+                        tubeNo;
                     const rows = slots
                         .map((slot) => {
                             const coreInfo = getCoreSwatchByNumber(slot.coreNo);
@@ -18767,14 +18797,18 @@ async function openContinueCableSetup(kind, asset) {
                         })
                         .join("");
                     return `
-                      <div class="continue-transition-tube">
+                      <div class="continue-transition-tube${
+                          isPinned ? " is-selected is-pinned" : ""
+                      }" data-transition-tube-side="dest" data-transition-tube-no="${tubeNo}">
                         <div class="continue-transition-tube-line" style="--tube-color:${escapeHtml(
                             tubeToken.colorValue,
-                        )}">
+                        )}" data-transition-tube-pin="dest" data-transition-tube-no="${tubeNo}" role="button" tabindex="0" aria-pressed="${isPinned ? "true" : "false"}">
                           <span class="continue-transition-tube-title">${escapeHtml(
                               `Tube ${tubeNo} [${tubeToken.colorLabel}]`,
                           )}</span>
-                          <span class="continue-transition-tube-count">${slots.length} cores</span>
+                          <span class="continue-transition-tube-count">${slots.length} cores${
+                              isPinned ? " | pinned" : ""
+                          }</span>
                         </div>
                         <div class="continue-transition-core-list">${rows}</div>
                       </div>
@@ -19005,6 +19039,18 @@ async function openContinueCableSetup(kind, asset) {
             .forEach((handle) => handle.classList.remove("is-drop-target"));
     };
 
+    const toggleTransitionPinnedTube = (side, tubeNo) => {
+        const normalizedSide = normalizeTransitionTubeSide(side);
+        const parsedTubeNo = parsePositiveTubeNo(tubeNo);
+        if (!normalizedSide || !parsedTubeNo) {
+            return;
+        }
+        const current = parsePositiveTubeNo(transitionPinnedTubes[normalizedSide]);
+        transitionPinnedTubes[normalizedSide] =
+            current === parsedTubeNo ? null : parsedTubeNo;
+        renderTransitionManualMap();
+    };
+
     if (destTubesInput) {
         destTubesInput.oninput = () => {
             transitionDestSpecDirty = true;
@@ -19047,6 +19093,32 @@ async function openContinueCableSetup(kind, asset) {
         });
     }
     if (transitionBoard) {
+        transitionBoard.addEventListener("click", (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const pinTarget = target?.closest("[data-transition-tube-pin]");
+            if (!(pinTarget instanceof HTMLElement)) {
+                return;
+            }
+            const side = pinTarget.getAttribute("data-transition-tube-pin");
+            const tubeNo = pinTarget.getAttribute("data-transition-tube-no");
+            event.preventDefault();
+            toggleTransitionPinnedTube(side, tubeNo);
+        });
+        transitionBoard.addEventListener("keydown", (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const pinTarget = target?.closest("[data-transition-tube-pin]");
+            if (!(pinTarget instanceof HTMLElement)) {
+                return;
+            }
+            const key = String(event.key || "").toLowerCase();
+            if (key !== "enter" && key !== " ") {
+                return;
+            }
+            const side = pinTarget.getAttribute("data-transition-tube-pin");
+            const tubeNo = pinTarget.getAttribute("data-transition-tube-no");
+            event.preventDefault();
+            toggleTransitionPinnedTube(side, tubeNo);
+        });
         transitionBoard.addEventListener("dragstart", (event) => {
             const target = event.target instanceof Element ? event.target : null;
             const sourceHandle = target?.closest("[data-transition-source-id]");
