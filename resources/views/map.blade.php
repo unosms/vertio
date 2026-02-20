@@ -4281,7 +4281,7 @@
     }
     .continue-transition-map-item {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(88px, auto);
       gap: 8px;
       align-items: center;
       border: 1px solid var(--border);
@@ -4289,6 +4289,7 @@
       background: var(--surface);
       padding: 6px 8px;
       font-size: 11px;
+      overflow: hidden;
     }
     .continue-transition-map-item__source,
     .continue-transition-map-item__dest {
@@ -4299,6 +4300,12 @@
     .continue-transition-map-item__arrow {
       color: var(--muted);
       font-size: 10px;
+    }
+    .continue-transition-map-item .btn {
+      justify-self: end;
+      white-space: nowrap;
+      min-width: 88px;
+      max-width: 100%;
     }
     #continue-transition-map-status[data-tone="danger"] {
       color: #b45309;
