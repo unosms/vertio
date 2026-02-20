@@ -4165,10 +4165,13 @@
     }
     .continue-transition-side--dest .continue-transition-core-handle--dest {
       grid-column: 1;
+      grid-row: 1;
       justify-self: center;
+      align-self: center;
     }
     .continue-transition-side--dest .continue-transition-core-line {
       grid-column: 2;
+      grid-row: 1;
     }
     .continue-transition-core-row.is-empty {
       opacity: 0.55;
