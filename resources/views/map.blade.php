@@ -4076,13 +4076,14 @@
     .continue-transition-board {
       position: relative;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 12px;
+      grid-template-columns: repeat(2, minmax(320px, 1fr));
+      gap: 16px;
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 10px;
       background: var(--card-bg);
       box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.04);
+      overflow-x: auto;
     }
     .continue-transition-lines {
       position: absolute;
@@ -4095,11 +4096,13 @@
     .continue-transition-side {
       position: relative;
       z-index: 2;
-      max-height: 440px;
-      overflow: auto;
+      max-height: none;
+      overflow: visible;
       display: grid;
-      gap: 10px;
+      gap: 12px;
       padding-right: 4px;
+      min-width: 320px;
+      align-content: start;
     }
     .continue-transition-tube {
       border: 1px solid var(--border);
@@ -4132,17 +4135,17 @@
     .continue-transition-core-list {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      padding: 8px;
+      gap: 8px;
+      padding: 10px;
       max-height: none !important;
       overflow: visible !important;
     }
     .continue-transition-core-row {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 28px;
+      grid-template-columns: minmax(0, 1fr) 30px;
       gap: 8px;
       align-items: center;
-      min-height: 30px;
+      min-height: 40px;
       flex: 0 0 auto;
     }
     .continue-transition-core-row.is-empty {
@@ -4150,21 +4153,20 @@
     }
     .continue-transition-core-line {
       position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      display: grid;
+      gap: 4px;
+      align-content: center;
       border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 6px 10px;
+      border-radius: 12px;
+      padding: 8px 10px;
       background: var(--card-bg);
-      min-height: 30px;
+      min-height: 40px;
     }
     .continue-transition-core-line::before {
       content: "";
       position: absolute;
-      left: 8px;
-      right: 8px;
+      left: 10px;
+      right: 10px;
       top: 50%;
       height: 3px;
       transform: translateY(-50%);
@@ -4180,13 +4182,13 @@
       background: rgba(248, 250, 252, 0.86);
       border-radius: 999px;
       padding: 1px 6px;
-      white-space: nowrap;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      max-width: 100%;
+      justify-self: start;
     }
     .continue-transition-core-meta {
       color: var(--muted);
-      max-width: 52%;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
     .continue-transition-core-handle {
       width: 24px;
