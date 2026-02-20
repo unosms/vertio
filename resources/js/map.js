@@ -18410,6 +18410,42 @@ async function openContinueCableSetup(kind, asset) {
         return null;
     };
 
+    const readPinnedSourceTubeNo = () =>
+        parsePositiveTubeNo(transitionPinnedTubes.source);
+
+    const readPinnedDestTubeNo = () =>
+        parsePositiveTubeNo(transitionPinnedTubes.dest);
+
+    const isSourceTubeAllowedByPin = (tubeNo) => {
+        const pinnedTubeNo = readPinnedSourceTubeNo();
+        const parsedTubeNo = parsePositiveTubeNo(tubeNo);
+        if (!pinnedTubeNo) {
+            return true;
+        }
+        return !!parsedTubeNo && parsedTubeNo === pinnedTubeNo;
+    };
+
+    const isDestTubeAllowedByPin = (tubeNo) => {
+        const pinnedTubeNo = readPinnedDestTubeNo();
+        const parsedTubeNo = parsePositiveTubeNo(tubeNo);
+        if (!pinnedTubeNo) {
+            return true;
+        }
+        return !!parsedTubeNo && parsedTubeNo === pinnedTubeNo;
+    };
+
+    const getSourceTubeNoById = (sourceId) => {
+        const parsedSourceId = parsePositiveInt(sourceId);
+        if (!parsedSourceId) {
+            return null;
+        }
+        const slot = transitionSourceSlots.find(
+            (candidate) =>
+                parsePositiveInt(candidate?.fiber?.id) === parsedSourceId,
+        );
+        return parsePositiveTubeNo(slot?.tubeNo);
+    };
+
     const clampTransitionValue = (value, max, fallback = 1) => {
         const parsed = parsePositiveInt(value);
         if (parsed) {
@@ -18556,6 +18592,22 @@ async function openContinueCableSetup(kind, asset) {
                 .map((slot) => parsePositiveInt(slot?.fiber?.id))
                 .filter((id) => Number.isFinite(id) && id > 0),
         );
+        const sourceTubeById = new Map(
+            transitionSourceSlots
+                .map((slot) => [
+                    parsePositiveInt(slot?.fiber?.id),
+                    parsePositiveTubeNo(slot?.tubeNo),
+                ])
+                .filter(
+                    ([sourceId, tubeNo]) =>
+                        Number.isFinite(sourceId) &&
+                        sourceId > 0 &&
+                        Number.isFinite(tubeNo) &&
+                        tubeNo > 0,
+                ),
+        );
+        const pinnedSourceTubeNo = readPinnedSourceTubeNo();
+        const pinnedDestTubeNo = readPinnedDestTubeNo();
         const destSpec = readDestSpec();
         const usedDestinations = new Set();
         const normalized = new Map();
@@ -18572,6 +18624,9 @@ async function openContinueCableSetup(kind, asset) {
                 !allowedSourceIds.has(parsedSourceId) ||
                 !tubeNo ||
                 !coreNo ||
+                (pinnedSourceTubeNo &&
+                    sourceTubeById.get(parsedSourceId) !== pinnedSourceTubeNo) ||
+                (pinnedDestTubeNo && tubeNo !== pinnedDestTubeNo) ||
                 tubeNo > destSpec.tubeCount ||
                 coreNo > destSpec.coresPerTube
             ) {
@@ -18694,6 +18749,10 @@ async function openContinueCableSetup(kind, asset) {
                     const rows = slots
                         .map((slot) => {
                             const sourceId = parsePositiveInt(slot?.fiber?.id);
+                            const sourceTubeNo = parsePositiveTubeNo(slot?.tubeNo);
+                            const sourceAllowed =
+                                !!sourceId &&
+                                isSourceTubeAllowedByPin(sourceTubeNo);
                             const coreInfo = sourceId
                                 ? getCoreTokenData(slot.fiber)
                                 : {
@@ -18708,7 +18767,7 @@ async function openContinueCableSetup(kind, asset) {
                                   })
                                 : "Empty source slot";
                             const handleAttrs = sourceId
-                                ? `draggable="true" data-transition-source-id="${sourceId}" data-transition-core-color="${escapeHtml(
+                                ? `${sourceAllowed ? 'draggable="true"' : 'draggable="false" aria-disabled="true"'} data-transition-source-id="${sourceId}" data-transition-source-tube="${sourceTubeNo || ""}" data-transition-core-color="${escapeHtml(
                                       coreInfo.colorValue,
                                   )}"`
                                 : "disabled";
@@ -18726,7 +18785,9 @@ async function openContinueCableSetup(kind, asset) {
                                       sourceMeta,
                                   )}</span>
                                 </div>
-                                <button type="button" class="continue-transition-core-handle continue-transition-core-handle--source" ${handleAttrs}></button>
+                                <button type="button" class="continue-transition-core-handle continue-transition-core-handle--source${
+                                    sourceAllowed ? "" : " is-pin-blocked"
+                                }" ${handleAttrs}></button>
                               </div>
                             `;
                         })
@@ -18777,6 +18838,9 @@ async function openContinueCableSetup(kind, asset) {
                         .map((slot) => {
                             const coreInfo = getCoreSwatchByNumber(slot.coreNo);
                             const key = getDestSlotKey(slot.tubeNo, slot.coreNo);
+                            const destAllowed = isDestTubeAllowedByPin(
+                                slot.tubeNo,
+                            );
                             return `
                               <div class="continue-transition-core-row">
                                 <div class="continue-transition-core-line" style="--core-color:${escapeHtml(
@@ -18789,7 +18853,11 @@ async function openContinueCableSetup(kind, asset) {
                                       `Tube ${slot.tubeNo} [${tubeToken.colorLabel}]`,
                                   )}</span>
                                 </div>
-                                <button type="button" class="continue-transition-core-handle continue-transition-core-handle--dest" data-transition-dest-key="${escapeHtml(
+                                <button type="button" class="continue-transition-core-handle continue-transition-core-handle--dest${
+                                    destAllowed ? "" : " is-pin-blocked"
+                                }" data-transition-dest-disabled="${
+                                    destAllowed ? "0" : "1"
+                                }" data-transition-dest-key="${escapeHtml(
                                     key,
                                 )}" data-transition-dest-tube="${slot.tubeNo}" data-transition-dest-core="${slot.coreNo}"></button>
                               </div>
@@ -18987,6 +19055,13 @@ async function openContinueCableSetup(kind, asset) {
         if (!parsedSourceId || !parsedTubeNo || !parsedCoreNo) {
             return;
         }
+        const sourceTubeNo = getSourceTubeNoById(parsedSourceId);
+        if (!isSourceTubeAllowedByPin(sourceTubeNo)) {
+            return;
+        }
+        if (!isDestTubeAllowedByPin(parsedTubeNo)) {
+            return;
+        }
         transitionCoreMap.delete(parsedSourceId);
         Array.from(transitionCoreMap.entries()).forEach(([otherSourceId, mapped]) => {
             if (
@@ -19011,9 +19086,13 @@ async function openContinueCableSetup(kind, asset) {
 
     const autoConnectTransitionMappings = () => {
         const destSpec = readDestSpec();
-        const destSlots = buildSlotGrid(destSpec.tubeCount, destSpec.coresPerTube);
+        const destSlots = buildSlotGrid(
+            destSpec.tubeCount,
+            destSpec.coresPerTube,
+        ).filter((slot) => isDestTubeAllowedByPin(slot?.tubeNo));
         const sourceSlots = transitionSourceSlots.filter((slot) =>
-            parsePositiveInt(slot?.fiber?.id),
+            parsePositiveInt(slot?.fiber?.id) &&
+            isSourceTubeAllowedByPin(slot?.tubeNo),
         );
         transitionCoreMap = new Map();
         const pairCount = Math.min(destSlots.length, sourceSlots.length);
@@ -19131,6 +19210,13 @@ async function openContinueCableSetup(kind, asset) {
             if (!sourceId) {
                 return;
             }
+            const sourceTubeNo = parsePositiveTubeNo(
+                sourceHandle.getAttribute("data-transition-source-tube"),
+            );
+            if (!isSourceTubeAllowedByPin(sourceTubeNo)) {
+                event.preventDefault();
+                return;
+            }
             transitionDragSourceId = sourceId;
             if (event.dataTransfer) {
                 event.dataTransfer.effectAllowed = "copy";
@@ -19141,6 +19227,13 @@ async function openContinueCableSetup(kind, asset) {
             const target = event.target instanceof Element ? event.target : null;
             const destHandle = target?.closest("[data-transition-dest-key]");
             if (!(destHandle instanceof HTMLElement)) {
+                return;
+            }
+            const destTubeNo = parsePositiveTubeNo(
+                destHandle.getAttribute("data-transition-dest-tube"),
+            );
+            if (!isDestTubeAllowedByPin(destTubeNo)) {
+                clearTransitionDropTargets();
                 return;
             }
             event.preventDefault();
@@ -19165,6 +19258,9 @@ async function openContinueCableSetup(kind, asset) {
                 destHandle.getAttribute("data-transition-dest-core"),
             );
             if (!sourceId || !tubeNo || !coreNo) {
+                return;
+            }
+            if (!isDestTubeAllowedByPin(tubeNo)) {
                 return;
             }
             setTransitionMapping(sourceId, tubeNo, coreNo);

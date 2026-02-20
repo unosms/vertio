@@ -4267,6 +4267,11 @@
     .continue-transition-core-handle.is-drop-target {
       box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.28);
     }
+    .continue-transition-core-handle.is-pin-blocked {
+      opacity: 0.35;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
     .continue-transition-map-list {
       display: grid;
       gap: 6px;
