@@ -4105,7 +4105,10 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       background: var(--surface);
-      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: visible;
     }
     .continue-transition-tube-line {
       display: flex;
@@ -4127,15 +4130,20 @@
       white-space: nowrap;
     }
     .continue-transition-core-list {
-      display: grid;
+      display: flex;
+      flex-direction: column;
       gap: 6px;
       padding: 8px;
+      max-height: none !important;
+      overflow: visible !important;
     }
     .continue-transition-core-row {
       display: grid;
       grid-template-columns: minmax(0, 1fr) 28px;
       gap: 8px;
       align-items: center;
+      min-height: 30px;
+      flex: 0 0 auto;
     }
     .continue-transition-core-row.is-empty {
       opacity: 0.55;
