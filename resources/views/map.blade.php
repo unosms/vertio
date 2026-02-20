@@ -4058,6 +4058,18 @@
       display: grid;
       gap: 8px;
     }
+    .continue-transition-source-meta,
+    .continue-transition-source-spec {
+      font-size: 12px;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      padding: 8px 10px;
+    }
+    .continue-transition-source-spec {
+      color: var(--muted);
+    }
     .continue-transition-config__grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));

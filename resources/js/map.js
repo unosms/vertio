@@ -10417,16 +10417,9 @@ function renderContinueCableSetupMarkup(options = {}) {
               <div class="continue-transition-config">
                 <div class="continue-transition-config__group">
                   <div class="form-label">Source Cable (Left)</div>
-                  <div class="continue-transition-config__grid">
-                    <div class="form-field">
-                      <label class="form-label" for="continue-transition-source-tubes">Tubes</label>
-                      <input id="continue-transition-source-tubes" type="number" min="1" max="144" step="1" value="4" />
-                    </div>
-                    <div class="form-field">
-                      <label class="form-label" for="continue-transition-source-cores">Cores per tube</label>
-                      <input id="continue-transition-source-cores" type="number" min="1" max="1728" step="1" value="12" />
-                    </div>
-                  </div>
+                  <div class="continue-transition-source-meta" id="continue-transition-source-cable">Cable: -</div>
+                  <div class="continue-transition-source-spec" id="continue-transition-source-spec">Tubes: - | Cores per tube: -</div>
+                  <div class="form-hint">Source cable spec is auto-detected from the selected cable.</div>
                 </div>
                 <div class="continue-transition-config__group">
                   <div class="form-label">Destination Cable (Right)</div>
@@ -18312,11 +18305,11 @@ async function openContinueCableSetup(kind, asset) {
     const spliceClosureSelect = document.getElementById(
         "continue-transition-closure",
     );
-    const sourceTubesInput = document.getElementById(
-        "continue-transition-source-tubes",
+    const sourceCableLabel = document.getElementById(
+        "continue-transition-source-cable",
     );
-    const sourceCoresInput = document.getElementById(
-        "continue-transition-source-cores",
+    const sourceSpecLabel = document.getElementById(
+        "continue-transition-source-spec",
     );
     const destTubesInput = document.getElementById(
         "continue-transition-dest-tubes",
@@ -18361,7 +18354,10 @@ async function openContinueCableSetup(kind, asset) {
     let transitionSourceSlots = [];
     let transitionCoreMap = new Map();
     let transitionSourceOverflowCount = 0;
-    let transitionSourceSpecDirty = false;
+    let transitionSourceSpec = {
+        tubeCount: 1,
+        coresPerTube: 1,
+    };
     let transitionDestSpecDirty = false;
     let transitionDragSourceId = null;
 
@@ -18412,12 +18408,12 @@ async function openContinueCableSetup(kind, asset) {
 
     const readSourceSpec = () => ({
         tubeCount: clampTransitionValue(
-            sourceTubesInput?.value,
+            transitionSourceSpec?.tubeCount,
             TRANSITION_MAX_TUBES,
             1,
         ),
         coresPerTube: clampTransitionValue(
-            sourceCoresInput?.value,
+            transitionSourceSpec?.coresPerTube,
             TRANSITION_MAX_CORES_PER_TUBE,
             1,
         ),
@@ -18437,20 +18433,33 @@ async function openContinueCableSetup(kind, asset) {
     });
 
     const writeSourceSpec = (spec = {}) => {
-        if (sourceTubesInput) {
-            sourceTubesInput.value = String(
-                clampTransitionValue(spec.tubeCount, TRANSITION_MAX_TUBES, 1),
-            );
+        transitionSourceSpec = {
+            tubeCount: clampTransitionValue(
+                spec.tubeCount,
+                TRANSITION_MAX_TUBES,
+                1,
+            ),
+            coresPerTube: clampTransitionValue(
+                spec.coresPerTube,
+                TRANSITION_MAX_CORES_PER_TUBE,
+                1,
+            ),
+        };
+        if (sourceSpecLabel) {
+            sourceSpecLabel.textContent =
+                `Tubes: ${transitionSourceSpec.tubeCount} | ` +
+                `Cores per tube: ${transitionSourceSpec.coresPerTube}`;
         }
-        if (sourceCoresInput) {
-            sourceCoresInput.value = String(
-                clampTransitionValue(
-                    spec.coresPerTube,
-                    TRANSITION_MAX_CORES_PER_TUBE,
-                    1,
-                ),
-            );
+    };
+
+    const writeSourceCableLabel = (cable) => {
+        if (!sourceCableLabel) {
+            return;
         }
+        const cableName =
+            cable?.name ||
+            (cable?.id ? formatCableFallbackName(cable.id) : "-");
+        sourceCableLabel.textContent = `Cable: ${cableName}`;
     };
 
     const writeDestSpec = (spec = {}) => {
@@ -18884,15 +18893,14 @@ async function openContinueCableSetup(kind, asset) {
                     ),
             ),
         );
-        if (!transitionSourceSpecDirty) {
-            const sourceSpec = resolveDefaultSourceSpec(
-                transitionSpliceCandidates,
-                selectedCable,
-            );
-            writeSourceSpec(sourceSpec);
-            if (!transitionDestSpecDirty) {
-                writeDestSpec(sourceSpec);
-            }
+        const sourceSpec = resolveDefaultSourceSpec(
+            transitionSpliceCandidates,
+            selectedCable,
+        );
+        writeSourceCableLabel(selectedCable);
+        writeSourceSpec(sourceSpec);
+        if (!transitionDestSpecDirty) {
+            writeDestSpec(sourceSpec);
         }
         renderTransitionManualMap();
     };
@@ -18926,7 +18934,6 @@ async function openContinueCableSetup(kind, asset) {
 
     if (cableSelect) {
         cableSelect.onchange = () => {
-            transitionSourceSpecDirty = false;
             updateAllFiberOptions();
         };
     }
@@ -18998,18 +19005,6 @@ async function openContinueCableSetup(kind, asset) {
             .forEach((handle) => handle.classList.remove("is-drop-target"));
     };
 
-    if (sourceTubesInput) {
-        sourceTubesInput.oninput = () => {
-            transitionSourceSpecDirty = true;
-            renderTransitionManualMap();
-        };
-    }
-    if (sourceCoresInput) {
-        sourceCoresInput.oninput = () => {
-            transitionSourceSpecDirty = true;
-            renderTransitionManualMap();
-        };
-    }
     if (destTubesInput) {
         destTubesInput.oninput = () => {
             transitionDestSpecDirty = true;
