@@ -4140,7 +4140,7 @@
     .continue-transition-tube.is-pinned .continue-transition-tube-line {
       position: sticky;
       top: 0;
-      z-index: 1;
+      z-index: 12;
     }
     .continue-transition-tube-line {
       display: flex;
