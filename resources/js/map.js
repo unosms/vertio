@@ -2869,7 +2869,7 @@ function initToolShortcuts() {
         }
         if (key === "b") {
             event.preventDefault();
-            setActiveSidebarTool("edit");
+            toggleTool("building");
             return;
         }
         if (key === "c") {
@@ -7412,11 +7412,17 @@ function renderFiberGroup(group, closureId, options = {}) {
 }
 
 function renderCableCabinetCard(cable, options = {}) {
-    const fibers = (cable.fibers || []).map((fiber) => ({
-        ...fiber,
-        cable_id: cable.id,
-        cable_name: cable.name,
-    }));
+    const fibers = (cable.fibers || [])
+        .filter(
+            (fiber) =>
+                String(fiber?.status || "").trim().toLowerCase() !== "dropped",
+        )
+        .filter((fiber) => getFiberClosureIds(fiber).length === 0)
+        .map((fiber) => ({
+            ...fiber,
+            cable_id: cable.id,
+            cable_name: cable.name,
+        }));
     const freeFiberCount = fibers.filter((fiber) => !isFiberBusy(fiber.id)).length;
     const fiberGroups = groupFibersByCableTube(fibers);
     const groupsHtml = fiberGroups.length
@@ -17574,7 +17580,31 @@ function getAvailableDropFibersForContinuation(cable, closures) {
     }
     const assigned = getAssignedFiberIds(closures || []);
     const fibers = (cable.fibers || [])
-        .filter((fiber) => !assigned.has(Number(fiber?.id)))
+        .filter((fiber) => {
+            const fiberId = Number(fiber?.id);
+            if (!Number.isFinite(fiberId) || fiberId <= 0) {
+                return false;
+            }
+            if (assigned.has(fiberId)) {
+                return false;
+            }
+            if (String(fiber?.status || "").trim().toLowerCase() === "dropped") {
+                return false;
+            }
+            const directClosureId = Number(fiber?.closure_id);
+            if (Number.isFinite(directClosureId) && directClosureId > 0) {
+                return false;
+            }
+            const closureIds = Array.isArray(fiber?.closure_ids)
+                ? fiber.closure_ids
+                      .map((id) => Number(id))
+                      .filter((id) => Number.isFinite(id) && id > 0)
+                : [];
+            if (closureIds.length) {
+                return false;
+            }
+            return true;
+        })
         .map((fiber) => ({
             ...fiber,
             cable_id: cable.id,

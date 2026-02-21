@@ -54,15 +54,6 @@ export function createSplitterRouting(ctx) {
         return parsePositiveInt(fiber?.fiber_no ?? fiber?.fiberNo);
     }
 
-    const getDestinationKey = (dest) => {
-        const type = normalizeAssetType(dest?.type);
-        const id = Number(dest?.id);
-        if (!type || !Number.isFinite(id) || id <= 0) {
-            return "";
-        }
-        return `${type}:${id}`;
-    };
-
     function findFiberRecordById(fiberId) {
         const targetId = Number(fiberId);
         if (
@@ -268,19 +259,92 @@ export function createSplitterRouting(ctx) {
         };
     }
 
-    function pickReusableFibersForOutputs(outputs = [], options = {}) {
-        const selected = Array.isArray(outputs) ? outputs : [];
-        if (!selected.length || typeof ctx.getCabinetCables !== "function") {
-            return new Map();
+    function cableConnectsEndpoints(cable, start, destType, destId) {
+        const startType = normalizeAssetType(start?.type);
+        const startId = Number(start?.id);
+        if (
+            !startType ||
+            !Number.isFinite(startId) ||
+            startId <= 0 ||
+            !destType ||
+            !Number.isFinite(destId) ||
+            destId <= 0
+        ) {
+            return false;
         }
+        const aType = normalizeAssetType(cable?.a_type);
+        const bType = normalizeAssetType(cable?.b_type);
+        const aId = Number(cable?.a_id);
+        const bId = Number(cable?.b_id);
+        const forwardMatch =
+            aType === startType &&
+            aId === startId &&
+            bType === destType &&
+            bId === destId;
+        const backwardMatch =
+            bType === startType &&
+            bId === startId &&
+            aType === destType &&
+            aId === destId;
+        return forwardMatch || backwardMatch;
+    }
+
+    function formatCableName(cable) {
+        const name = String(cable?.name || "").trim();
+        if (name) {
+            return name;
+        }
+        const cableId = Number(cable?.id);
+        return Number.isFinite(cableId) && cableId > 0
+            ? `CBL-${cableId}`
+            : "Cable";
+    }
+
+    function getColorLabel(value) {
+        const text = String(value || "").trim();
+        return text || null;
+    }
+
+    function formatFiberChoiceLabel(entry) {
+        const tubeLabel = Number.isFinite(entry?.tubeNo)
+            ? `Tube ${entry.tubeNo}`
+            : "Tube -";
+        const localLabel = Number.isFinite(entry?.localNo)
+            ? `Core ${entry.localNo}`
+            : "Core -";
+        const tubeColor = getColorLabel(entry?.tubeColor);
+        const coreColor = getColorLabel(entry?.coreColor);
+        return `${entry.cableName} / ${tubeLabel}${tubeColor ? ` [${tubeColor}]` : ""} / ${localLabel}${coreColor ? ` [${coreColor}]` : ""}`;
+    }
+
+    function collectAvailableExistingFiberPools(outputs = [], options = {}) {
+        const selected = Array.isArray(outputs) ? outputs : [];
+        const start = options?.start || null;
+        if (
+            !selected.length ||
+            !start ||
+            typeof ctx.getCabinetCables !== "function"
+        ) {
+            return {
+                poolByOutput: new Map(),
+                blockedByNoFree: [],
+                blockedByCapacity: [],
+            };
+        }
+
         const preferredCableId = Number(options?.preferredCableId);
         const preferredTubeNo = parsePositiveInt(options?.preferredTubeNo);
         const preferredLocalNo = parsePositiveInt(options?.preferredLocalNo);
+
         const cables = Array.isArray(ctx.getCabinetCables())
             ? ctx.getCabinetCables()
             : [];
         if (!cables.length) {
-            return new Map();
+            return {
+                poolByOutput: new Map(),
+                blockedByNoFree: [],
+                blockedByCapacity: [],
+            };
         }
 
         const assignedFiberIds = new Set();
@@ -297,136 +361,389 @@ export function createSplitterRouting(ctx) {
             });
         });
 
-        const poolByDestination = new Map();
-        selected.forEach((output) => {
-            const destKey = getDestinationKey(output?.dest);
-            if (!destKey || poolByDestination.has(destKey)) {
-                return;
-            }
-            const [destType, destIdRaw] = destKey.split(":");
-            const destId = Number(destIdRaw);
-            const fibers = [];
+        const poolByOutput = new Map();
+        const blockedByNoFree = [];
+        const blockedByCapacity = [];
+        const destinationCache = new Map();
+        const outputCountByDestination = new Map();
 
-            cables.forEach((cable) => {
-                const cableId = Number(cable?.id);
-                if (
-                    Number.isFinite(preferredCableId) &&
-                    preferredCableId > 0 &&
-                    cableId !== preferredCableId
-                ) {
-                    return;
-                }
-                const aType = normalizeAssetType(cable?.a_type);
-                const bType = normalizeAssetType(cable?.b_type);
-                const aId = Number(cable?.a_id);
-                const bId = Number(cable?.b_id);
-                const reachesDestination =
-                    (aType === destType && aId === destId) ||
-                    (bType === destType && bId === destId);
-                if (!reachesDestination) {
-                    return;
-                }
-
-                (cable?.fibers || []).forEach((fiber) => {
-                    const fiberId = Number(fiber?.id);
-                    if (
-                        !Number.isFinite(fiberId) ||
-                        fiberId <= 0 ||
-                        assignedFiberIds.has(fiberId)
-                    ) {
-                        return;
-                    }
-                    const closureId = Number(fiber?.closure_id);
-                    const closureIds = Array.isArray(fiber?.closure_ids)
-                        ? fiber.closure_ids
-                              .map((id) => Number(id))
-                              .filter((id) => Number.isFinite(id) && id > 0)
-                        : [];
-                    const hasAnyAssignment =
-                        (Number.isFinite(closureId) && closureId > 0) ||
-                        closureIds.length > 0;
-                    if (hasAnyAssignment) {
-                        return;
-                    }
-                    if (
-                        typeof ctx.canAcceptConnection === "function" &&
-                        !ctx.canAcceptConnection(
-                            "FIBER",
-                            fiberId,
-                            "SPLITTER_PORT",
-                        )
-                    ) {
-                        return;
-                    }
-                    const tubeNo = Number(fiber?.tube_no);
-                    const localNo = getFiberLocalNo(fiber, cable?.fibers || []);
-                    fibers.push({
-                        id: fiberId,
-                        cableId: Number.isFinite(cableId) ? cableId : null,
-                        tubeNo: Number.isFinite(tubeNo)
-                            ? tubeNo
-                            : Number.MAX_SAFE_INTEGER,
-                        localNo: Number.isFinite(localNo)
-                            ? localNo
-                            : Number.MAX_SAFE_INTEGER,
-                    });
-                });
-            });
-
-            fibers.sort((a, b) => {
-                const aPreferred =
-                    Number.isFinite(preferredCableId) &&
-                    preferredCableId > 0 &&
-                    a.cableId === preferredCableId &&
-                    preferredTubeNo &&
-                    preferredLocalNo &&
-                    a.tubeNo === preferredTubeNo &&
-                    a.localNo === preferredLocalNo;
-                const bPreferred =
-                    Number.isFinite(preferredCableId) &&
-                    preferredCableId > 0 &&
-                    b.cableId === preferredCableId &&
-                    preferredTubeNo &&
-                    preferredLocalNo &&
-                    b.tubeNo === preferredTubeNo &&
-                    b.localNo === preferredLocalNo;
-                if (aPreferred !== bPreferred) {
-                    return aPreferred ? -1 : 1;
-                }
-                if (a.tubeNo !== b.tubeNo) {
-                    return a.tubeNo - b.tubeNo;
-                }
-                if (a.localNo !== b.localNo) {
-                    return a.localNo - b.localNo;
-                }
-                return a.id - b.id;
-            });
-            poolByDestination.set(destKey, fibers);
-        });
-
-        const reserved = new Set();
-        const byOutputPort = new Map();
         selected.forEach((output) => {
             const outputPortId = Number(output?.portId);
-            if (!Number.isFinite(outputPortId) || outputPortId <= 0) {
+            const destType = normalizeAssetType(output?.dest?.type);
+            const destId = Number(output?.dest?.id);
+            if (
+                !Number.isFinite(outputPortId) ||
+                outputPortId <= 0 ||
+                !destType ||
+                !Number.isFinite(destId) ||
+                destId <= 0
+            ) {
                 return;
             }
-            const destKey = getDestinationKey(output?.dest);
-            if (!destKey) {
+            const destKey = `${destType}:${destId}`;
+            outputCountByDestination.set(
+                destKey,
+                (outputCountByDestination.get(destKey) || 0) + 1,
+            );
+
+            if (!destinationCache.has(destKey)) {
+                const matchingCables = cables.filter((cable) =>
+                    cableConnectsEndpoints(cable, start, destType, destId),
+                );
+                if (!matchingCables.length) {
+                    destinationCache.set(destKey, {
+                        hasCable: false,
+                        dest: output?.dest || null,
+                        fiberPool: [],
+                    });
+                } else {
+                    const fiberPool = [];
+                    matchingCables.forEach((cable) => {
+                        const cableId = Number(cable?.id);
+                        const cableName = formatCableName(cable);
+                        (cable?.fibers || []).forEach((fiber) => {
+                            const fiberId = Number(fiber?.id);
+                            if (
+                                !Number.isFinite(fiberId) ||
+                                fiberId <= 0 ||
+                                assignedFiberIds.has(fiberId)
+                            ) {
+                                return;
+                            }
+                            if (
+                                String(fiber?.status || "").trim().toLowerCase() ===
+                                "dropped"
+                            ) {
+                                return;
+                            }
+                            const closureId = Number(fiber?.closure_id);
+                            const closureIds = Array.isArray(fiber?.closure_ids)
+                                ? fiber.closure_ids
+                                      .map((id) => Number(id))
+                                      .filter(
+                                          (id) => Number.isFinite(id) && id > 0,
+                                      )
+                                : [];
+                            const hasAnyAssignment =
+                                (Number.isFinite(closureId) && closureId > 0) ||
+                                closureIds.length > 0;
+                            if (hasAnyAssignment) {
+                                return;
+                            }
+                            if (
+                                typeof ctx.canAcceptConnection === "function" &&
+                                !ctx.canAcceptConnection(
+                                    "FIBER",
+                                    fiberId,
+                                    "SPLITTER_PORT",
+                                )
+                            ) {
+                                return;
+                            }
+                            const tubeNo = getFiberTubeNo(fiber);
+                            const localNo = getFiberLocalNo(
+                                fiber,
+                                cable?.fibers || [],
+                            );
+                            fiberPool.push({
+                                id: fiberId,
+                                cableId: Number.isFinite(cableId) ? cableId : null,
+                                cableName,
+                                tubeNo: Number.isFinite(tubeNo)
+                                    ? tubeNo
+                                    : Number.MAX_SAFE_INTEGER,
+                                localNo: Number.isFinite(localNo)
+                                    ? localNo
+                                    : Number.MAX_SAFE_INTEGER,
+                                tubeColor:
+                                    fiber?.tube_color ?? fiber?.tubeColor ?? null,
+                                coreColor:
+                                    fiber?.core_color ??
+                                    fiber?.color ??
+                                    fiber?.fiber_color ??
+                                    fiber?.color_name ??
+                                    null,
+                            });
+                        });
+                    });
+
+                    fiberPool.sort((a, b) => {
+                        const aExact =
+                            preferredTubeNo &&
+                            preferredLocalNo &&
+                            a.tubeNo === preferredTubeNo &&
+                            a.localNo === preferredLocalNo;
+                        const bExact =
+                            preferredTubeNo &&
+                            preferredLocalNo &&
+                            b.tubeNo === preferredTubeNo &&
+                            b.localNo === preferredLocalNo;
+                        const aPreferredCable =
+                            Number.isFinite(preferredCableId) &&
+                            preferredCableId > 0 &&
+                            a.cableId === preferredCableId;
+                        const bPreferredCable =
+                            Number.isFinite(preferredCableId) &&
+                            preferredCableId > 0 &&
+                            b.cableId === preferredCableId;
+                        const aRank =
+                            (aExact ? 2 : 0) + (aPreferredCable ? 1 : 0);
+                        const bRank =
+                            (bExact ? 2 : 0) + (bPreferredCable ? 1 : 0);
+                        if (aRank !== bRank) {
+                            return bRank - aRank;
+                        }
+                        if (a.cableName !== b.cableName) {
+                            return a.cableName.localeCompare(b.cableName);
+                        }
+                        if (a.tubeNo !== b.tubeNo) {
+                            return a.tubeNo - b.tubeNo;
+                        }
+                        if (a.localNo !== b.localNo) {
+                            return a.localNo - b.localNo;
+                        }
+                        return a.id - b.id;
+                    });
+
+                    destinationCache.set(destKey, {
+                        hasCable: true,
+                        dest: output?.dest || null,
+                        fiberPool,
+                    });
+                }
+            }
+
+            const destinationState = destinationCache.get(destKey);
+            if (!destinationState?.hasCable) {
                 return;
             }
-            const pool = poolByDestination.get(destKey) || [];
-            const candidate = pool.find((fiber) => !reserved.has(fiber.id));
-            if (!candidate) {
+
+            const fiberPool = destinationState.fiberPool || [];
+
+            if (!fiberPool.length) {
+                blockedByNoFree.push({
+                    outputPortId,
+                    outputNo: Number(output?.portNo) || outputPortId,
+                    dest: output?.dest || null,
+                });
                 return;
             }
-            reserved.add(candidate.id);
-            byOutputPort.set(outputPortId, {
-                fiberId: candidate.id,
-                cableId: candidate.cableId,
-            });
+
+            poolByOutput.set(outputPortId, fiberPool);
         });
-        return byOutputPort;
+
+        outputCountByDestination.forEach((requiredCount, destKey) => {
+            const destinationState = destinationCache.get(destKey);
+            if (!destinationState?.hasCable) {
+                return;
+            }
+            const availableCount = Array.isArray(destinationState.fiberPool)
+                ? destinationState.fiberPool.length
+                : 0;
+            if (availableCount < requiredCount) {
+                blockedByCapacity.push({
+                    dest: destinationState.dest || null,
+                    requiredCount,
+                    availableCount,
+                });
+            }
+        });
+
+        return {
+            poolByOutput,
+            blockedByNoFree,
+            blockedByCapacity,
+        };
+    }
+
+    function renderManualFiberSelectionMarkup(selectionRows = []) {
+        const rows = (Array.isArray(selectionRows) ? selectionRows : [])
+            .map((row, index) => {
+                const selectId = `splitter-route-fiber-select-${index}`;
+                const options = row.options
+                    .map(
+                        (item) =>
+                            `<option value="${item.id}">${ctx.escapeHtml(item.label)}</option>`,
+                    )
+                    .join("");
+                return `
+          <div class="form-field">
+            <label class="form-label" for="${selectId}">${ctx.escapeHtml(
+                row.label,
+            )}</label>
+            <select id="${selectId}" data-route-manual-fiber="${row.outputPortId}">
+              <option value="">Choose unused core</option>
+              ${options}
+            </select>
+          </div>
+        `;
+            })
+            .join("");
+
+        return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Manual Core Selection</div>
+              <div class="form-subtitle">Select unused cores on existing cables before routing.</div>
+            </div>
+          </div>
+          <div class="form-body">
+            ${rows}
+            <div class="form-hint">Each output must use a unique core.</div>
+            <div class="form-actions">
+              <button class="btn" id="splitter-route-manual-save" type="button">Use selected cores</button>
+              <button class="btn btn-ghost" id="splitter-route-manual-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    }
+
+    async function promptManualFiberSelection(outputs = [], poolByOutput) {
+        if (
+            typeof ctx.openFormModal !== "function" ||
+            typeof ctx.closeFormModal !== "function"
+        ) {
+            return new Map();
+        }
+        const rows = (Array.isArray(outputs) ? outputs : [])
+            .map((output) => {
+                const outputPortId = Number(output?.portId);
+                const options = (poolByOutput?.get(outputPortId) || []).map(
+                    (item) => ({
+                        id: item.id,
+                        label: formatFiberChoiceLabel(item),
+                    }),
+                );
+                if (!options.length) {
+                    return null;
+                }
+                const outputNo = Number(output?.portNo) || outputPortId;
+                const destLabel = output?.dest
+                    ? ctx.formatAssetLabel(
+                          String(output.dest.type || "").toLowerCase(),
+                          output.dest.id,
+                      )
+                    : "Destination";
+                return {
+                    outputPortId,
+                    label: `Output ${outputNo} -> ${destLabel}`,
+                    options,
+                };
+            })
+            .filter(Boolean);
+
+        if (!rows.length) {
+            return new Map();
+        }
+
+        return new Promise((resolve) => {
+            let settled = false;
+            const finish = (value) => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                resolve(value);
+            };
+
+            ctx.openFormModal({
+                eyebrow: "Routing",
+                title: "Select Existing Cores",
+                content: renderManualFiberSelectionMarkup(rows),
+                onClose: () => {
+                    finish(null);
+                },
+            });
+
+            const cancelBtn = document.getElementById(
+                "splitter-route-manual-cancel",
+            );
+            const saveBtn = document.getElementById(
+                "splitter-route-manual-save",
+            );
+
+            if (cancelBtn) {
+                cancelBtn.onclick = () => {
+                    ctx.closeFormModal();
+                };
+            }
+
+            if (saveBtn) {
+                saveBtn.onclick = async () => {
+                    const selects = Array.from(
+                        document.querySelectorAll("[data-route-manual-fiber]"),
+                    );
+                    if (!selects.length) {
+                        ctx.closeFormModal({ skipOnClose: true });
+                        finish(new Map());
+                        return;
+                    }
+
+                    const selectedFiberIds = new Set();
+                    const selectedByOutput = new Map();
+                    for (const select of selects) {
+                        const outputPortId = Number(
+                            select.getAttribute("data-route-manual-fiber"),
+                        );
+                        const fiberId = Number(select?.value || "");
+                        if (
+                            !Number.isFinite(outputPortId) ||
+                            outputPortId <= 0 ||
+                            !Number.isFinite(fiberId) ||
+                            fiberId <= 0
+                        ) {
+                            await ctx.showAlert(
+                                "Choose an unused core for every output.",
+                                {
+                                    title: "Selection required",
+                                    tone: "danger",
+                                    confirmText: "OK",
+                                },
+                            );
+                            return;
+                        }
+                        if (selectedFiberIds.has(fiberId)) {
+                            await ctx.showAlert(
+                                "Each output must use a different core.",
+                                {
+                                    title: "Duplicate core",
+                                    tone: "danger",
+                                    confirmText: "OK",
+                                },
+                            );
+                            return;
+                        }
+                        selectedFiberIds.add(fiberId);
+
+                        const candidate = (poolByOutput?.get(outputPortId) || []).find(
+                            (item) => Number(item.id) === fiberId,
+                        );
+                        if (!candidate) {
+                            await ctx.showAlert(
+                                "One selected core is no longer available. Please select again.",
+                                {
+                                    title: "Core unavailable",
+                                    tone: "danger",
+                                    confirmText: "OK",
+                                },
+                            );
+                            return;
+                        }
+                        selectedByOutput.set(outputPortId, {
+                            fiberId: candidate.id,
+                            cableId: candidate.cableId,
+                        });
+                    }
+
+                    ctx.closeFormModal({ skipOnClose: true });
+                    finish(selectedByOutput);
+                };
+            }
+        });
     }
 
     function renderSplitterRoutePanelMarkup(options = {}) {
@@ -911,6 +1228,11 @@ export function createSplitterRouting(ctx) {
             const selected = [];
             for (const row of rows) {
                 const portId = Number(row.getAttribute("data-output-port-id"));
+                const outputNo = Number(
+                    row
+                        .querySelector("[data-output-no]")
+                        ?.getAttribute("data-output-no") || "",
+                );
                 const destValue = row.dataset.dest || "";
                 const dest = ctx.parseAssetValue(destValue);
                 const percent = Number(
@@ -927,7 +1249,15 @@ export function createSplitterRouting(ctx) {
                 if (!dest) {
                     continue;
                 }
-                selected.push({ portId, dest, percent });
+                selected.push({
+                    portId,
+                    portNo:
+                        Number.isFinite(outputNo) && outputNo > 0
+                            ? outputNo
+                            : portId,
+                    dest,
+                    percent,
+                });
             }
             if (!selected.length) {
                 await ctx.showAlert("Select at least one destination to continue.", {
@@ -943,11 +1273,68 @@ export function createSplitterRouting(ctx) {
                 outputs: selected.map((item) => item.portId),
             });
 
-            const reuseFiberMap = pickReusableFibersForOutputs(selected, {
+            const start = ctx.getCurrentAssetEndpoint();
+            const reusablePools = collectAvailableExistingFiberPools(selected, {
+                start,
                 preferredCableId: preferredInputContext?.cableId || null,
                 preferredTubeNo: preferredInputContext?.tubeNo || null,
                 preferredLocalNo: preferredInputContext?.localNo || null,
             });
+            if (reusablePools.blockedByNoFree.length) {
+                const blockedLabel = reusablePools.blockedByNoFree
+                    .map((item) => {
+                        const dest = item?.dest || null;
+                        if (!dest) {
+                            return `Out ${item.outputNo}`;
+                        }
+                        return `Out ${item.outputNo} -> ${ctx.formatAssetLabel(
+                            String(dest.type || "").toLowerCase(),
+                            dest.id,
+                        )}`;
+                    })
+                    .join(", ");
+                await ctx.showAlert(
+                    `Existing cable found, but no unused cores are available for: ${blockedLabel}. Free cores on that cable first.`,
+                    {
+                        title: "No unused cores",
+                        tone: "danger",
+                        confirmText: "OK",
+                    },
+                );
+                return;
+            }
+            if (reusablePools.blockedByCapacity.length) {
+                const capacityLabel = reusablePools.blockedByCapacity
+                    .map((item) => {
+                        const dest = item?.dest || null;
+                        const destText = dest
+                            ? ctx.formatAssetLabel(
+                                  String(dest.type || "").toLowerCase(),
+                                  dest.id,
+                              )
+                            : "destination";
+                        return `${destText} (${item.availableCount}/${item.requiredCount} free)`;
+                    })
+                    .join(", ");
+                await ctx.showAlert(
+                    `Existing cable capacity is not enough for selected outputs: ${capacityLabel}.`,
+                    {
+                        title: "Insufficient free cores",
+                        tone: "danger",
+                        confirmText: "OK",
+                    },
+                );
+                return;
+            }
+
+            const reuseFiberMap =
+                (await promptManualFiberSelection(
+                    selected,
+                    reusablePools.poolByOutput,
+                )) || null;
+            if (reuseFiberMap === null) {
+                return;
+            }
             const outputsNeedingRoute = selected.filter(
                 (item) => !reuseFiberMap.has(Number(item?.portId)),
             );
@@ -973,7 +1360,6 @@ export function createSplitterRouting(ctx) {
                 usedNames.add(name);
                 return name;
             };
-            const start = ctx.getCurrentAssetEndpoint();
             const jobs = outputsNeedingRoute.map((output) => {
                 const destLabel = ctx.formatAssetLabel(
                     output.dest.type.toLowerCase(),
