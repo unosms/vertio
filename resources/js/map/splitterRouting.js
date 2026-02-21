@@ -19,6 +19,41 @@ export function createSplitterRouting(ctx) {
             .trim()
             .toUpperCase();
 
+    const parsePositiveInt = (value) => {
+        const parsed = Number.parseInt(String(value ?? "").trim(), 10);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    };
+
+    const getFiberTubeNo = (fiber) =>
+        parsePositiveInt(fiber?.tube_no ?? fiber?.tubeNo ?? fiber?.tube);
+
+    function getFiberLocalNo(fiber, cableFibers = []) {
+        const localNo = parsePositiveInt(fiber?.local_no ?? fiber?.localNo);
+        if (localNo) {
+            return localNo;
+        }
+        const tubeNo = getFiberTubeNo(fiber);
+        if (!tubeNo) {
+            return parsePositiveInt(fiber?.fiber_no ?? fiber?.fiberNo);
+        }
+        const orderedInTube = (Array.isArray(cableFibers) ? cableFibers : [])
+            .filter((candidate) => getFiberTubeNo(candidate) === tubeNo)
+            .slice()
+            .sort((a, b) => {
+                const aNo = Number(a?.fiber_no ?? a?.fiberNo ?? a?.id ?? 0);
+                const bNo = Number(b?.fiber_no ?? b?.fiberNo ?? b?.id ?? 0);
+                return aNo - bNo;
+            });
+        const fiberId = Number(fiber?.id);
+        const index = orderedInTube.findIndex(
+            (candidate) => Number(candidate?.id) === fiberId,
+        );
+        if (index >= 0) {
+            return index + 1;
+        }
+        return parsePositiveInt(fiber?.fiber_no ?? fiber?.fiberNo);
+    }
+
     const getDestinationKey = (dest) => {
         const type = normalizeAssetType(dest?.type);
         const id = Number(dest?.id);
@@ -50,7 +85,7 @@ export function createSplitterRouting(ctx) {
         return null;
     }
 
-    function getSplitterInputFiberCableId(splitter) {
+    function getSplitterInputFiberContext(splitter) {
         const inputPort = (splitter?.ports || []).find(
             (port) => Number(port?.port_no) === 0,
         );
@@ -76,8 +111,20 @@ export function createSplitterRouting(ctx) {
             return null;
         }
         const record = findFiberRecordById(sourceFiberId);
-        const cableId = Number(record?.cable?.id ?? record?.fiber?.cable_id);
-        return Number.isFinite(cableId) && cableId > 0 ? cableId : null;
+        const cable = record?.cable || null;
+        const fiber = record?.fiber || null;
+        const cableId = Number(cable?.id ?? fiber?.cable_id);
+        if (!Number.isFinite(cableId) || cableId <= 0 || !fiber) {
+            return null;
+        }
+        const tubeNo = getFiberTubeNo(fiber);
+        const localNo = getFiberLocalNo(fiber, cable?.fibers || []);
+        return {
+            cableId,
+            tubeNo: tubeNo || null,
+            localNo: localNo || null,
+            fiberId: sourceFiberId,
+        };
     }
 
     function pickReusableFibersForOutputs(outputs = [], options = {}) {
@@ -86,6 +133,8 @@ export function createSplitterRouting(ctx) {
             return new Map();
         }
         const preferredCableId = Number(options?.preferredCableId);
+        const preferredTubeNo = parsePositiveInt(options?.preferredTubeNo);
+        const preferredLocalNo = parsePositiveInt(options?.preferredLocalNo);
         const cables = Array.isArray(ctx.getCabinetCables())
             ? ctx.getCabinetCables()
             : [];
@@ -169,13 +218,13 @@ export function createSplitterRouting(ctx) {
                         return;
                     }
                     const tubeNo = Number(fiber?.tube_no);
-                    const localNo = Number(
-                        fiber?.local_no ?? fiber?.fiber_no ?? fiberId,
-                    );
+                    const localNo = getFiberLocalNo(fiber, cable?.fibers || []);
                     fibers.push({
                         id: fiberId,
                         cableId: Number.isFinite(cableId) ? cableId : null,
-                        tubeNo: Number.isFinite(tubeNo) ? tubeNo : Number.MAX_SAFE_INTEGER,
+                        tubeNo: Number.isFinite(tubeNo)
+                            ? tubeNo
+                            : Number.MAX_SAFE_INTEGER,
                         localNo: Number.isFinite(localNo)
                             ? localNo
                             : Number.MAX_SAFE_INTEGER,
@@ -184,6 +233,25 @@ export function createSplitterRouting(ctx) {
             });
 
             fibers.sort((a, b) => {
+                const aPreferred =
+                    Number.isFinite(preferredCableId) &&
+                    preferredCableId > 0 &&
+                    a.cableId === preferredCableId &&
+                    preferredTubeNo &&
+                    preferredLocalNo &&
+                    a.tubeNo === preferredTubeNo &&
+                    a.localNo === preferredLocalNo;
+                const bPreferred =
+                    Number.isFinite(preferredCableId) &&
+                    preferredCableId > 0 &&
+                    b.cableId === preferredCableId &&
+                    preferredTubeNo &&
+                    preferredLocalNo &&
+                    b.tubeNo === preferredTubeNo &&
+                    b.localNo === preferredLocalNo;
+                if (aPreferred !== bPreferred) {
+                    return aPreferred ? -1 : 1;
+                }
                 if (a.tubeNo !== b.tubeNo) {
                     return a.tubeNo - b.tubeNo;
                 }
@@ -617,7 +685,7 @@ export function createSplitterRouting(ctx) {
             });
             return;
         }
-        const preferredCableId = getSplitterInputFiberCableId(splitter);
+        const preferredInputContext = getSplitterInputFiberContext(splitter);
 
         const reopenData = ctx.getCabinetReopenData?.();
         const cabinetModal = document.getElementById("cabinet-modal");
@@ -735,7 +803,9 @@ export function createSplitterRouting(ctx) {
             });
 
             const reuseFiberMap = pickReusableFibersForOutputs(selected, {
-                preferredCableId,
+                preferredCableId: preferredInputContext?.cableId || null,
+                preferredTubeNo: preferredInputContext?.tubeNo || null,
+                preferredLocalNo: preferredInputContext?.localNo || null,
             });
             const outputsNeedingRoute = selected.filter(
                 (item) => !reuseFiberMap.has(Number(item?.portId)),
