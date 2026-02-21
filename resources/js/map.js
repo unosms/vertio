@@ -18721,31 +18721,61 @@ async function openContinueCableSetup(kind, asset) {
         const sortedCandidates = sortFibersForTransition(
             ensureLocalFiberNumbers(transitionSpliceCandidates),
         );
-        const sourceCandidatesByTube = new Map();
+        const droppedSourceIds = getDropSelectedSet();
+        const droppedSourceBySlot = new Map();
+        ensureLocalFiberNumbers(getSelectedCableFibers())
+            .filter((fiber) => droppedSourceIds.has(Number(fiber?.id)))
+            .forEach((fiber) => {
+                const tubeNo = getFiberTubeNo(fiber);
+                const coreNo = getFiberTubeLocalCoreNo(fiber);
+                if (
+                    !tubeNo ||
+                    !coreNo ||
+                    tubeNo < 1 ||
+                    coreNo < 1 ||
+                    tubeNo > sourceSpec.tubeCount ||
+                    coreNo > sourceSpec.coresPerTube
+                ) {
+                    return;
+                }
+                const slotKey = getDestSlotKey(tubeNo, coreNo);
+                if (!droppedSourceBySlot.has(slotKey)) {
+                    droppedSourceBySlot.set(slotKey, fiber);
+                }
+            });
+
+        const sourceCandidatesBySlot = new Map();
         let sourceOverflow = 0;
         sortedCandidates.forEach((fiber) => {
             const tubeNo = getFiberTubeNo(fiber);
-            if (!tubeNo || tubeNo < 1 || tubeNo > sourceSpec.tubeCount) {
+            const coreNo = getFiberTubeLocalCoreNo(fiber);
+            if (
+                !tubeNo ||
+                !coreNo ||
+                tubeNo < 1 ||
+                coreNo < 1 ||
+                tubeNo > sourceSpec.tubeCount ||
+                coreNo > sourceSpec.coresPerTube
+            ) {
                 sourceOverflow += 1;
                 return;
             }
-            if (!sourceCandidatesByTube.has(tubeNo)) {
-                sourceCandidatesByTube.set(tubeNo, []);
+            const slotKey = getDestSlotKey(tubeNo, coreNo);
+            if (sourceCandidatesBySlot.has(slotKey)) {
+                sourceOverflow += 1;
+                return;
             }
-            sourceCandidatesByTube.get(tubeNo).push(fiber);
+            sourceCandidatesBySlot.set(slotKey, fiber);
         });
         transitionSourceSlots = sourceSlots.map((slot) => {
-            const bucket = sourceCandidatesByTube.get(slot.tubeNo) || [];
-            const fiber = bucket.length ? bucket.shift() : null;
+            const slotKey = getDestSlotKey(slot.tubeNo, slot.coreNo);
+            const fiber = sourceCandidatesBySlot.get(slotKey) || null;
+            const droppedFiber = !fiber ? droppedSourceBySlot.get(slotKey) : null;
             return {
                 ...slot,
                 fiber: fiber || null,
+                droppedFiber: droppedFiber || null,
             };
-        });
-        sourceCandidatesByTube.forEach((bucket) => {
-            if (bucket.length) {
-                sourceOverflow += bucket.length;
-            }
         });
         transitionSourceOverflowCount = sourceOverflow;
         pruneTransitionCoreMap();
@@ -18770,12 +18800,18 @@ async function openContinueCableSetup(kind, asset) {
                     const rows = slots
                         .map((slot) => {
                             const sourceId = parsePositiveInt(slot?.fiber?.id);
+                            const droppedId = parsePositiveInt(
+                                slot?.droppedFiber?.id,
+                            );
+                            const isDropped = !sourceId && !!droppedId;
                             const sourceTubeNo = parsePositiveTubeNo(slot?.tubeNo);
                             const sourceAllowed =
                                 !!sourceId &&
                                 isSourceTubeAllowedByPin(sourceTubeNo);
                             const coreInfo = sourceId
                                 ? getCoreTokenData(slot.fiber)
+                                : isDropped
+                                  ? getCoreTokenData(slot.droppedFiber)
                                 : {
                                       colorLabel: getCoreSwatchByNumber(slot.coreNo)
                                           .label,
@@ -18786,9 +18822,14 @@ async function openContinueCableSetup(kind, asset) {
                                 ? formatFiberOptionText(slot.fiber, {
                                       includeCable: true,
                                   })
+                                : isDropped
+                                  ? "Dropped"
                                 : "Empty source slot";
                             const displayCoreNo = sourceId
                                 ? getFiberTubeLocalCoreNo(slot.fiber) || slot.coreNo
+                                : isDropped
+                                  ? getFiberTubeLocalCoreNo(slot.droppedFiber) ||
+                                    slot.coreNo
                                 : slot.coreNo;
                             const handleAttrs = sourceId
                                 ? `${sourceAllowed ? 'draggable="true"' : 'draggable="false" aria-disabled="true"'} data-transition-source-id="${sourceId}" data-transition-source-tube="${sourceTubeNo || ""}" data-transition-core-color="${escapeHtml(
@@ -18797,7 +18838,11 @@ async function openContinueCableSetup(kind, asset) {
                                 : "disabled";
                             return `
                               <div class="continue-transition-core-row${
-                                  sourceId ? "" : " is-empty"
+                                  sourceId
+                                      ? ""
+                                      : isDropped
+                                        ? " is-dropped"
+                                        : " is-empty"
                               }">
                                 <div class="continue-transition-core-line" style="--core-color:${escapeHtml(
                                     coreInfo.colorValue,
