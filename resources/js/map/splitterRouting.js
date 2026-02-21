@@ -85,6 +85,152 @@ export function createSplitterRouting(ctx) {
         return null;
     }
 
+    function buildSplitterPortIndex() {
+        const byPortId = new Map();
+        const inputPortBySplitterId = new Map();
+        const closures =
+            typeof ctx.getCabinetClosures === "function"
+                ? ctx.getCabinetClosures()
+                : [];
+        (closures || []).forEach((closure) => {
+            (closure?.splitters || []).forEach((splitter) => {
+                const splitterId = Number(splitter?.id);
+                if (!Number.isFinite(splitterId) || splitterId <= 0) {
+                    return;
+                }
+                (splitter?.ports || []).forEach((port) => {
+                    const portId = Number(port?.id);
+                    const portNo = Number(port?.port_no);
+                    if (!Number.isFinite(portId) || portId <= 0) {
+                        return;
+                    }
+                    byPortId.set(portId, {
+                        splitterId,
+                        portNo: Number.isFinite(portNo) ? portNo : null,
+                    });
+                    if (portNo === 0) {
+                        inputPortBySplitterId.set(splitterId, portId);
+                    }
+                });
+            });
+        });
+        return { byPortId, inputPortBySplitterId };
+    }
+
+    function getPortPeers(type, id) {
+        const normalizedType = normalizeAssetType(type);
+        const portId = Number(id);
+        if (!normalizedType || !Number.isFinite(portId) || portId <= 0) {
+            return [];
+        }
+
+        const peers = [];
+        if (typeof ctx.getConnectionsForPort === "function") {
+            const refs = ctx.getConnectionsForPort(normalizedType, portId) || [];
+            refs.forEach((ref) => {
+                const peerType = normalizeAssetType(ref?.otherType);
+                const peerId = Number(ref?.otherId);
+                if (peerType && Number.isFinite(peerId) && peerId > 0) {
+                    peers.push({ type: peerType, id: peerId });
+                }
+            });
+            if (peers.length) {
+                return peers;
+            }
+        }
+
+        if (typeof ctx.findConnectionForPort !== "function") {
+            return peers;
+        }
+        const connection = ctx.findConnectionForPort(normalizedType, portId);
+        if (!connection) {
+            return peers;
+        }
+        const aType = normalizeAssetType(connection?.a_type);
+        const bType = normalizeAssetType(connection?.b_type);
+        const aId = Number(connection?.a_id);
+        const bId = Number(connection?.b_id);
+        if (aType === normalizedType && aId === portId && bType && bId > 0) {
+            peers.push({ type: bType, id: bId });
+        } else if (
+            bType === normalizedType &&
+            bId === portId &&
+            aType &&
+            aId > 0
+        ) {
+            peers.push({ type: aType, id: aId });
+        }
+        return peers;
+    }
+
+    function resolveRootSourceFiberIdFromSplitterInput(inputPortId, portIndex) {
+        let currentInputPortId = Number(inputPortId);
+        if (!Number.isFinite(currentInputPortId) || currentInputPortId <= 0) {
+            return null;
+        }
+        const visitedInputPorts = new Set();
+        const visitedFibers = new Set();
+
+        while (
+            Number.isFinite(currentInputPortId) &&
+            currentInputPortId > 0 &&
+            !visitedInputPorts.has(currentInputPortId)
+        ) {
+            visitedInputPorts.add(currentInputPortId);
+            const inputPeers = getPortPeers("SPLITTER_PORT", currentInputPortId);
+            const inputFiber = inputPeers.find(
+                (peer) => normalizeAssetType(peer?.type) === "FIBER",
+            );
+            const fiberId = Number(inputFiber?.id);
+            if (!Number.isFinite(fiberId) || fiberId <= 0) {
+                return null;
+            }
+            if (visitedFibers.has(fiberId)) {
+                return fiberId;
+            }
+            visitedFibers.add(fiberId);
+
+            const fiberPeers = getPortPeers("FIBER", fiberId);
+            const upstreamOutputPort = fiberPeers.find((peer) => {
+                if (normalizeAssetType(peer?.type) !== "SPLITTER_PORT") {
+                    return false;
+                }
+                const splitterPortId = Number(peer?.id);
+                if (
+                    !Number.isFinite(splitterPortId) ||
+                    splitterPortId <= 0 ||
+                    splitterPortId === currentInputPortId
+                ) {
+                    return false;
+                }
+                const portMeta = portIndex?.byPortId?.get(splitterPortId);
+                return (
+                    !!portMeta &&
+                    Number.isFinite(Number(portMeta?.portNo)) &&
+                    Number(portMeta.portNo) > 0
+                );
+            });
+
+            if (!upstreamOutputPort) {
+                return fiberId;
+            }
+
+            const upstreamMeta = portIndex?.byPortId?.get(
+                Number(upstreamOutputPort.id),
+            );
+            const upstreamSplitterId = Number(upstreamMeta?.splitterId);
+            const upstreamInputPortId = Number(
+                portIndex?.inputPortBySplitterId?.get(upstreamSplitterId),
+            );
+            if (!Number.isFinite(upstreamInputPortId) || upstreamInputPortId <= 0) {
+                return fiberId;
+            }
+            currentInputPortId = upstreamInputPortId;
+        }
+
+        return null;
+    }
+
     function getSplitterInputFiberContext(splitter) {
         const inputPort = (splitter?.ports || []).find(
             (port) => Number(port?.port_no) === 0,
@@ -93,20 +239,15 @@ export function createSplitterRouting(ctx) {
         if (
             !Number.isFinite(inputPortId) ||
             inputPortId <= 0 ||
-            typeof ctx.findConnectionForPort !== "function"
+            (typeof ctx.getConnectionsForPort !== "function" &&
+                typeof ctx.findConnectionForPort !== "function")
         ) {
             return null;
         }
-        const conn = ctx.findConnectionForPort("SPLITTER_PORT", inputPortId);
-        if (!conn) {
-            return null;
-        }
-        let sourceFiberId = null;
-        if (normalizeAssetType(conn?.a_type) === "FIBER") {
-            sourceFiberId = Number(conn?.a_id);
-        } else if (normalizeAssetType(conn?.b_type) === "FIBER") {
-            sourceFiberId = Number(conn?.b_id);
-        }
+        const portIndex = buildSplitterPortIndex();
+        const sourceFiberId =
+            resolveRootSourceFiberIdFromSplitterInput(inputPortId, portIndex) ||
+            null;
         if (!Number.isFinite(sourceFiberId) || sourceFiberId <= 0) {
             return null;
         }

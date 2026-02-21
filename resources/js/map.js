@@ -575,6 +575,7 @@ const splitterRouting = createSplitterRouting({
     getCabinetCables,
     getSplitterOutputPorts,
     isPortConnected,
+    getConnectionsForPort,
     findConnectionForPort,
     canAcceptConnection,
     parsePercentFromNote,
