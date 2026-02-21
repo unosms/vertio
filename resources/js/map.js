@@ -17579,6 +17579,10 @@ function getAvailableDropFibersForContinuation(cable, closures) {
         return [];
     }
     const assigned = getAssignedFiberIds(closures || []);
+    const fullCableFibers = Array.isArray(cable?.fibers) ? cable.fibers : [];
+    const stableLocalMap = buildFiberLocalNumberMapFromCables([
+        { fibers: fullCableFibers },
+    ]);
     const fibers = (cable.fibers || [])
         .filter((fiber) => {
             const fiberId = Number(fiber?.id);
@@ -17605,11 +17609,19 @@ function getAvailableDropFibersForContinuation(cable, closures) {
             }
             return true;
         })
-        .map((fiber) => ({
-            ...fiber,
-            cable_id: cable.id,
-            cable_name: cable.name || formatCableFallbackName(cable.id),
-        }));
+        .map((fiber) => {
+            const fiberId = Number(fiber?.id);
+            const stableLocalNo = Number(stableLocalMap.get(fiberId));
+            const normalized = {
+                ...fiber,
+                cable_id: cable.id,
+                cable_name: cable.name || formatCableFallbackName(cable.id),
+            };
+            if (Number.isFinite(stableLocalNo) && stableLocalNo > 0) {
+                normalized.local_no = stableLocalNo;
+            }
+            return normalized;
+        });
     ensureLocalFiberNumbers(fibers);
     return fibers;
 }
