@@ -18721,14 +18721,33 @@ async function openContinueCableSetup(kind, asset) {
         const sortedCandidates = sortFibersForTransition(
             ensureLocalFiberNumbers(transitionSpliceCandidates),
         );
-        transitionSourceOverflowCount = Math.max(
-            0,
-            sortedCandidates.length - sourceSlots.length,
-        );
-        transitionSourceSlots = sourceSlots.map((slot, index) => ({
-            ...slot,
-            fiber: sortedCandidates[index] || null,
-        }));
+        const sourceCandidatesByTube = new Map();
+        let sourceOverflow = 0;
+        sortedCandidates.forEach((fiber) => {
+            const tubeNo = getFiberTubeNo(fiber);
+            if (!tubeNo || tubeNo < 1 || tubeNo > sourceSpec.tubeCount) {
+                sourceOverflow += 1;
+                return;
+            }
+            if (!sourceCandidatesByTube.has(tubeNo)) {
+                sourceCandidatesByTube.set(tubeNo, []);
+            }
+            sourceCandidatesByTube.get(tubeNo).push(fiber);
+        });
+        transitionSourceSlots = sourceSlots.map((slot) => {
+            const bucket = sourceCandidatesByTube.get(slot.tubeNo) || [];
+            const fiber = bucket.length ? bucket.shift() : null;
+            return {
+                ...slot,
+                fiber: fiber || null,
+            };
+        });
+        sourceCandidatesByTube.forEach((bucket) => {
+            if (bucket.length) {
+                sourceOverflow += bucket.length;
+            }
+        });
+        transitionSourceOverflowCount = sourceOverflow;
         pruneTransitionCoreMap();
 
         const renderSourceMarkup = () => {
@@ -18768,6 +18787,9 @@ async function openContinueCableSetup(kind, asset) {
                                       includeCable: true,
                                   })
                                 : "Empty source slot";
+                            const displayCoreNo = sourceId
+                                ? getFiberTubeLocalCoreNo(slot.fiber) || slot.coreNo
+                                : slot.coreNo;
                             const handleAttrs = sourceId
                                 ? `${sourceAllowed ? 'draggable="true"' : 'draggable="false" aria-disabled="true"'} data-transition-source-id="${sourceId}" data-transition-source-tube="${sourceTubeNo || ""}" data-transition-core-color="${escapeHtml(
                                       coreInfo.colorValue,
@@ -18781,7 +18803,7 @@ async function openContinueCableSetup(kind, asset) {
                                     coreInfo.colorValue,
                                 )}">
                                   <span class="continue-transition-core-text">${escapeHtml(
-                                      `Core ${slot.coreNo} [${coreInfo.colorLabel}]`,
+                                      `Core ${displayCoreNo} [${coreInfo.colorLabel}]`,
                                   )}</span>
                                   <span class="continue-transition-core-meta">${escapeHtml(
                                       sourceMeta,
