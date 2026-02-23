@@ -96,6 +96,7 @@ import { createPinImageData, PIN_ICONS, withAlpha } from "./map/pins.js";
 import { initAssetSearch, initLocationSearch } from "./map/search.js";
 import { createApi, resolveApiUrl } from "./map/api.js";
 import { createSplitterRouting } from "./map/splitterRouting.js";
+import { resolveContinuationDropFiberIds } from "./map/continueDrop.js";
 import { buildMetaLine, escapeHtml } from "./map/utils.js";
 
 let tool = null; // 'site'|'manhole'|'building'|'cable'|'connect-ports'
@@ -2870,6 +2871,11 @@ function initToolShortcuts() {
         if (key === "b") {
             event.preventDefault();
             toggleTool("building");
+            return;
+        }
+        if (key === "e" || key === "a") {
+            event.preventDefault();
+            setActiveSidebarTool("edit");
             return;
         }
         if (key === "c") {
@@ -17657,6 +17663,10 @@ function buildContinueFiberPickerMarkup(fibers, selectedFiberIds = [], options =
                 .map((fiber) => {
                     const fiberId = Number(fiber.id);
                     const checked = selectedSet.has(fiberId) ? " checked" : "";
+                    const fiberTubeNo = parsePositiveTubeNo(
+                        fiber?.tube_no ?? fiber?.tubeNo ?? fiber?.tube,
+                    );
+                    const fiberCoreNo = getFiberTubeLocalCoreNo(fiber);
                     const core = getCoreTokenData(fiber);
                     const searchText = `${group.tubeNo ?? ""} ${tubeData.colorLabel} ${core.text} ${core.colorLabel}`
                         .toLowerCase()
@@ -17665,7 +17675,7 @@ function buildContinueFiberPickerMarkup(fibers, selectedFiberIds = [], options =
                       <label class="continue-core-picker__item" ${itemAttr} data-search="${escapeHtml(searchText)}">
                         <input type="checkbox" ${coreAttr} ${coreTubeAttr}="${escapeHtml(
                             tubeKey,
-                        )}" value="${fiberId}"${checked} />
+                        )}" data-${prefix}-fiber-id="${fiberId}" data-${prefix}-fiber-tube="${fiberTubeNo || ""}" data-${prefix}-fiber-core="${fiberCoreNo || ""}" value="${fiberId}"${checked} />
                         <span class="continue-core-picker__item-token">${renderCoreToken(fiber)}</span>
                       </label>
                     `;
@@ -17726,10 +17736,28 @@ function createFiberPickerController(options = {}) {
     };
     const coreTubeAttr = `data-${prefix}-core-tube`;
     const tubeCountAttr = `data-${prefix}-tube-count`;
+    const coreFiberIdAttr = `data-${prefix}-fiber-id`;
+    const coreFiberTubeAttr = `data-${prefix}-fiber-tube`;
+    const coreFiberCoreAttr = `data-${prefix}-fiber-core`;
+
+    const readSelectedFiberRows = () =>
+        Array.from(list?.querySelectorAll(`${selectors.core}:checked`) || [])
+            .map((input) => ({
+                id: parsePositiveInt(
+                    input.getAttribute(coreFiberIdAttr) ?? input.value,
+                ),
+                tubeNo: parsePositiveTubeNo(
+                    input.getAttribute(coreFiberTubeAttr),
+                ),
+                coreNo: parsePositiveInt(
+                    input.getAttribute(coreFiberCoreAttr),
+                ),
+            }))
+            .filter((row) => Number.isFinite(row?.id) && row.id > 0);
 
     const readSelectedFiberIds = () =>
-        Array.from(list?.querySelectorAll(`${selectors.core}:checked`) || [])
-            .map((input) => Number(input.value))
+        readSelectedFiberRows()
+            .map((row) => row.id)
             .filter((id) => Number.isFinite(id) && id > 0);
 
     const applyFilter = () => {
@@ -17895,6 +17923,7 @@ function createFiberPickerController(options = {}) {
 
     return {
         readSelectedFiberIds,
+        readSelectedFiberRows,
         applyFilter,
         syncCount,
         setMarkup,
@@ -19469,12 +19498,30 @@ async function openContinueCableSetup(kind, asset) {
                     });
                     return;
                 }
-                const selectedFiberIds = dropPickerController.readSelectedFiberIds();
-                if (!selectedFiberIds.length) {
+                const selectedFiberRows =
+                    dropPickerController.readSelectedFiberRows();
+                if (!selectedFiberRows.length) {
                     await showAlert("Select at least one core to drop.", {
                         title: "Missing cores",
                         tone: "info",
                     });
+                    return;
+                }
+                const dropCandidateFibers = ensureLocalFiberNumbers(
+                    getSelectedCableFibers(),
+                );
+                const resolvedDropFiberIds = resolveContinuationDropFiberIds(
+                    selectedFiberRows,
+                    dropCandidateFibers,
+                );
+                if (!resolvedDropFiberIds.length) {
+                    await showAlert(
+                        "Could not resolve selected cores. Please re-select cores and try again.",
+                        {
+                            title: "Missing cores",
+                            tone: "danger",
+                        },
+                    );
                     return;
                 }
                 const closure = closures.find(
@@ -19485,7 +19532,7 @@ async function openContinueCableSetup(kind, asset) {
                     closureLabel: closure
                         ? formatClosureLabel(closure)
                         : `Box ${closureId}`,
-                    fiberIds: Array.from(new Set(selectedFiberIds)),
+                    fiberIds: Array.from(new Set(resolvedDropFiberIds)),
                 };
             }
 
