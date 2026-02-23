@@ -96,6 +96,7 @@ import { createPinImageData, PIN_ICONS, withAlpha } from "./map/pins.js";
 import { initAssetSearch, initLocationSearch } from "./map/search.js";
 import { createApi, resolveApiUrl } from "./map/api.js";
 import { createSplitterRouting } from "./map/splitterRouting.js";
+import { buildClosureFiberViewBuckets } from "./map/closureFiberViews.js";
 import { resolveContinuationDropFiberIds } from "./map/continueDrop.js";
 import { buildMetaLine, escapeHtml } from "./map/utils.js";
 
@@ -6384,11 +6385,56 @@ function bindCabinetPanelActions(container, site) {
 
 }
 
+function applyClosureFiberView(viewsPanel, viewKey) {
+    if (!viewsPanel) {
+        return;
+    }
+    const normalizedView = String(viewKey || "spliced").toLowerCase();
+    viewsPanel.dataset.activeView = normalizedView;
+
+    viewsPanel
+        .querySelectorAll("[data-closure-fiber-view-tab]")
+        .forEach((tabBtn) => {
+            const key = String(
+                tabBtn.getAttribute("data-closure-fiber-view-tab") || "",
+            ).toLowerCase();
+            const active = key === normalizedView;
+            tabBtn.classList.toggle("is-active", active);
+            tabBtn.setAttribute("aria-selected", active ? "true" : "false");
+        });
+
+    let visibleRows = 0;
+    viewsPanel.querySelectorAll("[data-closure-fiber-row]").forEach((row) => {
+        const rawViews = String(row.getAttribute("data-views") || "");
+        const rowViews = rawViews
+            .split(",")
+            .map((item) => item.trim().toLowerCase())
+            .filter(Boolean);
+        const visible = rowViews.includes(normalizedView);
+        row.hidden = !visible;
+        if (visible) {
+            visibleRows += 1;
+        }
+    });
+
+    viewsPanel
+        .querySelectorAll("[data-closure-fiber-empty-state]")
+        .forEach((emptyState) => {
+            const stateView = String(
+                emptyState.getAttribute("data-view") || "",
+            ).toLowerCase();
+            emptyState.hidden = stateView !== normalizedView || visibleRows > 0;
+        });
+}
+
 function bindCabinetCollapseActions(container) {
     if (!container || container.dataset.cabinetCollapseBound) {
         return;
     }
     container.dataset.cabinetCollapseBound = "true";
+    container.querySelectorAll("[data-closure-fiber-views]").forEach((panel) => {
+        applyClosureFiberView(panel, panel.dataset.activeView || "spliced");
+    });
     container.addEventListener("click", (event) => {
         const sectionBtn = event.target.closest("[data-cabinet-section-toggle]");
         if (sectionBtn) {
@@ -6404,6 +6450,21 @@ function bindCabinetCollapseActions(container) {
                 "aria-expanded",
                 expanded ? "true" : "false",
             );
+            schedulePortWireRender();
+            return;
+        }
+        const fiberViewBtn = event.target.closest("[data-closure-fiber-view-tab]");
+        if (fiberViewBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            const panel = fiberViewBtn.closest("[data-closure-fiber-views]");
+            if (!panel) {
+                return;
+            }
+            const nextView = fiberViewBtn.getAttribute(
+                "data-closure-fiber-view-tab",
+            );
+            applyClosureFiberView(panel, nextView);
             schedulePortWireRender();
             return;
         }
@@ -7632,6 +7693,7 @@ function buildClosureSplitterPortLookup(closures = []) {
         const closureLabel = formatClosureLabel(closure);
         (closure?.splitters || []).forEach((splitter) => {
             const ratio = splitter?.ratio || "";
+            const splitterId = Number(splitter?.id);
             (splitter?.ports || []).forEach((port) => {
                 const id = Number(port?.id);
                 if (!Number.isFinite(id) || id < 1) {
@@ -7640,6 +7702,8 @@ function buildClosureSplitterPortLookup(closures = []) {
                 lookup.set(id, {
                     closureLabel,
                     ratio,
+                    splitterId: Number.isFinite(splitterId) ? splitterId : null,
+                    inPortLabel: splitter?.in_port_label || "IN",
                     portNo: Number(port?.port_no),
                 });
             });
@@ -7827,6 +7891,296 @@ function renderClosureSpliceStudioMarkup(closure, closures = [], cables = []) {
     `;
 }
 
+function renderClosureFiberPortCell(fiber, closureId) {
+    const label = formatFiberLabel(fiber);
+    const core = getCoreTokenData(fiber);
+    const swatch = core.colorValue;
+    const status = isFiberBusy(fiber.id) ? "used" : "free";
+    const coreNo = getFiberDisplayNumber(fiber);
+    const powerInfo = getFiberPowerDisplay(fiber.id);
+    const powerText = powerInfo?.powerValue ? `${powerInfo.powerValue}%` : "100%";
+    const powerTitle = powerInfo?.title || "Power: 100%";
+    const resolvedClosureId = Number.isFinite(Number(closureId))
+        ? Number(closureId)
+        : getFiberClosureId(fiber);
+    const closureAttr = resolvedClosureId
+        ? ` data-closure-id="${resolvedClosureId}"`
+        : "";
+    const basePortTitle = powerInfo
+        ? `${label} | ${powerTitle}`
+        : label;
+    return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}" title="${escapeHtml(basePortTitle)}"><span class="port-num">${coreNo}</span><span class="port-power">${escapeHtml(powerText)}</span></div>`;
+}
+
+function buildClosureSplitterById(closure) {
+    const lookup = new Map();
+    (closure?.splitters || []).forEach((splitter) => {
+        const splitterId = Number(splitter?.id);
+        if (!Number.isFinite(splitterId) || splitterId < 1) {
+            return;
+        }
+        lookup.set(splitterId, splitter);
+    });
+    return lookup;
+}
+
+function formatClosureFiberSpliceTargets(spliceRefs, fiberLookup) {
+    const seen = new Set();
+    const targets = [];
+    (spliceRefs || []).forEach((ref) => {
+        const otherId = Number(ref?.otherId);
+        if (!Number.isFinite(otherId) || otherId < 1) {
+            return;
+        }
+        const peerFiber = fiberLookup.get(otherId) || null;
+        const conn = getConnectionById(Number(ref?.id));
+        const note = String(conn?.note || "").trim();
+        let label = peerFiber
+            ? formatFiberOptionText(peerFiber, { includeCable: true })
+            : formatEndpointLabel("FIBER", otherId, null);
+        if (peerFiber?.closure_name) {
+            label += ` | ${peerFiber.closure_name}`;
+        }
+        if (note) {
+            label += ` | ${note}`;
+        }
+        if (!seen.has(label)) {
+            seen.add(label);
+            targets.push(label);
+        }
+    });
+    return targets;
+}
+
+function summarizeClosureSplitterOutputs(splitter) {
+    const outputs = getSplitterOutputPorts(splitter);
+    if (!outputs.length) {
+        return "Outputs: none";
+    }
+    const items = outputs.map((port) => {
+        const details = getPortCustomerDetails(port);
+        const portLabel = `Out ${port.port_no}`;
+        return details
+            ? `${portLabel}->${details.display}`
+            : `${portLabel}->Empty`;
+    });
+    const maxItems = 8;
+    const visibleItems = items.slice(0, maxItems);
+    if (items.length > maxItems) {
+        visibleItems.push(`+${items.length - maxItems} more`);
+    }
+    return `Outputs: ${visibleItems.join(", ")}`;
+}
+
+function formatClosureFiberSplitTargets(
+    splitRefs,
+    splitterPortLookup,
+    splitterById,
+) {
+    const seen = new Set();
+    const targets = [];
+    (splitRefs || []).forEach((ref) => {
+        const otherId = Number(ref?.otherId);
+        if (!Number.isFinite(otherId) || otherId < 1) {
+            return;
+        }
+        const portInfo = splitterPortLookup.get(otherId) || null;
+        const splitterId = Number(portInfo?.splitterId);
+        const splitter = splitterById.get(splitterId) || null;
+        const ratio = splitter?.ratio || portInfo?.ratio || "";
+        const splitterLabel =
+            Number.isFinite(splitterId) && splitterId > 0
+                ? `Splitter #${splitterId}${ratio ? ` (${ratio})` : ""}`
+                : ratio
+                  ? `Splitter (${ratio})`
+                  : "Splitter";
+        const portLabel = Number.isFinite(portInfo?.portNo)
+            ? portInfo.portNo === 0
+                ? portInfo?.inPortLabel || splitter?.in_port_label || "IN"
+                : `Port ${portInfo.portNo}`
+            : `Port ${otherId}`;
+        const outputSummary = splitter
+            ? summarizeClosureSplitterOutputs(splitter)
+            : "";
+        const conn = getConnectionById(Number(ref?.id));
+        const note = String(conn?.note || "").trim();
+        const parts = [`${splitterLabel} | Link: ${portLabel}`];
+        if (outputSummary) {
+            parts.push(outputSummary);
+        }
+        if (note) {
+            parts.push(`Note: ${note}`);
+        }
+        const label = parts.join(" | ");
+        if (!seen.has(label)) {
+            seen.add(label);
+            targets.push(label);
+        }
+    });
+    return targets;
+}
+
+function buildClosureFiberRowsForViews(closure, fibers = []) {
+    const localFibers = ensureLocalFiberNumbers(
+        (fibers || []).map((fiber) => ({
+            ...fiber,
+            cable_name:
+                fiber?.cable_name ||
+                (fiber?.cable_id
+                    ? formatCableFallbackName(fiber.cable_id)
+                    : "Cable"),
+        })),
+    );
+    const orderedFibers = groupFibersByCableTube(localFibers).flatMap(
+        (group) => group.fibers,
+    );
+    const refsByFiberId = new Map();
+    orderedFibers.forEach((fiber) => {
+        const fiberId = Number(fiber?.id);
+        if (!Number.isFinite(fiberId) || fiberId < 1) {
+            return;
+        }
+        refsByFiberId.set(fiberId, getFiberConnections(fiberId));
+    });
+
+    const buckets = buildClosureFiberViewBuckets(orderedFibers, refsByFiberId);
+    const closures = getCabinetClosures();
+    const cables = getCabinetCables();
+    const fiberLookup = buildClosureFiberLookup(closures, cables);
+    const splitterPortLookup = buildClosureSplitterPortLookup(closures);
+    const splitterById = buildClosureSplitterById(closure);
+    const rows = buckets.rows
+        .filter((row) => row.views.length > 0)
+        .map((row) => {
+            const tubeData = getTubeTokenData(
+                row.fiber?.tube_no ?? row.fiber?.tubeNo ?? "-",
+            );
+            const coreData = getCoreTokenData(row.fiber);
+            const spliceTargets = formatClosureFiberSpliceTargets(
+                row.spliceRefs,
+                fiberLookup,
+            );
+            const splitTargets = formatClosureFiberSplitTargets(
+                row.splitRefs,
+                splitterPortLookup,
+                splitterById,
+            );
+            return {
+                ...row,
+                tubeData,
+                coreData,
+                spliceTargets,
+                splitTargets,
+            };
+        });
+    return {
+        rows,
+        counts: buckets.counts,
+    };
+}
+
+function renderClosureFiberViews(closure, fibers = []) {
+    const activeView = "spliced";
+    const tabs = [
+        { key: "spliced", label: "Spliced" },
+        { key: "split", label: "Split" },
+        { key: "empty", label: "Empty" },
+    ];
+    if (!Array.isArray(fibers) || !fibers.length) {
+        return '<div class="small">No fibers assigned yet.</div>';
+    }
+
+    const { rows, counts } = buildClosureFiberRowsForViews(closure, fibers);
+    const tabsHtml = tabs
+        .map((tab) => {
+            const count = Number(counts?.[tab.key] || 0);
+            const isActive = tab.key === activeView;
+            return `<button class="closure-core-tabs__btn${isActive ? " is-active" : ""}" type="button" role="tab" aria-selected="${isActive ? "true" : "false"}" data-closure-fiber-view-tab="${tab.key}">${escapeHtml(tab.label)} (${count})</button>`;
+        })
+        .join("");
+
+    const emptyMessages = {
+        spliced: "No spliced cores in this box.",
+        split: "No split cores in this box.",
+        empty: "No empty cores in this box.",
+    };
+    const emptyStatesHtml = tabs
+        .map((tab) => {
+            const show = tab.key === activeView && Number(counts?.[tab.key] || 0) === 0;
+            return `<div class="small closure-core-views__empty" data-closure-fiber-empty-state data-view="${tab.key}"${show ? "" : " hidden"}>${escapeHtml(emptyMessages[tab.key])}</div>`;
+        })
+        .join("");
+
+    const rowsHtml = rows
+        .map((row) => {
+            const viewsAttr = row.views.join(",");
+            const isVisible = row.views.includes(activeView);
+            const badges = [
+                row.views.includes("spliced")
+                    ? '<span class="closure-core-status closure-core-status--spliced">Spliced</span>'
+                    : "",
+                row.views.includes("split")
+                    ? '<span class="closure-core-status closure-core-status--split">Split</span>'
+                    : "",
+                row.views.includes("empty")
+                    ? '<span class="closure-core-status closure-core-status--empty">Empty</span>'
+                    : "",
+            ]
+                .filter(Boolean)
+                .join("");
+            const spliceLine = row.spliceTargets.length
+                ? `<div class="small"><b>Splice target:</b> ${escapeHtml(row.spliceTargets.join(" ; "))}</div>`
+                : "";
+            const splitLine = row.splitTargets.length
+                ? `<div class="small"><b>Splitter:</b> ${escapeHtml(row.splitTargets.join(" ; "))}</div>`
+                : "";
+            const emptyLine = row.views.includes("empty")
+                ? '<div class="small"><b>Status:</b> No splice/split link.</div>'
+                : "";
+            const detailsHtml =
+                spliceLine || splitLine || emptyLine
+                    ? `${spliceLine}${splitLine}${emptyLine}`
+                    : '<div class="small"><b>Status:</b> Used outside splice/split.</div>';
+            return `
+              <article class="closure-core-row" data-closure-fiber-row data-views="${escapeHtml(
+                  viewsAttr,
+              )}"${isVisible ? "" : " hidden"}>
+                <div class="closure-core-row__port">
+                  ${renderClosureFiberPortCell(row.fiber, closure.id)}
+                </div>
+                <div class="closure-core-row__body">
+                  <div class="closure-core-row__top">
+                    <div class="closure-core-row__tokens">
+                      ${renderTubeToken(row.fiber?.tube_no ?? row.fiber?.tubeNo ?? "-", {
+                          compact: true,
+                      })}
+                      ${renderCoreToken(row.fiber, { compact: true })}
+                    </div>
+                    <div class="closure-core-row__badges">${badges}</div>
+                  </div>
+                  <div class="small"><b>Color:</b> ${escapeHtml(
+                      row.coreData.colorLabel,
+                  )}</div>
+                  ${detailsHtml}
+                </div>
+              </article>
+            `;
+        })
+        .join("");
+
+    return `
+      <div class="closure-core-views" data-closure-fiber-views data-active-view="${activeView}">
+        <div class="closure-core-tabs" role="tablist" aria-label="Core filters">
+          ${tabsHtml}
+        </div>
+        <div class="closure-core-views__list">
+          ${rowsHtml}
+          ${emptyStatesHtml}
+        </div>
+      </div>
+    `;
+}
+
 function renderClosureCabinetCard(closure, labels) {
     const fibers = closure.fibers || [];
     const freeFiberCount = fibers.filter((fiber) => !isFiberBusy(fiber.id)).length;
@@ -7834,31 +8188,7 @@ function renderClosureCabinetCard(closure, labels) {
     const isCustomerBox = ["FCB", "FCSB"].includes(
         String(typeInfo?.value || closure?.type || "").toUpperCase(),
     );
-    const fiberGroups = groupFibersByCableTube(fibers);
-    const closureFiberSortGroup = `closure-${closure.id}-fibers`;
-    const toSortToken = (value) =>
-        String(value ?? "")
-            .toLowerCase()
-            .replace(/[^a-z0-9_-]+/g, "-")
-            .replace(/^-+|-+$/g, "") || "na";
-    const fiberGroupsHtml = fiberGroups.length
-        ? fiberGroups
-              .map((group) => {
-                  const cableId = Number(group?.fibers?.[0]?.cable_id);
-                  const tubeToken = toSortToken(group?.tubeNo);
-                  const fallbackCableToken = toSortToken(group?.cableName);
-                  const sortId =
-                      Number.isFinite(cableId) && cableId > 0
-                          ? `c${cableId}-t${tubeToken}`
-                          : `c${fallbackCableToken}-t${tubeToken}`;
-                  return renderFiberGroup(group, closure.id, {
-                      sortType: "cable-tube",
-                      sortId,
-                      sortGroup: closureFiberSortGroup,
-                  });
-              })
-              .join("")
-        : '<div class="small">No fibers assigned yet.</div>';
+    const fiberViewsHtml = renderClosureFiberViews(closure, fibers);
     const splitters = closure.splitters || [];
     const allowSplit = typeInfo.allowSplit !== false;
     const openSplitterOutputCount = splitters.reduce((sum, splitter) => {
@@ -7962,7 +8292,7 @@ function renderClosureCabinetCard(closure, labels) {
             <div class="cabinet-closure__sections">
               <div class="cabinet-closure__section">
                 <div class="section-title">Fibers</div>
-                ${fiberGroupsHtml}
+                ${fiberViewsHtml}
               </div>
               <div class="cabinet-closure__section">
                 <div class="section-title">Splitters</div>
