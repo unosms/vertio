@@ -131,6 +131,7 @@ let cabinetNavigatorAutoExpandQuery = "";
 let cabinetJumpHighlightTimer = null;
 let cabinetInitialCollapseDone = false;
 let cabinetInitialCollapseContextKey = "";
+let cabinetClosureFiberView = "spliced";
 let moveDrag = null;
 let pendingCableJob = null;
 let pendingCableContinuation = null;
@@ -6385,19 +6386,33 @@ function bindCabinetPanelActions(container, site) {
 
 }
 
+function normalizeClosureFiberViewKey(viewKey) {
+    const key = String(viewKey || "")
+        .trim()
+        .toLowerCase();
+    if (key === "split" || key === "splitted") {
+        return "split";
+    }
+    if (key === "empty") {
+        return "empty";
+    }
+    return "spliced";
+}
+
 function applyClosureFiberView(viewsPanel, viewKey) {
     if (!viewsPanel) {
         return;
     }
-    const normalizedView = String(viewKey || "spliced").toLowerCase();
+    const normalizedView = normalizeClosureFiberViewKey(viewKey);
     viewsPanel.dataset.activeView = normalizedView;
+    cabinetClosureFiberView = normalizedView;
 
     viewsPanel
         .querySelectorAll("[data-closure-fiber-view-tab]")
         .forEach((tabBtn) => {
-            const key = String(
+            const key = normalizeClosureFiberViewKey(
                 tabBtn.getAttribute("data-closure-fiber-view-tab") || "",
-            ).toLowerCase();
+            );
             const active = key === normalizedView;
             tabBtn.classList.toggle("is-active", active);
             tabBtn.setAttribute("aria-selected", active ? "true" : "false");
@@ -6422,19 +6437,26 @@ function applyClosureFiberView(viewsPanel, viewKey) {
         .forEach((emptyState) => {
             const stateView = String(
                 emptyState.getAttribute("data-view") || "",
-            ).toLowerCase();
+            ).trim().toLowerCase();
             emptyState.hidden = stateView !== normalizedView || visibleRows > 0;
         });
 }
 
 function bindCabinetCollapseActions(container) {
-    if (!container || container.dataset.cabinetCollapseBound) {
+    if (!container) {
+        return;
+    }
+    // Re-apply active tab visibility after every cabinet re-render.
+    container.querySelectorAll("[data-closure-fiber-views]").forEach((panel) => {
+        applyClosureFiberView(
+            panel,
+            panel.dataset.activeView || cabinetClosureFiberView,
+        );
+    });
+    if (container.dataset.cabinetCollapseBound) {
         return;
     }
     container.dataset.cabinetCollapseBound = "true";
-    container.querySelectorAll("[data-closure-fiber-views]").forEach((panel) => {
-        applyClosureFiberView(panel, panel.dataset.activeView || "spliced");
-    });
     container.addEventListener("click", (event) => {
         const sectionBtn = event.target.closest("[data-cabinet-section-toggle]");
         if (sectionBtn) {
@@ -8080,7 +8102,7 @@ function buildClosureFiberRowsForViews(closure, fibers = []) {
 }
 
 function renderClosureFiberViews(closure, fibers = []) {
-    const activeView = "spliced";
+    const activeView = normalizeClosureFiberViewKey(cabinetClosureFiberView);
     const tabs = [
         { key: "spliced", label: "Spliced" },
         { key: "split", label: "Split" },
