@@ -3235,6 +3235,12 @@
       background: linear-gradient(90deg, #0f172a, #1f2937);
       color: #e2e8f0;
     }
+    .panel-strip--fiber .fiber-token {
+      color: #f8fafc;
+    }
+    .panel-strip--fiber .fiber-token__dot {
+      box-shadow: 0 0 0 2px rgba(248, 250, 252, 0.24);
+    }
     .cabinet-form {
       display: none;
       flex-direction: column;
