@@ -3219,6 +3219,9 @@
         inset 0 0 0 1px rgba(15, 23, 42, 0.08);
     }
     .cabinet-fiber-group.is-pinned {
+      position: sticky;
+      top: 8px;
+      z-index: 6;
       border-color: rgba(37, 99, 235, 0.6);
       box-shadow: inset 4px 0 0 var(--tube-color),
         inset 0 0 0 1px rgba(15, 23, 42, 0.08),
