@@ -5691,11 +5691,14 @@ function resolveCabinetPinKey(pinBtn, contentEl) {
     return resolveCabinetCardCollapseKey(card, contentEl);
 }
 
-function applyCabinetPinState(contentEl) {
+function applyCabinetPinState(contentEl, pinnedKeysOverride = null) {
     if (!contentEl) {
         return;
     }
-    const pinnedKeys = readCabinetPinnedKeySet(contentEl);
+    const pinnedKeys =
+        pinnedKeysOverride instanceof Set
+            ? pinnedKeysOverride
+            : readCabinetPinnedKeySet(contentEl);
     contentEl.querySelectorAll("[data-cabinet-pin]").forEach((pinBtn) => {
         const targetType = String(
             pinBtn.getAttribute("data-cabinet-pin-target") || "",
@@ -5736,7 +5739,20 @@ function toggleCabinetPinState(contentEl, pinBtn) {
         pinnedKeys.add(key);
     }
     writeCabinetPinnedKeySet(contentEl, pinnedKeys);
-    applyCabinetPinState(contentEl);
+    applyCabinetPinState(contentEl, pinnedKeys);
+}
+
+function bindCabinetPinActions(contentEl) {
+    if (!contentEl) {
+        return;
+    }
+    contentEl.querySelectorAll("[data-cabinet-pin]").forEach((pinBtn) => {
+        pinBtn.onclick = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            toggleCabinetPinState(contentEl, pinBtn);
+        };
+    });
 }
 
 function storeCabinetSortOrder(type, group, order) {
@@ -9937,6 +9953,7 @@ function bindCabinetWorkspaceTools(contentEl) {
     if (!contentEl) {
         return;
     }
+    bindCabinetPinActions(contentEl);
     bindCabinetViewActions(contentEl);
     bindCabinetConnectSidebar(contentEl);
     bindCabinetConnectAssistant(contentEl);
