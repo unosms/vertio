@@ -19373,8 +19373,6 @@ async function openContinueCableSetup(kind, asset) {
                         tubeNo > 0,
                 ),
         );
-        const pinnedSourceTubeNo = readPinnedSourceTubeNo();
-        const pinnedDestTubeNo = readPinnedDestTubeNo();
         const destSpec = readDestSpec();
         const usedDestinations = new Set();
         const normalized = new Map();
@@ -19391,9 +19389,7 @@ async function openContinueCableSetup(kind, asset) {
                 !allowedSourceIds.has(parsedSourceId) ||
                 !tubeNo ||
                 !coreNo ||
-                (pinnedSourceTubeNo &&
-                    sourceTubeById.get(parsedSourceId) !== pinnedSourceTubeNo) ||
-                (pinnedDestTubeNo && tubeNo !== pinnedDestTubeNo) ||
+                !sourceTubeById.has(parsedSourceId) ||
                 tubeNo > destSpec.tubeCount ||
                 coreNo > destSpec.coresPerTube
             ) {
