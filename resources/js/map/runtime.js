@@ -5677,6 +5677,14 @@ function resolveCabinetPinKey(pinBtn, contentEl) {
         .toLowerCase();
     if (targetType === "tube") {
         const group = pinBtn.closest(".cabinet-fiber-group");
+        const card = group?.closest(".cabinet-card");
+        const cardKey = resolveCabinetCardCollapseKey(card, contentEl);
+        const tubeNo = parsePositiveTubeNo(
+            group?.getAttribute("data-cabinet-tube-no"),
+        );
+        if (cardKey && tubeNo) {
+            return `pin-tube:${cardKey}:${tubeNo}`;
+        }
         return resolveCabinetFiberGroupCollapseKey(group, contentEl);
     }
     const card = pinBtn.closest(".cabinet-card");
@@ -7940,7 +7948,9 @@ function renderFiberGroup(group, closureId, options = {}) {
         .join("");
 
     return `
-      <div class="${wrapperClasses}"${sortAttrs}${tubeStyle}>
+      <div class="${wrapperClasses}"${sortAttrs}${tubeStyle} data-cabinet-tube-no="${escapeHtml(
+          String(group.tubeNo ?? ""),
+      )}">
         <div class="panel-strip panel-strip--fiber">
           <div class="panel-strip__title panel-strip__title--fiber"><span class="panel-strip__dot" title="${tubeLabel}"></span>${titleHtml}</div>
           <div class="panel-strip__actions">
