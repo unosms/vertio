@@ -195,6 +195,7 @@ const BASEMAP_STORAGE_KEY = "fiber-basemap";
 const CABINET_CONNECT_SIDEBAR_STORAGE_KEY =
     "cabinet-connect-sidebar-collapsed";
 const CABINET_COLLAPSE_STORAGE_KEY = "cabinet-collapse-state";
+const CABINET_PIN_STORAGE_KEY = "cabinet-pin-state";
 let basemapMode = BASEMAP_MODE_STREETS;
 let activeSidebarTool = "info";
 let clusterEventsBound = false;
@@ -5596,6 +5597,140 @@ function restoreCabinetCollapseState(contentEl) {
     return applyCabinetCollapseState(contentEl, storage[contextKey]);
 }
 
+function readCabinetPinStorage() {
+    try {
+        const raw = window.localStorage?.getItem(CABINET_PIN_STORAGE_KEY);
+        if (!raw) {
+            return {};
+        }
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") {
+            return {};
+        }
+        return parsed;
+    } catch (err) {
+        return {};
+    }
+}
+
+function writeCabinetPinStorage(data) {
+    try {
+        window.localStorage?.setItem(
+            CABINET_PIN_STORAGE_KEY,
+            JSON.stringify(data),
+        );
+    } catch (err) {
+        // Ignore storage failures.
+    }
+}
+
+function readCabinetPinnedKeySet(contentEl) {
+    const contextKey = getCabinetCollapseContextKey(contentEl);
+    if (!contextKey) {
+        return new Set();
+    }
+    const storage = readCabinetPinStorage();
+    const raw = storage?.[contextKey];
+    if (Array.isArray(raw)) {
+        return new Set(
+            raw.map((entry) => String(entry || "").trim()).filter(Boolean),
+        );
+    }
+    if (raw && typeof raw === "object") {
+        return new Set(
+            Object.keys(raw).filter((key) => {
+                if (!Object.prototype.hasOwnProperty.call(raw, key)) {
+                    return false;
+                }
+                return !!raw[key];
+            }),
+        );
+    }
+    return new Set();
+}
+
+function writeCabinetPinnedKeySet(contentEl, keySet) {
+    const contextKey = getCabinetCollapseContextKey(contentEl);
+    if (!contextKey) {
+        return;
+    }
+    const storage = readCabinetPinStorage();
+    const values = Array.from(keySet || [])
+        .map((entry) => String(entry || "").trim())
+        .filter(Boolean);
+    if (values.length) {
+        storage[contextKey] = values;
+    } else {
+        delete storage[contextKey];
+    }
+    writeCabinetPinStorage(storage);
+}
+
+function resolveCabinetPinKey(pinBtn, contentEl) {
+    if (!pinBtn || !contentEl) {
+        return "";
+    }
+    const targetType = String(
+        pinBtn.getAttribute("data-cabinet-pin-target") || "",
+    )
+        .trim()
+        .toLowerCase();
+    if (targetType === "tube") {
+        const group = pinBtn.closest(".cabinet-fiber-group");
+        return resolveCabinetFiberGroupCollapseKey(group, contentEl);
+    }
+    const card = pinBtn.closest(".cabinet-card");
+    return resolveCabinetCardCollapseKey(card, contentEl);
+}
+
+function applyCabinetPinState(contentEl) {
+    if (!contentEl) {
+        return;
+    }
+    const pinnedKeys = readCabinetPinnedKeySet(contentEl);
+    contentEl.querySelectorAll("[data-cabinet-pin]").forEach((pinBtn) => {
+        const targetType = String(
+            pinBtn.getAttribute("data-cabinet-pin-target") || "",
+        )
+            .trim()
+            .toLowerCase();
+        const key = resolveCabinetPinKey(pinBtn, contentEl);
+        const isPinned = !!key && pinnedKeys.has(key);
+        pinBtn.setAttribute("aria-pressed", isPinned ? "true" : "false");
+        pinBtn.setAttribute(
+            "title",
+            isPinned
+                ? `Unpin ${targetType === "tube" ? "tube" : "item"}`
+                : `Pin ${targetType === "tube" ? "tube" : "item"}`,
+        );
+        const pinTarget =
+            targetType === "tube"
+                ? pinBtn.closest(".cabinet-fiber-group")
+                : pinBtn.closest(".cabinet-card");
+        if (pinTarget) {
+            pinTarget.classList.toggle("is-pinned", isPinned);
+        }
+    });
+}
+
+function toggleCabinetPinState(contentEl, pinBtn) {
+    if (!contentEl || !pinBtn) {
+        return;
+    }
+    const key = resolveCabinetPinKey(pinBtn, contentEl);
+    if (!key) {
+        return;
+    }
+    const pinnedKeys = readCabinetPinnedKeySet(contentEl);
+    if (pinnedKeys.has(key)) {
+        pinnedKeys.delete(key);
+    } else {
+        pinnedKeys.add(key);
+    }
+    writeCabinetPinnedKeySet(contentEl, pinnedKeys);
+    applyCabinetPinState(contentEl);
+}
+
 function storeCabinetSortOrder(type, group, order) {
     if (!type || !group || !Array.isArray(order)) {
         return;
@@ -6766,6 +6901,13 @@ function bindCabinetCollapseActions(container) {
     }
     container.dataset.cabinetCollapseBound = "true";
     container.addEventListener("click", (event) => {
+        const pinBtn = event.target.closest("[data-cabinet-pin]");
+        if (pinBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            toggleCabinetPinState(container, pinBtn);
+            return;
+        }
         const sectionBtn = event.target.closest("[data-cabinet-section-toggle]");
         if (sectionBtn) {
             event.preventDefault();
@@ -7803,6 +7945,11 @@ function renderFiberGroup(group, closureId, options = {}) {
           <div class="panel-strip__title panel-strip__title--fiber"><span class="panel-strip__dot" title="${tubeLabel}"></span>${titleHtml}</div>
           <div class="panel-strip__actions">
             <div class="panel-strip__meta">${metaHtml}</div>
+            <button class="cabinet-toggle cabinet-toggle--mini cabinet-pin-toggle" type="button" data-cabinet-pin data-cabinet-pin-target="tube" aria-pressed="false" title="Pin tube">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-map-pin"></use>
+              </svg>
+            </button>
             <button class="cabinet-toggle cabinet-toggle--mini" type="button" data-tube-toggle aria-expanded="true" title="Collapse tube">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#icon-chevron-down"></use>
@@ -7875,6 +8022,11 @@ function renderCableCabinetCard(cable, options = {}) {
             <div class="cabinet-card__stats">Tubes: ${tubeCount} | Fibers: ${fibers.length} | Free: ${freeFiberCount}</div>
             ${primaryAction}
             ${renderCabinetActionMenu(overflowActions)}
+            <button class="cabinet-toggle cabinet-card__pin cabinet-pin-toggle" type="button" data-cabinet-pin data-cabinet-pin-target="card" aria-pressed="false" title="Pin cable">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-map-pin"></use>
+              </svg>
+            </button>
             <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle data-cable-toggle aria-expanded="true" title="Collapse cable">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#icon-chevron-down"></use>
@@ -8620,6 +8772,11 @@ function renderClosureCabinetCard(closure, labels) {
             <div class="cabinet-card__stats">Fibers: ${fibers.length} | Free: ${freeFiberCount} | Open outputs: ${openSplitterOutputCount}</div>
             ${manageFibersAction}
             ${renderCabinetActionMenu([splicePageAction])}
+            <button class="cabinet-toggle cabinet-card__pin cabinet-pin-toggle" type="button" data-cabinet-pin data-cabinet-pin-target="card" aria-pressed="false" title="Pin box">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-map-pin"></use>
+              </svg>
+            </button>
             <button class="cabinet-toggle cabinet-card__collapse" type="button" data-cabinet-card-toggle aria-expanded="true" title="Collapse card">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#icon-chevron-down"></use>
@@ -9781,6 +9938,7 @@ function bindCabinetWorkspaceTools(contentEl) {
     } else {
         delete contentEl.dataset.cabinetCollapseContextKey;
     }
+    applyCabinetPinState(contentEl);
     const restored = restoreCabinetCollapseState(contentEl);
     if (restored) {
         cabinetInitialCollapseDone = true;
