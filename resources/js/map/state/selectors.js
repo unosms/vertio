@@ -4,6 +4,9 @@ export function selectCabinetClosureFiberView() {
     const key = String(getCabinetClosureFiberView() || "")
         .trim()
         .toLowerCase();
+    if (key === "all") {
+        return "all";
+    }
     if (key === "split" || key === "splitted") {
         return "split";
     }
@@ -12,4 +15,3 @@ export function selectCabinetClosureFiberView() {
     }
     return "spliced";
 }
-

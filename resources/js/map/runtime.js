@@ -142,6 +142,7 @@ let cabinetNavigatorAutoExpandQuery = "";
 let cabinetJumpHighlightTimer = null;
 let cabinetInitialCollapseDone = false;
 let cabinetInitialCollapseContextKey = "";
+let cabinetCollapseContextKey = "";
 let moveDrag = null;
 let pendingCableJob = null;
 let pendingCableContinuation = null;
@@ -193,6 +194,7 @@ let lastSplitterRouteTrigger = 0;
 const BASEMAP_STORAGE_KEY = "fiber-basemap";
 const CABINET_CONNECT_SIDEBAR_STORAGE_KEY =
     "cabinet-connect-sidebar-collapsed";
+const CABINET_COLLAPSE_STORAGE_KEY = "cabinet-collapse-state";
 let basemapMode = BASEMAP_MODE_STREETS;
 let activeSidebarTool = "info";
 let clusterEventsBound = false;
@@ -5268,6 +5270,332 @@ function writeCabinetSortStorage(data) {
     }
 }
 
+function readCabinetCollapseStorage() {
+    try {
+        const raw = window.localStorage?.getItem(CABINET_COLLAPSE_STORAGE_KEY);
+        if (!raw) {
+            return {};
+        }
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") {
+            return {};
+        }
+        return parsed;
+    } catch (err) {
+        return {};
+    }
+}
+
+function writeCabinetCollapseStorage(data) {
+    try {
+        window.localStorage?.setItem(
+            CABINET_COLLAPSE_STORAGE_KEY,
+            JSON.stringify(data),
+        );
+    } catch (err) {
+        // Ignore storage failures.
+    }
+}
+
+function normalizeCabinetCollapseLabel(value) {
+    return String(value || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+}
+
+function getCabinetCollapseContextKey(contentEl) {
+    const fromDataset = String(
+        contentEl?.dataset?.cabinetCollapseContextKey || "",
+    ).trim();
+    if (fromDataset) {
+        return fromDataset;
+    }
+    if (cabinetCollapseContextKey) {
+        return cabinetCollapseContextKey;
+    }
+    if (cabinetInitialCollapseContextKey) {
+        return cabinetInitialCollapseContextKey;
+    }
+    const type = getActiveCabinetType();
+    const id = getActiveCabinetId();
+    if (!type || !Number.isFinite(Number(id))) {
+        return "";
+    }
+    const viewMode = type === "site" ? getSiteCabinetViewMode() : type;
+    return `${viewMode}:${type}:${id}`;
+}
+
+function resolveCabinetSectionCollapseKey(section, contentEl) {
+    if (!section) {
+        return "";
+    }
+    const sectionTitle = normalizeCabinetCollapseLabel(
+        section.querySelector(".cabinet-section__head h3")?.textContent || "",
+    );
+    const variantClass = Array.from(section.classList).find((name) =>
+        name.startsWith("cabinet-section--"),
+    );
+    const variantKey = normalizeCabinetCollapseLabel(
+        (variantClass || "").replace("cabinet-section--", ""),
+    );
+    const allSections = Array.from(contentEl?.querySelectorAll(".cabinet-section") || []);
+    const index = allSections.indexOf(section);
+    const indexKey = index >= 0 ? index : 0;
+    return `section:${variantKey || sectionTitle || "item"}:${indexKey}`;
+}
+
+function resolveCabinetCardCollapseKey(card, contentEl) {
+    if (!card) {
+        return "";
+    }
+    const knownIds = [
+        ["data-cable-id", "cable"],
+        ["data-closure-id", "closure"],
+        ["data-cabinet-odf-id", "odf"],
+        ["data-cabinet-olt-id", "olt"],
+        ["data-cabinet-onu-id", "onu"],
+    ];
+    for (const [attr, prefix] of knownIds) {
+        const value = card.getAttribute(attr);
+        if (value) {
+            return `card:${prefix}:${value}`;
+        }
+    }
+    const titleKey = normalizeCabinetCollapseLabel(
+        card.querySelector(".cabinet-card__title")?.textContent || "",
+    );
+    const allCards = Array.from(contentEl?.querySelectorAll(".cabinet-card") || []);
+    const index = allCards.indexOf(card);
+    const indexKey = index >= 0 ? index : 0;
+    return `card:${titleKey || "item"}:${indexKey}`;
+}
+
+function resolveCabinetFiberGroupCollapseKey(group, contentEl) {
+    if (!group) {
+        return "";
+    }
+    const sortType = group.getAttribute("data-sort-type");
+    const sortGroup = group.getAttribute("data-sort-group");
+    const sortId = group.getAttribute("data-sort-id");
+    if (sortType && sortGroup && sortId) {
+        return `tube:${sortType}:${sortGroup}:${sortId}`;
+    }
+    const card = group.closest(".cabinet-card");
+    const cardKey = resolveCabinetCardCollapseKey(card, contentEl);
+    const titleKey = normalizeCabinetCollapseLabel(
+        group.querySelector(".panel-strip__title")?.textContent || "",
+    );
+    const allGroups = Array.from(card?.querySelectorAll(".cabinet-fiber-group") || []);
+    const index = allGroups.indexOf(group);
+    const indexKey = index >= 0 ? index : 0;
+    return `tube:${cardKey}:${titleKey || "group"}:${indexKey}`;
+}
+
+function resolveCabinetPanelCollapseKey(panel, contentEl) {
+    if (!panel) {
+        return "";
+    }
+    const sortType = panel.getAttribute("data-sort-type");
+    const sortGroup = panel.getAttribute("data-sort-group");
+    const sortId = panel.getAttribute("data-sort-id");
+    if (sortType && sortGroup && sortId) {
+        return `panel:${sortType}:${sortGroup}:${sortId}`;
+    }
+    const card = panel.closest(".cabinet-card");
+    const cardKey = resolveCabinetCardCollapseKey(card, contentEl);
+    const titleKey = normalizeCabinetCollapseLabel(
+        panel.querySelector(".panel-strip__title")?.textContent || "",
+    );
+    const allPanels = Array.from(card?.querySelectorAll(".odf-tray") || []);
+    const index = allPanels.indexOf(panel);
+    const indexKey = index >= 0 ? index : 0;
+    return `panel:${cardKey}:${titleKey || "panel"}:${indexKey}`;
+}
+
+function resolveCabinetSplitterCustomersCollapseKey(panel, contentEl) {
+    if (!panel) {
+        return "";
+    }
+    const card = panel.closest(".cabinet-card");
+    const cardKey = resolveCabinetCardCollapseKey(card, contentEl);
+    const splitterId = panel.getAttribute("data-splitter-id");
+    if (splitterId) {
+        return `splitter-customers:${cardKey}:splitter:${splitterId}`;
+    }
+    const titleKey = normalizeCabinetCollapseLabel(
+        panel.querySelector(".splitter-customers__title")?.textContent || "",
+    );
+    const allPanels = Array.from(card?.querySelectorAll(".splitter-customers") || []);
+    const index = allPanels.indexOf(panel);
+    const indexKey = index >= 0 ? index : 0;
+    return `splitter-customers:${cardKey}:${titleKey || "panel"}:${indexKey}`;
+}
+
+function collectCabinetCollapseState(contentEl) {
+    const state = {};
+    if (!contentEl) {
+        return state;
+    }
+    contentEl.querySelectorAll("[data-cabinet-section-toggle]").forEach((btn) => {
+        const section = btn.closest(".cabinet-section");
+        const key = resolveCabinetSectionCollapseKey(section, contentEl);
+        if (key) {
+            state[key] = section?.classList.contains("is-collapsed") || false;
+        }
+    });
+    contentEl
+        .querySelectorAll("[data-cabinet-card-toggle], [data-cable-toggle]")
+        .forEach((btn) => {
+            const card = btn.closest(".cabinet-card");
+            const key = resolveCabinetCardCollapseKey(card, contentEl);
+            if (key) {
+                state[key] = card?.classList.contains("is-collapsed") || false;
+            }
+        });
+    contentEl.querySelectorAll("[data-tube-toggle]").forEach((btn) => {
+        const group = btn.closest(".cabinet-fiber-group");
+        const key = resolveCabinetFiberGroupCollapseKey(group, contentEl);
+        if (key) {
+            state[key] = group?.classList.contains("is-collapsed") || false;
+        }
+    });
+    contentEl.querySelectorAll("[data-panel-toggle]").forEach((btn) => {
+        const panel = btn.closest(".odf-tray");
+        const key = resolveCabinetPanelCollapseKey(panel, contentEl);
+        if (key) {
+            state[key] = panel?.classList.contains("is-collapsed") || false;
+        }
+    });
+    contentEl
+        .querySelectorAll("[data-splitter-customers-toggle]")
+        .forEach((btn) => {
+            const panel = btn.closest(".splitter-customers");
+            const key = resolveCabinetSplitterCustomersCollapseKey(
+                panel,
+                contentEl,
+            );
+            if (key) {
+                state[key] = panel?.classList.contains("is-collapsed") || false;
+            }
+        });
+    return state;
+}
+
+function persistCabinetCollapseState(contentEl) {
+    if (!contentEl) {
+        return;
+    }
+    const contextKey = getCabinetCollapseContextKey(contentEl);
+    if (!contextKey) {
+        return;
+    }
+    const storage = readCabinetCollapseStorage();
+    storage[contextKey] = collectCabinetCollapseState(contentEl);
+    writeCabinetCollapseStorage(storage);
+}
+
+function applyCabinetCollapseState(contentEl, state) {
+    if (!contentEl || !state || typeof state !== "object") {
+        return false;
+    }
+    const hasStateKey = (key) =>
+        Object.prototype.hasOwnProperty.call(state, key);
+    let applied = false;
+
+    contentEl.querySelectorAll("[data-cabinet-section-toggle]").forEach((btn) => {
+        const section = btn.closest(".cabinet-section");
+        const key = resolveCabinetSectionCollapseKey(section, contentEl);
+        if (!key || !hasStateKey(key) || !section) {
+            return;
+        }
+        const isCollapsed = !!state[key];
+        section.classList.toggle("is-collapsed", isCollapsed);
+        btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+        applied = true;
+    });
+
+    contentEl
+        .querySelectorAll("[data-cabinet-card-toggle], [data-cable-toggle]")
+        .forEach((btn) => {
+            const card = btn.closest(".cabinet-card");
+            const key = resolveCabinetCardCollapseKey(card, contentEl);
+            if (!key || !hasStateKey(key) || !card) {
+                return;
+            }
+            const isCollapsed = !!state[key];
+            card.classList.toggle("is-collapsed", isCollapsed);
+            btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+            applied = true;
+        });
+
+    contentEl.querySelectorAll("[data-tube-toggle]").forEach((btn) => {
+        const group = btn.closest(".cabinet-fiber-group");
+        const key = resolveCabinetFiberGroupCollapseKey(group, contentEl);
+        if (!key || !hasStateKey(key) || !group) {
+            return;
+        }
+        const isCollapsed = !!state[key];
+        group.classList.toggle("is-collapsed", isCollapsed);
+        btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+        applied = true;
+    });
+
+    contentEl.querySelectorAll("[data-panel-toggle]").forEach((btn) => {
+        const panel = btn.closest(".odf-tray");
+        const key = resolveCabinetPanelCollapseKey(panel, contentEl);
+        if (!key || !hasStateKey(key) || !panel) {
+            return;
+        }
+        const isCollapsed = !!state[key];
+        panel.classList.toggle("is-collapsed", isCollapsed);
+        btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+        applied = true;
+    });
+
+    contentEl
+        .querySelectorAll("[data-splitter-customers-toggle]")
+        .forEach((btn) => {
+            const panel = btn.closest(".splitter-customers");
+            const key = resolveCabinetSplitterCustomersCollapseKey(
+                panel,
+                contentEl,
+            );
+            if (!key || !hasStateKey(key) || !panel) {
+                return;
+            }
+            const isCollapsed = !!state[key];
+            panel.classList.toggle("is-collapsed", isCollapsed);
+            btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+            applied = true;
+        });
+
+    if (applied) {
+        schedulePortWireRender();
+    }
+    return applied;
+}
+
+function restoreCabinetCollapseState(contentEl) {
+    if (!contentEl) {
+        return false;
+    }
+    const contextKey = getCabinetCollapseContextKey(contentEl);
+    if (!contextKey) {
+        return false;
+    }
+    const storage = readCabinetCollapseStorage();
+    if (
+        !storage ||
+        typeof storage !== "object" ||
+        !Object.prototype.hasOwnProperty.call(storage, contextKey)
+    ) {
+        return false;
+    }
+    return applyCabinetCollapseState(contentEl, storage[contextKey]);
+}
+
 function storeCabinetSortOrder(type, group, order) {
     if (!type || !group || !Array.isArray(order)) {
         return;
@@ -6366,6 +6694,9 @@ function normalizeClosureFiberViewKey(viewKey) {
     const key = String(viewKey || "")
         .trim()
         .toLowerCase();
+    if (key === "all") {
+        return "all";
+    }
     if (key === "split" || key === "splitted") {
         return "split";
     }
@@ -6401,7 +6732,8 @@ function applyClosureFiberView(viewsPanel, viewKey) {
             .split(",")
             .map((item) => item.trim().toLowerCase())
             .filter(Boolean);
-        const visible = rowViews.includes(normalizedView);
+        const visible =
+            normalizedView === "all" || rowViews.includes(normalizedView);
         row.hidden = !visible;
         if (visible) {
             visibleRows += 1;
@@ -6449,6 +6781,7 @@ function bindCabinetCollapseActions(container) {
                 expanded ? "true" : "false",
             );
             schedulePortWireRender();
+            persistCabinetCollapseState(container);
             return;
         }
         const fiberViewBtn = event.target.closest("[data-closure-fiber-view-tab]");
@@ -6480,6 +6813,7 @@ function bindCabinetCollapseActions(container) {
             const expanded = !card.classList.contains("is-collapsed");
             cardBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
             schedulePortWireRender();
+            persistCabinetCollapseState(container);
             return;
         }
         const tubeBtn = event.target.closest("[data-tube-toggle]");
@@ -6494,6 +6828,7 @@ function bindCabinetCollapseActions(container) {
             const expanded = !group.classList.contains("is-collapsed");
             tubeBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
             schedulePortWireRender();
+            persistCabinetCollapseState(container);
             return;
         }
         const panelBtn = event.target.closest("[data-panel-toggle]");
@@ -6508,6 +6843,7 @@ function bindCabinetCollapseActions(container) {
             const expanded = !panel.classList.contains("is-collapsed");
             panelBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
             schedulePortWireRender();
+            persistCabinetCollapseState(container);
             return;
         }
         const assignmentsBtn = event.target.closest(
@@ -6527,6 +6863,7 @@ function bindCabinetCollapseActions(container) {
                 expanded ? "true" : "false",
             );
             schedulePortWireRender();
+            persistCabinetCollapseState(container);
         }
     });
 }
@@ -7028,10 +7365,14 @@ function renderSplitterCustomerAssignments(splitter, options = {}) {
     const panelTitle = options.customerBox
         ? "Customer Assignments"
         : "Port Assignments";
+    const splitterIdValue = Number(splitter?.id);
+    const splitterIdAttr = Number.isFinite(splitterIdValue)
+        ? ` data-splitter-id="${splitterIdValue}"`
+        : "";
 
     if (!totalCount) {
         return `
-          <div class="splitter-customers">
+          <div class="splitter-customers"${splitterIdAttr}>
             <div class="splitter-customers__head">
               <div class="splitter-customers__title">${escapeHtml(panelTitle)}</div>
             </div>
@@ -7041,7 +7382,7 @@ function renderSplitterCustomerAssignments(splitter, options = {}) {
     }
 
     return `
-      <div class="splitter-customers">
+      <div class="splitter-customers"${splitterIdAttr}>
         <div class="splitter-customers__head">
           <div class="splitter-customers__title">${escapeHtml(panelTitle)}</div>
           <div class="splitter-customers__controls">
@@ -8047,9 +8388,7 @@ function buildClosureFiberRowsForViews(closure, fibers = []) {
     const fiberLookup = buildClosureFiberLookup(closures, cables);
     const splitterPortLookup = buildClosureSplitterPortLookup(closures);
     const splitterById = buildClosureSplitterById(closure);
-    const rows = buckets.rows
-        .filter((row) => row.views.length > 0)
-        .map((row) => {
+    const rows = buckets.rows.map((row) => {
             const tubeData = getTubeTokenData(
                 row.fiber?.tube_no ?? row.fiber?.tubeNo ?? "-",
             );
@@ -8073,7 +8412,10 @@ function buildClosureFiberRowsForViews(closure, fibers = []) {
         });
     return {
         rows,
-        counts: buckets.counts,
+        counts: {
+            all: rows.length,
+            ...buckets.counts,
+        },
     };
 }
 
@@ -8082,6 +8424,7 @@ function renderClosureFiberViews(closure, fibers = []) {
         selectCabinetClosureFiberView(),
     );
     const tabs = [
+        { key: "all", label: "All" },
         { key: "spliced", label: "Spliced" },
         { key: "split", label: "Split" },
         { key: "empty", label: "Empty" },
@@ -8100,6 +8443,7 @@ function renderClosureFiberViews(closure, fibers = []) {
         .join("");
 
     const emptyMessages = {
+        all: "No cores in this box.",
         spliced: "No spliced cores in this box.",
         split: "No split cores in this box.",
         empty: "No empty cores in this box.",
@@ -8114,7 +8458,8 @@ function renderClosureFiberViews(closure, fibers = []) {
     const rowsHtml = rows
         .map((row) => {
             const viewsAttr = row.views.join(",");
-            const isVisible = row.views.includes(activeView);
+            const isVisible =
+                activeView === "all" || row.views.includes(activeView);
             const badges = [
                 row.views.includes("spliced")
                     ? '<span class="closure-core-status closure-core-status--spliced">Spliced</span>'
@@ -9429,6 +9774,18 @@ function bindCabinetWorkspaceTools(contentEl) {
     bindCabinetConnectSidebar(contentEl);
     bindCabinetConnectAssistant(contentEl);
     bindCabinetNavigator(contentEl);
+    const contextKey = getCabinetCollapseContextKey(contentEl);
+    if (contextKey) {
+        cabinetCollapseContextKey = contextKey;
+        contentEl.dataset.cabinetCollapseContextKey = contextKey;
+    } else {
+        delete contentEl.dataset.cabinetCollapseContextKey;
+    }
+    const restored = restoreCabinetCollapseState(contentEl);
+    if (restored) {
+        cabinetInitialCollapseDone = true;
+        return;
+    }
     if (!cabinetInitialCollapseDone) {
         setCabinetCollapsedState(contentEl, true);
         cabinetInitialCollapseDone = true;
@@ -9449,10 +9806,11 @@ function refreshCabinetWorkspaceTools() {
     renderCabinetNavigatorList(contentEl);
 }
 
-function setCabinetCollapsedState(contentEl, collapsed) {
+function setCabinetCollapsedState(contentEl, collapsed, options = {}) {
     if (!contentEl) {
         return;
     }
+    const shouldPersist = options.persist !== false;
     const isCollapsed = !!collapsed;
     contentEl.querySelectorAll("[data-cabinet-section-toggle]").forEach((btn) => {
         const section = btn.closest(".cabinet-section");
@@ -9499,6 +9857,9 @@ function setCabinetCollapsedState(contentEl, collapsed) {
             btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
         });
     schedulePortWireRender();
+    if (shouldPersist) {
+        persistCabinetCollapseState(contentEl);
+    }
 }
 
 function bindCabinetViewActions(contentEl) {
@@ -10125,6 +10486,7 @@ function openCabinetModal(data, mode = "site") {
     const modal = document.getElementById("cabinet-modal");
     if (!modal) return;
     const contextKey = `${mode}:${resolvedMode}:${target.id}`;
+    cabinetCollapseContextKey = contextKey;
     if (cabinetInitialCollapseContextKey !== contextKey) {
         cabinetInitialCollapseContextKey = contextKey;
         cabinetInitialCollapseDone = false;
@@ -10166,6 +10528,7 @@ function closeCabinetModal() {
     cabinetNavigatorAutoExpandQuery = "";
     cabinetInitialCollapseDone = false;
     cabinetInitialCollapseContextKey = "";
+    cabinetCollapseContextKey = "";
     if (cabinetJumpHighlightTimer) {
         window.clearTimeout(cabinetJumpHighlightTimer);
         cabinetJumpHighlightTimer = null;
