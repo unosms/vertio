@@ -3010,6 +3010,9 @@
       padding: 10px;
       box-shadow: var(--shadow-soft);
     }
+    .closure-core-row[hidden] {
+      display: none !important;
+    }
     .closure-core-row__port {
       display: flex;
       align-items: flex-start;
@@ -3072,6 +3075,9 @@
     .closure-core-views__empty {
       margin-top: 2px;
       padding: 6px 2px;
+    }
+    .closure-core-views__empty[hidden] {
+      display: none !important;
     }
     .splice-studio {
       display: flex;
