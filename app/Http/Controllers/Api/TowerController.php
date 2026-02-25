@@ -373,7 +373,7 @@ class TowerController extends Controller
         ]);
 
         $fibers = $cable->fibers->values();
-        $fiberIds = $fibers
+        $allFiberIds = $fibers
             ->pluck('id')
             ->map(fn($id) => (int) $id)
             ->filter(fn($id) => $id > 0)
@@ -391,9 +391,9 @@ class TowerController extends Controller
         );
 
         $closureIdsByFiber = [];
-        if ($fiberIds) {
+        if ($allFiberIds) {
             $closureRows = DB::table('closure_fibers')
-                ->whereIn('fiber_id', $fiberIds)
+                ->whereIn('fiber_id', $allFiberIds)
                 ->get(['fiber_id', 'closure_id']);
             foreach ($closureRows as $row) {
                 $fiberId = (int) $row->fiber_id;
@@ -406,6 +406,31 @@ class TowerController extends Controller
                 }
             }
         }
+
+        // Hide upstream-dropped/upstream-spliced cores from downstream tower views:
+        // a fiber assigned only to non-local closures should not be listed here.
+        $fibers = $fibers->filter(function ($fiber) use ($closureIdsByFiber, $towerClosureSet) {
+            $fiberId = (int) ($fiber->id ?? 0);
+            if ($fiberId <= 0) {
+                return false;
+            }
+            $closureIds = $closureIdsByFiber[$fiberId] ?? [];
+            if (!$closureIds) {
+                return true;
+            }
+            foreach ($closureIds as $closureId) {
+                if (isset($towerClosureSet[(int) $closureId])) {
+                    return true;
+                }
+            }
+            return false;
+        })->values();
+        $fiberIds = $fibers
+            ->pluck('id')
+            ->map(fn($id) => (int) $id)
+            ->filter(fn($id) => $id > 0)
+            ->values()
+            ->all();
 
         $peerTypesByFiber = [];
         if ($fiberIds) {
