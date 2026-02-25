@@ -7998,12 +7998,23 @@ function renderFiberGroup(group, closureId, options = {}) {
 }
 
 function renderCableCabinetCard(cable, options = {}) {
+    const localClosureIds = new Set(
+        (getCabinetClosures() || [])
+            .map((closure) => Number(closure?.id))
+            .filter((id) => Number.isFinite(id) && id > 0),
+    );
     const fibers = (cable.fibers || [])
         .filter(
             (fiber) =>
                 String(fiber?.status || "").trim().toLowerCase() !== "dropped",
         )
-        .filter((fiber) => getFiberClosureIds(fiber).length === 0)
+        .filter((fiber) => {
+            const closureIds = getFiberClosureIds(fiber);
+            if (!closureIds.length) {
+                return true;
+            }
+            return !closureIds.some((id) => localClosureIds.has(Number(id)));
+        })
         .map((fiber) => ({
             ...fiber,
             cable_id: cable.id,
