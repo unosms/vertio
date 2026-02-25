@@ -54,6 +54,7 @@ Route::get('/manholes/{manhole}', [ManholeController::class, 'show']);
 Route::patch('/manholes/{manhole}', [ManholeController::class, 'update']);
 Route::post('/manholes/{manhole}/closures', [ManholeClosureController::class, 'store']);
 Route::get('/towers/{tower}', [TowerController::class, 'show']);
+Route::get('/towers/{tower}/cables/{cable}/fibers', [TowerController::class, 'cableFibers']);
 Route::patch('/towers/{tower}', [TowerController::class, 'update']);
 Route::post('/towers/{tower}/closures', [TowerClosureController::class, 'store']);
 Route::post('/closures/{closure}/splitters', [SplitterController::class, 'store']);

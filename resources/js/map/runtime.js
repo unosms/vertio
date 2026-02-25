@@ -110,6 +110,7 @@ import {
 import { createPinImageData, PIN_ICONS, withAlpha } from "./pins.js";
 import { buildClosureFiberViewBuckets } from "./closureFiberViews.js";
 import { buildMetaLine, escapeHtml } from "./utils.js";
+import { createTowerFibersPanel } from "./ui/towerFibersPanel.js";
 
 let tool = null; // 'site'|'manhole'|'building'|'cable'|'connect-ports'
 let cableRoute = [];
@@ -590,6 +591,12 @@ const splitterRouting = createSplitterRouting({
         !!splitterRouteState ||
         !!pendingCableContinuation ||
         !!pendingCableTransition,
+});
+const towerFibersPanel = createTowerFibersPanel({
+    api,
+    resolveAssetLabel: formatCableEndpointHoverLabel,
+    getContainer: () => document.getElementById("tower-incoming-cables-panel"),
+    reloadTowerDetails: (towerId) => loadTowerDetails(towerId),
 });
 
 // ---- Details panel ----
@@ -15014,6 +15021,10 @@ function renderTowerDetails(tower) {
           </div>
         </div>
       </div>
+      <h4 class="section-title">Incoming Cables</h4>
+      <div id="tower-incoming-cables-panel" data-tower-id="${tower.id}">
+        <div class="small">Loading incoming cables...</div>
+      </div>
       <h4 class="section-title">${labels.plural}</h4>
       <div id="tower-closure-list">${closuresHtml}</div>
       <div id="closure-view"></div>
@@ -15127,6 +15138,7 @@ function renderTowerDetails(tower) {
         reload: () => loadTowerDetails(tower.id),
     });
 
+    void towerFibersPanel.renderForTower(tower);
     bindTraceHandlers(detailsEl);
 }
 
@@ -15464,6 +15476,19 @@ async function loadTowerDetails(towerId) {
     const tower = await api(`/api/towers/${towerId}`);
     renderTowerDetails(tower);
     await runTrace("TOWER", tower.id);
+}
+
+async function refreshIncomingFibersIfTowerOpen(destination, cableId = null) {
+    const destKind = String(destination?.kind || "").trim().toLowerCase();
+    const destId = Number(destination?.id);
+    if (destKind !== "tower" || !Number.isFinite(destId) || destId <= 0) {
+        return;
+    }
+    await towerFibersPanel.onCableConnected({
+        toType: "TOWER",
+        toId: destId,
+        cableId: Number.isFinite(Number(cableId)) ? Number(cableId) : null,
+    });
 }
 
 async function loadManholeDetails(manholeId) {
@@ -17596,6 +17621,10 @@ function cableForm() {
                 });
                 await loadFeatures();
                 await ensureLayers();
+                await refreshIncomingFibersIfTowerOpen(
+                    cableEnd,
+                    continuation.cableId,
+                );
                 pendingCableContinuation = null;
                 pendingCableTransition = null;
                 closeFormModal({ skipOnClose: true });
@@ -17971,6 +18000,7 @@ function cableForm() {
             });
             await loadFeatures();
             await ensureLayers();
+            await refreshIncomingFibersIfTowerOpen(cableEnd, created?.id);
             pendingCableTransition = null;
             closeFormModal({ skipOnClose: true });
             if (isJob && pendingCableJob && created?.id) {

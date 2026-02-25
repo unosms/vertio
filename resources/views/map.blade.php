@@ -1367,6 +1367,147 @@
       border-color: rgba(239, 68, 68, 0.35);
       background: rgba(239, 68, 68, 0.04);
     }
+    .tower-fibers-panel {
+      display: grid;
+      gap: 8px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      background: var(--card-bg);
+      box-shadow: var(--shadow-soft);
+      margin-bottom: 8px;
+    }
+    .tower-fibers-panel__head {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+    }
+    .tower-fibers-panel__list {
+      display: grid;
+      gap: 8px;
+    }
+    .tower-fibers-cable {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px;
+      background: var(--surface);
+    }
+    .tower-fibers-cable.is-selected {
+      border-color: rgba(37, 99, 235, 0.45);
+      box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.12);
+      background: color-mix(in srgb, var(--surface) 88%, #dbeafe 12%);
+    }
+    .tower-fibers-cable__meta {
+      min-width: 0;
+      display: grid;
+      gap: 3px;
+    }
+    .tower-fibers-cable__name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .tower-fibers-cable__view.btn {
+      width: auto;
+      margin: 0;
+      white-space: nowrap;
+    }
+    .tower-fibers-panel__body {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      padding: 9px;
+      display: grid;
+      gap: 8px;
+    }
+    .tower-fibers-preview {
+      font-size: 11px;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--card-bg);
+      padding: 6px 8px;
+    }
+    .tower-fibers-tube {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--card-bg);
+      padding: 8px;
+    }
+    .tower-fibers-tube[open] {
+      border-color: rgba(37, 99, 235, 0.35);
+    }
+    .tower-fibers-tube__summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      list-style: none;
+      cursor: pointer;
+    }
+    .tower-fibers-tube__summary::-webkit-details-marker { display: none; }
+    .tower-fibers-tube__grid {
+      display: grid;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .tower-fibers-core {
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 10px;
+      padding: 7px 8px;
+      background: var(--surface);
+    }
+    .tower-fibers-core__line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text);
+    }
+    .tower-fibers-status {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      border-width: 1px;
+    }
+    .tower-fibers-status--available {
+      color: #047857;
+      border-color: rgba(4, 120, 87, 0.3);
+      background: rgba(4, 120, 87, 0.12);
+    }
+    .tower-fibers-status--occupied {
+      color: #9a3412;
+      border-color: rgba(154, 52, 18, 0.25);
+      background: rgba(154, 52, 18, 0.12);
+    }
+    .tower-fibers-status--dropped {
+      color: #b45309;
+      border-color: rgba(180, 83, 9, 0.25);
+      background: rgba(180, 83, 9, 0.12);
+    }
+    .tower-fibers-status--spliced {
+      color: #1d4ed8;
+      border-color: rgba(29, 78, 216, 0.25);
+      background: rgba(29, 78, 216, 0.12);
+    }
+    .tower-fibers-status--reserved {
+      color: #6b21a8;
+      border-color: rgba(107, 33, 168, 0.25);
+      background: rgba(107, 33, 168, 0.12);
+    }
+    .tower-fibers-toast {
+      font-size: 11px;
+      color: #b91c1c;
+      border: 1px solid rgba(185, 28, 28, 0.26);
+      background: rgba(185, 28, 28, 0.1);
+      border-radius: 10px;
+      padding: 7px 8px;
+    }
     .odf-item {
       display:flex;
       align-items:center;

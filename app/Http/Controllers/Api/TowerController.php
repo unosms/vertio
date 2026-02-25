@@ -313,6 +313,213 @@ class TowerController extends Controller
         ]);
     }
 
+    public function cableFibers(Tower $tower, Cable $cable)
+    {
+        $towerId = (int) $tower->id;
+        $isIncomingEndpoint =
+            strtoupper((string) $cable->b_type) === 'TOWER' &&
+            (int) $cable->b_id === $towerId;
+        $incomingSegment = DB::table('cable_segments')
+            ->where('cable_id', $cable->id)
+            ->where('to_type', 'TOWER')
+            ->where('to_id', $towerId)
+            ->orderByDesc('sequence')
+            ->first(['from_type', 'from_id']);
+        $isIncomingSegment = !!$incomingSegment;
+
+        if (!$isIncomingEndpoint && !$isIncomingSegment) {
+            return response()->json([
+                'message' => 'Cable is not incoming to this tower.',
+            ], 404);
+        }
+
+        $cable->load([
+            'tubes' => fn($query) => $query->orderBy('tube_no'),
+            'fibers' => fn($query) => $query->orderBy('fiber_no')->with('tube'),
+        ]);
+
+        $fibers = $cable->fibers->values();
+        $fiberIds = $fibers
+            ->pluck('id')
+            ->map(fn($id) => (int) $id)
+            ->filter(fn($id) => $id > 0)
+            ->values()
+            ->all();
+
+        $towerClosureSet = array_flip(
+            DB::table('closures')
+                ->where('tower_id', $towerId)
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->filter(fn($id) => $id > 0)
+                ->values()
+                ->all(),
+        );
+
+        $closureIdsByFiber = [];
+        if ($fiberIds) {
+            $closureRows = DB::table('closure_fibers')
+                ->whereIn('fiber_id', $fiberIds)
+                ->get(['fiber_id', 'closure_id']);
+            foreach ($closureRows as $row) {
+                $fiberId = (int) $row->fiber_id;
+                $closureId = (int) $row->closure_id;
+                if (!isset($closureIdsByFiber[$fiberId])) {
+                    $closureIdsByFiber[$fiberId] = [];
+                }
+                if (!in_array($closureId, $closureIdsByFiber[$fiberId], true)) {
+                    $closureIdsByFiber[$fiberId][] = $closureId;
+                }
+            }
+        }
+
+        $peerTypesByFiber = [];
+        if ($fiberIds) {
+            $connectionRows = Connection::query()
+                ->where(function ($query) use ($fiberIds) {
+                    $query->where(function ($q) use ($fiberIds) {
+                        $q->where('a_type', 'FIBER')
+                            ->whereIn('a_id', $fiberIds);
+                    })->orWhere(function ($q) use ($fiberIds) {
+                        $q->where('b_type', 'FIBER')
+                            ->whereIn('b_id', $fiberIds);
+                    });
+                })
+                ->get(['a_type', 'a_id', 'b_type', 'b_id']);
+            foreach ($connectionRows as $row) {
+                $aType = strtoupper((string) $row->a_type);
+                $bType = strtoupper((string) $row->b_type);
+                $aId = (int) $row->a_id;
+                $bId = (int) $row->b_id;
+                if ($aType === 'FIBER') {
+                    if (!isset($peerTypesByFiber[$aId])) {
+                        $peerTypesByFiber[$aId] = [];
+                    }
+                    if ($bType !== '' && !in_array($bType, $peerTypesByFiber[$aId], true)) {
+                        $peerTypesByFiber[$aId][] = $bType;
+                    }
+                }
+                if ($bType === 'FIBER') {
+                    if (!isset($peerTypesByFiber[$bId])) {
+                        $peerTypesByFiber[$bId] = [];
+                    }
+                    if ($aType !== '' && !in_array($aType, $peerTypesByFiber[$bId], true)) {
+                        $peerTypesByFiber[$bId][] = $aType;
+                    }
+                }
+            }
+        }
+
+        $fibersByTubeId = [];
+        foreach ($fibers as $fiber) {
+            $tubeId = (int) ($fiber->tube_id ?? 0);
+            if ($tubeId <= 0) {
+                continue;
+            }
+            if (!isset($fibersByTubeId[$tubeId])) {
+                $fibersByTubeId[$tubeId] = [];
+            }
+            $fibersByTubeId[$tubeId][] = $fiber;
+        }
+        foreach ($fibersByTubeId as $tubeId => $tubeFibers) {
+            usort($tubeFibers, function ($left, $right) {
+                return (int) ($left->fiber_no ?? 0) <=> (int) ($right->fiber_no ?? 0);
+            });
+            $fibersByTubeId[$tubeId] = $tubeFibers;
+        }
+
+        $tubeRows = [];
+        $flatRows = [];
+        foreach ($cable->tubes->sortBy('tube_no')->values() as $tube) {
+            $tubeId = (int) $tube->id;
+            $tubeNo = (int) ($tube->tube_no ?? 0);
+            $tubeColor = (string) ($tube->color ?? '');
+            $tubeFibers = $fibersByTubeId[$tubeId] ?? [];
+            $coreRows = [];
+            foreach (array_values($tubeFibers) as $index => $fiber) {
+                $fiberId = (int) ($fiber->id ?? 0);
+                $coreIndex = $index + 1;
+                $peerTypes = $peerTypesByFiber[$fiberId] ?? [];
+                $closureIds = $closureIdsByFiber[$fiberId] ?? [];
+                $status = $this->mapFiberDisplayStatus(
+                    $fiber->status,
+                    $peerTypes,
+                    $closureIds,
+                    $towerClosureSet,
+                );
+                $row = [
+                    'fiberId' => $fiberId,
+                    'fiber_no' => (int) ($fiber->fiber_no ?? 0),
+                    'tubeIndex' => $tubeNo,
+                    'tube_no' => $tubeNo,
+                    'tubeColor' => $tubeColor !== '' ? $tubeColor : null,
+                    'coreIndex' => $coreIndex,
+                    'core_no' => $coreIndex,
+                    'coreColor' => $fiber->color,
+                    'color' => $fiber->color,
+                    'status' => $status,
+                    'isConnected' => count($peerTypes) > 0,
+                ];
+                $coreRows[] = $row;
+                $flatRows[] = $row;
+            }
+            $tubeRows[] = [
+                'tubeIndex' => $tubeNo,
+                'tube_no' => $tubeNo,
+                'tubeColor' => $tubeColor !== '' ? $tubeColor : null,
+                'color' => $tubeColor !== '' ? $tubeColor : null,
+                'cores' => $coreRows,
+            ];
+        }
+
+        $coreCountsByTube = array_map(
+            fn($tube) => count($tube['cores'] ?? []),
+            $tubeRows,
+        );
+        $coreCountsByTube = array_values(array_filter(
+            $coreCountsByTube,
+            fn($count) => is_int($count) && $count > 0,
+        ));
+        $uniqueCoreCounts = array_values(array_unique($coreCountsByTube));
+        $coresPerTube = count($uniqueCoreCounts) === 1
+            ? (int) $uniqueCoreCounts[0]
+            : null;
+
+        $fromType = $isIncomingEndpoint
+            ? strtoupper((string) $cable->a_type)
+            : strtoupper((string) ($incomingSegment->from_type ?? $cable->a_type));
+        $fromId = $isIncomingEndpoint
+            ? (int) $cable->a_id
+            : (int) ($incomingSegment->from_id ?? $cable->a_id);
+
+        return response()->json([
+            'tower_id' => $towerId,
+            'cable' => [
+                'id' => (int) $cable->id,
+                'name' => $cable->name,
+                'fiber_count' => (int) ($cable->fiber_count ?? count($flatRows)),
+                'tube_count' => (int) ($cable->tube_count ?? count($tubeRows)),
+                'specs' => [
+                    'tube_count' => (int) ($cable->tube_count ?? count($tubeRows)),
+                    'fiber_count' => (int) ($cable->fiber_count ?? count($flatRows)),
+                    'cores_per_tube' => $coresPerTube,
+                ],
+                'from' => [
+                    'type' => $fromType,
+                    'id' => $fromId,
+                    'name' => $this->resolveAssetNameByType($fromType, $fromId),
+                ],
+                'to' => [
+                    'type' => 'TOWER',
+                    'id' => $towerId,
+                    'name' => $tower->name,
+                ],
+            ],
+            'tubes' => $tubeRows,
+            'fibers' => $flatRows,
+        ]);
+    }
+
     public function store(Request $request)
     {
         $data = $request->validate([
@@ -408,5 +615,84 @@ class TowerController extends Controller
         $tower->delete();
 
         return response()->json(['ok' => true]);
+    }
+
+    private function mapFiberDisplayStatus(
+        ?string $status,
+        array $peerTypes,
+        array $closureIds,
+        array $towerClosureSet,
+    ): string {
+        $normalizedStatus = strtoupper(trim((string) $status));
+        if (in_array($normalizedStatus, ['AVAILABLE', 'OCCUPIED', 'DROPPED', 'SPLICED', 'RESERVED'], true)) {
+            return $normalizedStatus;
+        }
+        if (in_array($normalizedStatus, ['DROP', 'DROPPED_FIBER'], true)) {
+            return 'DROPPED';
+        }
+        if (in_array($normalizedStatus, ['USED', 'BUSY'], true)) {
+            return 'OCCUPIED';
+        }
+
+        $hasFiberPeer = false;
+        $hasNonFiberPeer = false;
+        foreach ($peerTypes as $peerType) {
+            $type = strtoupper((string) $peerType);
+            if ($type === 'FIBER') {
+                $hasFiberPeer = true;
+            } elseif ($type !== '') {
+                $hasNonFiberPeer = true;
+            }
+        }
+        if ($hasFiberPeer) {
+            return 'SPLICED';
+        }
+        if ($hasNonFiberPeer) {
+            return 'OCCUPIED';
+        }
+
+        $hasClosureAssignment = false;
+        $hasTowerClosureAssignment = false;
+        foreach ($closureIds as $closureId) {
+            $parsedClosureId = (int) $closureId;
+            if ($parsedClosureId <= 0) {
+                continue;
+            }
+            $hasClosureAssignment = true;
+            if (isset($towerClosureSet[$parsedClosureId])) {
+                $hasTowerClosureAssignment = true;
+                break;
+            }
+        }
+        if ($hasTowerClosureAssignment) {
+            return 'RESERVED';
+        }
+        if ($hasClosureAssignment) {
+            return 'DROPPED';
+        }
+
+        return 'AVAILABLE';
+    }
+
+    private function resolveAssetNameByType(string $type, int $id): ?string
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $normalizedType = strtoupper(trim($type));
+        if ($normalizedType === 'SITE') {
+            return DB::table('sites')->where('id', $id)->value('name');
+        }
+        if ($normalizedType === 'TOWER') {
+            return DB::table('towers')->where('id', $id)->value('name');
+        }
+        if ($normalizedType === 'MANHOLE') {
+            return DB::table('manholes')->where('id', $id)->value('name');
+        }
+        if ($normalizedType === 'BUILDING') {
+            return DB::table('buildings')->where('id', $id)->value('name');
+        }
+
+        return null;
     }
 }
