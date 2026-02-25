@@ -159,4 +159,41 @@ class TowerCableFibersEndpointTest extends TestCase
         $this->assertSame('TOWER', (string) ($row['incoming_from_type'] ?? ''));
         $this->assertSame($towerA->id, (int) ($row['incoming_from_id'] ?? 0));
     }
+
+    public function test_it_renders_tubes_and_cores_when_fibers_have_no_tube_id(): void
+    {
+        $towerA = Tower::create([
+            'name' => 'TWR-A',
+            'lng' => 35.1,
+            'lat' => 34.1,
+        ]);
+        $towerB = Tower::create([
+            'name' => 'TWR-B',
+            'lng' => 35.2,
+            'lat' => 34.2,
+        ]);
+
+        $cable = app(CableProvisioner::class)->createCable([
+            'name' => 'CBL-903',
+            'fiber_count' => 6,
+            'tube_count' => 2,
+            'a' => ['type' => 'TOWER', 'id' => $towerA->id],
+            'b' => ['type' => 'TOWER', 'id' => $towerB->id],
+        ], [[35.1, 34.1], [35.2, 34.2]]);
+
+        DB::table('fibers')
+            ->where('cable_id', $cable->id)
+            ->update(['tube_id' => null]);
+
+        $payload = $this->getJson(
+            "/api/towers/{$towerB->id}/cables/{$cable->id}/fibers",
+        )
+            ->assertOk()
+            ->json();
+
+        $this->assertCount(2, $payload['tubes']);
+        $this->assertCount(6, $payload['fibers']);
+        $this->assertCount(3, $payload['tubes'][0]['cores']);
+        $this->assertCount(3, $payload['tubes'][1]['cores']);
+    }
 }

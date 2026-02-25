@@ -444,31 +444,59 @@ class TowerController extends Controller
             }
         }
 
-        $fibersByTubeId = [];
-        foreach ($fibers as $fiber) {
-            $tubeId = (int) ($fiber->tube_id ?? 0);
-            if ($tubeId <= 0) {
+        $tubeMetaByNo = [];
+        foreach ($cable->tubes->sortBy('tube_no')->values() as $tube) {
+            $tubeNo = (int) ($tube->tube_no ?? 0);
+            if ($tubeNo <= 0 || isset($tubeMetaByNo[$tubeNo])) {
                 continue;
             }
-            if (!isset($fibersByTubeId[$tubeId])) {
-                $fibersByTubeId[$tubeId] = [];
-            }
-            $fibersByTubeId[$tubeId][] = $fiber;
+            $tubeMetaByNo[$tubeNo] = [
+                'color' => (string) ($tube->color ?? ''),
+            ];
         }
-        foreach ($fibersByTubeId as $tubeId => $tubeFibers) {
+
+        $declaredTubeCount = max(
+            1,
+            (int) ($cable->tube_count ?: (count($tubeMetaByNo) ?: 1)),
+        );
+        $declaredFiberCount = max(
+            1,
+            (int) ($cable->fiber_count ?: ($fibers->count() ?: 1)),
+        );
+        $fallbackCoresPerTube = (int) ceil($declaredFiberCount / $declaredTubeCount);
+        $groupedFibersByTubeNo = [];
+        foreach ($fibers->values() as $index => $fiber) {
+            $tubeNo = (int) ($fiber->tube?->tube_no ?? 0);
+            if ($tubeNo <= 0) {
+                $fiberNo = (int) ($fiber->fiber_no ?? 0);
+                if ($fiberNo <= 0) {
+                    $fiberNo = $index + 1;
+                }
+                $tubeNo = (int) floor(($fiberNo - 1) / max(1, $fallbackCoresPerTube)) + 1;
+                $tubeNo = min($declaredTubeCount, max(1, $tubeNo));
+            }
+            if (!isset($groupedFibersByTubeNo[$tubeNo])) {
+                $groupedFibersByTubeNo[$tubeNo] = [];
+            }
+            $groupedFibersByTubeNo[$tubeNo][] = $fiber;
+        }
+        foreach ($groupedFibersByTubeNo as $tubeNo => $tubeFibers) {
             usort($tubeFibers, function ($left, $right) {
                 return (int) ($left->fiber_no ?? 0) <=> (int) ($right->fiber_no ?? 0);
             });
-            $fibersByTubeId[$tubeId] = $tubeFibers;
+            $groupedFibersByTubeNo[$tubeNo] = $tubeFibers;
         }
+        $tubeNos = array_values(array_unique(array_merge(
+            array_keys($tubeMetaByNo),
+            array_keys($groupedFibersByTubeNo),
+        )));
+        sort($tubeNos, SORT_NUMERIC);
 
         $tubeRows = [];
         $flatRows = [];
-        foreach ($cable->tubes->sortBy('tube_no')->values() as $tube) {
-            $tubeId = (int) $tube->id;
-            $tubeNo = (int) ($tube->tube_no ?? 0);
-            $tubeColor = (string) ($tube->color ?? '');
-            $tubeFibers = $fibersByTubeId[$tubeId] ?? [];
+        foreach ($tubeNos as $tubeNo) {
+            $tubeColor = (string) ($tubeMetaByNo[$tubeNo]['color'] ?? '');
+            $tubeFibers = $groupedFibersByTubeNo[$tubeNo] ?? [];
             $coreRows = [];
             foreach (array_values($tubeFibers) as $index => $fiber) {
                 $fiberId = (int) ($fiber->id ?? 0);
