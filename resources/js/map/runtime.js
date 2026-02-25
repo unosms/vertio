@@ -3999,12 +3999,37 @@ function getFiberClosureIds(fiber) {
     return Number.isFinite(id) && id > 0 ? [id] : [];
 }
 
-function getFiberClosureId(fiber) {
-    const explicit = Number(fiber?.closure_id ?? fiber?.closureId);
-    if (Number.isFinite(explicit) && explicit > 0) {
-        return explicit;
-    }
+function getCabinetClosureIdSet() {
+    const ids = new Set();
+    (getCabinetClosures() || []).forEach((closure) => {
+        const closureId = Number(closure?.id);
+        if (Number.isFinite(closureId) && closureId > 0) {
+            ids.add(closureId);
+        }
+    });
+    return ids;
+}
+
+function getFiberClosureId(fiber, options = {}) {
     const ids = getFiberClosureIds(fiber);
+    if (!ids.length) {
+        return null;
+    }
+
+    if (options.preferLocal !== false) {
+        const localClosureIds = getCabinetClosureIdSet();
+        if (localClosureIds.size > 0) {
+            const localMatch = ids.find((id) => localClosureIds.has(id));
+            if (localMatch) {
+                return localMatch;
+            }
+            if (options.allowRemoteWhenLocalMissing === true) {
+                return ids[0];
+            }
+            return null;
+        }
+    }
+
     return ids.length ? ids[0] : null;
 }
 
@@ -4526,6 +4551,12 @@ function getConnectionsForPort(type, id) {
 
 function getFiberConnections(id) {
     return getConnectionsForPort("FIBER", id);
+}
+
+function hasFiberSpliceConnection(id) {
+    return getFiberConnections(id).some(
+        (conn) => String(conn?.otherType || "").trim().toUpperCase() === "FIBER",
+    );
 }
 
 function countOdfConnections(connections) {
@@ -18546,16 +18577,8 @@ function getAvailableDropFibersForContinuation(cable, closures) {
             if (String(fiber?.status || "").trim().toLowerCase() === "dropped") {
                 return false;
             }
-            const directClosureId = Number(fiber?.closure_id);
-            if (Number.isFinite(directClosureId) && directClosureId > 0) {
-                return false;
-            }
-            const closureIds = Array.isArray(fiber?.closure_ids)
-                ? fiber.closure_ids
-                      .map((id) => Number(id))
-                      .filter((id) => Number.isFinite(id) && id > 0)
-                : [];
-            if (closureIds.length) {
+            const closureIds = getFiberClosureIds(fiber);
+            if (closureIds.length && !hasFiberSpliceConnection(fiberId)) {
                 return false;
             }
             return true;

@@ -407,41 +407,16 @@ class TowerController extends Controller
             }
         }
 
-        // Hide upstream-dropped/upstream-spliced cores from downstream tower views:
-        // a fiber assigned only to non-local closures should not be listed here.
-        $fibers = $fibers->filter(function ($fiber) use ($closureIdsByFiber, $towerClosureSet) {
-            $fiberId = (int) ($fiber->id ?? 0);
-            if ($fiberId <= 0) {
-                return false;
-            }
-            $closureIds = $closureIdsByFiber[$fiberId] ?? [];
-            if (!$closureIds) {
-                return true;
-            }
-            foreach ($closureIds as $closureId) {
-                if (isset($towerClosureSet[(int) $closureId])) {
-                    return true;
-                }
-            }
-            return false;
-        })->values();
-        $fiberIds = $fibers
-            ->pluck('id')
-            ->map(fn($id) => (int) $id)
-            ->filter(fn($id) => $id > 0)
-            ->values()
-            ->all();
-
         $peerTypesByFiber = [];
-        if ($fiberIds) {
+        if ($allFiberIds) {
             $connectionRows = Connection::query()
-                ->where(function ($query) use ($fiberIds) {
-                    $query->where(function ($q) use ($fiberIds) {
+                ->where(function ($query) use ($allFiberIds) {
+                    $query->where(function ($q) use ($allFiberIds) {
                         $q->where('a_type', 'FIBER')
-                            ->whereIn('a_id', $fiberIds);
-                    })->orWhere(function ($q) use ($fiberIds) {
+                            ->whereIn('a_id', $allFiberIds);
+                    })->orWhere(function ($q) use ($allFiberIds) {
                         $q->where('b_type', 'FIBER')
-                            ->whereIn('b_id', $fiberIds);
+                            ->whereIn('b_id', $allFiberIds);
                     });
                 })
                 ->get(['a_type', 'a_id', 'b_type', 'b_id']);
@@ -468,6 +443,31 @@ class TowerController extends Controller
                 }
             }
         }
+
+        // Hide upstream-dropped/upstream-spliced cores from downstream tower views:
+        // keep continuity for spliced fibers, but hide cores terminated upstream.
+        $fibers = $fibers->filter(function ($fiber) use ($closureIdsByFiber, $towerClosureSet, $peerTypesByFiber) {
+            $fiberId = (int) ($fiber->id ?? 0);
+            if ($fiberId <= 0) {
+                return false;
+            }
+            $closureIds = $closureIdsByFiber[$fiberId] ?? [];
+            if (!$closureIds) {
+                return true;
+            }
+            foreach ($closureIds as $closureId) {
+                if (isset($towerClosureSet[(int) $closureId])) {
+                    return true;
+                }
+            }
+            $peerTypes = $peerTypesByFiber[$fiberId] ?? [];
+            foreach ($peerTypes as $peerType) {
+                if (strtoupper((string) $peerType) === 'FIBER') {
+                    return true;
+                }
+            }
+            return false;
+        })->values();
 
         $tubeMetaByNo = [];
         foreach ($cable->tubes->sortBy('tube_no')->values() as $tube) {

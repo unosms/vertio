@@ -33,6 +33,7 @@ function readFiberStatus(
     assignedFiberIds,
     canAcceptConnection,
     endpointType,
+    isFiberSpliced,
 ) {
     const fiberId = Number(fiber?.id);
     const isAssigned = assignedFiberIds.has(fiberId);
@@ -48,8 +49,16 @@ function readFiberStatus(
         : [];
     const hasClosureAssignment =
         (Number.isFinite(closureId) && closureId > 0) || closureIds.length > 0;
+    const hasSpliceContinuity =
+        typeof isFiberSpliced === "function"
+            ? isFiberSpliced(fiberId) === true
+            : false;
 
-    if (isAssigned || isDropped || hasClosureAssignment) {
+    if (isAssigned || isDropped) {
+        return DEST_FIBER_STATUS_RESERVED;
+    }
+
+    if (hasClosureAssignment && !hasSpliceContinuity) {
         return DEST_FIBER_STATUS_RESERVED;
     }
 
@@ -93,6 +102,10 @@ export function buildDestinationFiberInventory(options = {}) {
         typeof options.canAcceptConnection === "function"
             ? options.canAcceptConnection
             : null;
+    const isFiberSpliced =
+        typeof options.isFiberSpliced === "function"
+            ? options.isFiberSpliced
+            : null;
     const endpointType = String(options.endpointType || "SPLITTER_PORT")
         .trim()
         .toUpperCase();
@@ -123,6 +136,7 @@ export function buildDestinationFiberInventory(options = {}) {
                 assignedFiberIds,
                 canAcceptConnection,
                 endpointType,
+                isFiberSpliced,
             );
 
             const tubeLabel = Number.isFinite(identity.tubeNo)

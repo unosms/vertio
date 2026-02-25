@@ -200,6 +200,89 @@ class TowerCableFibersEndpointTest extends TestCase
         $this->assertCount(3, $payload['tubes'][1]['cores']);
     }
 
+    public function test_it_keeps_upstream_spliced_core_visible_for_incoming_tower_view(): void
+    {
+        $towerA = Tower::create([
+            'name' => 'TWR-A',
+            'lng' => 35.1,
+            'lat' => 34.1,
+        ]);
+        $towerB = Tower::create([
+            'name' => 'TWR-B',
+            'lng' => 35.2,
+            'lat' => 34.2,
+        ]);
+        $towerX = Tower::create([
+            'name' => 'TWR-X',
+            'lng' => 35.0,
+            'lat' => 34.0,
+        ]);
+
+        $incomingCable = app(CableProvisioner::class)->createCable([
+            'name' => 'CBL-905',
+            'fiber_count' => 6,
+            'tube_count' => 2,
+            'a' => ['type' => 'TOWER', 'id' => $towerA->id],
+            'b' => ['type' => 'TOWER', 'id' => $towerB->id],
+        ], [[35.1, 34.1], [35.2, 34.2]]);
+
+        $sourceCable = app(CableProvisioner::class)->createCable([
+            'name' => 'CBL-906',
+            'fiber_count' => 6,
+            'tube_count' => 2,
+            'a' => ['type' => 'TOWER', 'id' => $towerX->id],
+            'b' => ['type' => 'TOWER', 'id' => $towerA->id],
+        ], [[35.0, 34.0], [35.1, 34.1]]);
+
+        $incomingFiberId = (int) $incomingCable
+            ->fibers()
+            ->orderBy('fiber_no')
+            ->value('id');
+        $sourceFiberId = (int) $sourceCable
+            ->fibers()
+            ->orderBy('fiber_no')
+            ->value('id');
+
+        $upstreamClosure = ManholeClosure::create([
+            'tower_id' => $towerA->id,
+            'name' => 'BX-FSB-UPSTREAM-SPLICE',
+            'type' => 'FSB',
+        ]);
+        DB::table('closure_fibers')->insert([
+            [
+                'closure_id' => $upstreamClosure->id,
+                'fiber_id' => $incomingFiberId,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'closure_id' => $upstreamClosure->id,
+                'fiber_id' => $sourceFiberId,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        Connection::create([
+            'a_type' => 'FIBER',
+            'a_id' => $incomingFiberId,
+            'b_type' => 'FIBER',
+            'b_id' => $sourceFiberId,
+        ]);
+
+        $payload = $this->getJson(
+            "/api/towers/{$towerB->id}/cables/{$incomingCable->id}/fibers",
+        )
+            ->assertOk()
+            ->json();
+
+        $row = collect($payload['fibers'] ?? [])
+            ->firstWhere('fiberId', $incomingFiberId);
+
+        $this->assertNotNull($row);
+        $this->assertSame('SPLICED', (string) ($row['status'] ?? ''));
+    }
+
     public function test_it_hides_cores_dropped_in_previous_tower_for_segment_incoming_view(): void
     {
         $towerA = Tower::create([

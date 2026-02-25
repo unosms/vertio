@@ -421,6 +421,17 @@ export function createSplitterRouting(ctx) {
                         cables: matchingCables,
                         assignedFiberIds,
                         canAcceptConnection: ctx.canAcceptConnection,
+                        isFiberSpliced: (fiberId) => {
+                            if (typeof ctx.getConnectionsForPort !== "function") {
+                                return false;
+                            }
+                            const refs = ctx.getConnectionsForPort("FIBER", fiberId) || [];
+                            return refs.some(
+                                (ref) =>
+                                    String(ref?.otherType || "").trim().toUpperCase() ===
+                                    "FIBER",
+                            );
+                        },
                         endpointType: "SPLITTER_PORT",
                         formatCableName,
                     });
