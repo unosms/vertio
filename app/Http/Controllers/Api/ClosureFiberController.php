@@ -20,15 +20,7 @@ class ClosureFiberController extends Controller
             return response()->json(['fibers' => []]);
         }
 
-        $cableIds = Cable::query()
-            ->where(function ($query) use ($hostType, $hostId) {
-                $query->where('a_type', $hostType)->where('a_id', $hostId);
-            })
-            ->orWhere(function ($query) use ($hostType, $hostId) {
-                $query->where('b_type', $hostType)->where('b_id', $hostId);
-            })
-            ->pluck('id')
-            ->all();
+        $cableIds = $this->cableIdsForHost($hostType, $hostId);
 
         if (!$cableIds) {
             return response()->json(['fibers' => []]);
@@ -81,15 +73,7 @@ class ClosureFiberController extends Controller
             ]);
         }
 
-        $isConnected = Cable::query()
-            ->where('id', $fiber->cable_id)
-            ->where(function ($query) use ($hostType, $hostId) {
-                $query->where('a_type', $hostType)->where('a_id', $hostId)
-                    ->orWhere(function ($q) use ($hostType, $hostId) {
-                        $q->where('b_type', $hostType)->where('b_id', $hostId);
-                    });
-            })
-            ->exists();
+        $isConnected = $this->cableTouchesHost((int) $fiber->cable_id, $hostType, $hostId);
 
         if (!$isConnected) {
             throw ValidationException::withMessages([
@@ -133,6 +117,74 @@ class ClosureFiberController extends Controller
             return ['BUILDING', (int) $closure->building_id];
         }
         return [null, null];
+    }
+
+    private function cableIdsForHost(string $hostType, int $hostId): array
+    {
+        $endpointCableIds = Cable::query()
+            ->where(function ($query) use ($hostType, $hostId) {
+                $query->where('a_type', $hostType)->where('a_id', $hostId);
+            })
+            ->orWhere(function ($query) use ($hostType, $hostId) {
+                $query->where('b_type', $hostType)->where('b_id', $hostId);
+            })
+            ->pluck('id')
+            ->map(fn($id) => (int) $id)
+            ->values()
+            ->all();
+
+        $segmentCableIds = DB::table('cable_segments')
+            ->where(function ($query) use ($hostType, $hostId) {
+                $query->where('from_type', $hostType)
+                    ->where('from_id', $hostId);
+            })
+            ->orWhere(function ($query) use ($hostType, $hostId) {
+                $query->where('to_type', $hostType)
+                    ->where('to_id', $hostId);
+            })
+            ->pluck('cable_id')
+            ->map(fn($id) => (int) $id)
+            ->values()
+            ->all();
+
+        return array_values(array_unique(array_merge($endpointCableIds, $segmentCableIds)));
+    }
+
+    private function cableTouchesHost(int $cableId, string $hostType, int $hostId): bool
+    {
+        if ($cableId <= 0 || !$hostType || $hostId <= 0) {
+            return false;
+        }
+
+        $endpointMatch = Cable::query()
+            ->where('id', $cableId)
+            ->where(function ($query) use ($hostType, $hostId) {
+                $query->where(function ($q) use ($hostType, $hostId) {
+                    $q->where('a_type', $hostType)
+                        ->where('a_id', $hostId);
+                })->orWhere(function ($q) use ($hostType, $hostId) {
+                    $q->where('b_type', $hostType)
+                        ->where('b_id', $hostId);
+                });
+            })
+            ->exists();
+
+        if ($endpointMatch) {
+            return true;
+        }
+
+        return DB::table('cable_segments')
+            ->where('cable_id', $cableId)
+            ->where(function ($query) use ($hostType, $hostId) {
+                $query->where(function ($q) use ($hostType, $hostId) {
+                    $q->where('from_type', $hostType)
+                        ->where('from_id', $hostId);
+                })->orWhere(function ($q) use ($hostType, $hostId) {
+                    $q->where('to_type', $hostType)
+                        ->where('to_id', $hostId);
+                });
+            })
+            ->exists();
     }
 
     private function deleteClosureFiberConnections(
