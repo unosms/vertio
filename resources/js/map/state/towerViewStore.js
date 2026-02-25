@@ -117,6 +117,12 @@ export function clearTowerCableFibersCache(towerId, cableId = null) {
     towerViewStore.loadingKeys.delete(key);
 }
 
+export function clearAllTowerCableFibersCache() {
+    towerViewStore.fibersCacheByKey.clear();
+    towerViewStore.errorsByKey.clear();
+    towerViewStore.loadingKeys.clear();
+}
+
 export function setTowerCableFibersLoading(towerId, cableId, loading) {
     const key = makeCacheKey(towerId, cableId);
     if (!key) {

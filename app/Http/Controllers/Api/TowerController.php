@@ -686,15 +686,6 @@ class TowerController extends Controller
         array $towerClosureSet,
     ): string {
         $normalizedStatus = strtoupper(trim((string) $status));
-        if (in_array($normalizedStatus, ['AVAILABLE', 'OCCUPIED', 'DROPPED', 'SPLICED', 'RESERVED'], true)) {
-            return $normalizedStatus;
-        }
-        if (in_array($normalizedStatus, ['DROP', 'DROPPED_FIBER'], true)) {
-            return 'DROPPED';
-        }
-        if (in_array($normalizedStatus, ['USED', 'BUSY'], true)) {
-            return 'OCCUPIED';
-        }
 
         $hasFiberPeer = false;
         $hasNonFiberPeer = false;
@@ -710,6 +701,19 @@ class TowerController extends Controller
             return 'SPLICED';
         }
         if ($hasNonFiberPeer) {
+            if (in_array($normalizedStatus, ['DROPPED', 'DROP', 'DROPPED_FIBER'], true)) {
+                return 'DROPPED';
+            }
+            return 'OCCUPIED';
+        }
+
+        if (in_array($normalizedStatus, ['AVAILABLE', 'OCCUPIED', 'DROPPED', 'SPLICED', 'RESERVED'], true)) {
+            return $normalizedStatus;
+        }
+        if (in_array($normalizedStatus, ['DROP', 'DROPPED_FIBER'], true)) {
+            return 'DROPPED';
+        }
+        if (in_array($normalizedStatus, ['USED', 'BUSY'], true)) {
             return 'OCCUPIED';
         }
 

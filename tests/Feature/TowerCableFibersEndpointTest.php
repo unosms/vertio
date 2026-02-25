@@ -41,6 +41,9 @@ class TowerCableFibersEndpointTest extends TestCase
         $fiber3 = $fibers->get(2);
         $fiber4 = $fibers->get(3);
 
+        DB::table('fibers')
+            ->where('id', $fiber1->id)
+            ->update(['status' => 'available']);
         Connection::create([
             'a_type' => 'FIBER',
             'a_id' => $fiber1->id,

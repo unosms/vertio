@@ -16,6 +16,7 @@ import {
     setCabinetClosureFiberView,
 } from "./state/store.js";
 import { selectCabinetClosureFiberView } from "./state/selectors.js";
+import { clearAllTowerCableFibersCache } from "./state/towerViewStore.js";
 import { initAssetSearch, initLocationSearch } from "./tools/search.js";
 import { bearingDegrees, haversineDistance, pointAlongSegments } from "./utils/geo.js";
 import { postUiEvent } from "./utils/log.js";
@@ -544,6 +545,9 @@ function logUiEvent(action, meta = {}) {
 
 // ---- API helper ----
 const api = createApi(showAlert);
+function invalidateTowerIncomingFibersCache() {
+    clearAllTowerCableFibersCache();
+}
 const splitterRouting = createSplitterRouting({
     map,
     showAlert,
@@ -4865,6 +4869,7 @@ async function assignFiberToClosure(closureId, fiber) {
         { fiber_id: fiber.id },
         { silent: true },
     );
+    invalidateTowerIncomingFibersCache();
     fiber.closureId = closureId;
 }
 
@@ -7084,6 +7089,7 @@ async function detachFiberFromClosure(closureId, fiberId) {
         });
         return false;
     }
+    invalidateTowerIncomingFibersCache();
     return true;
 }
 
@@ -9072,7 +9078,7 @@ async function openSplitterOutputConfig(closureId, splitterId) {
                     continue;
                 }
                 if (connection?.id) {
-                    await api(`/api/connections/${connection.id}`, "DELETE");
+                    await deleteConnectionById(connection.id);
                 }
                 await connectEndpoints(
                     { type: "SPLITTER_PORT", id: plan.portId },
@@ -16821,7 +16827,7 @@ async function disconnectPortConnection(portData, node) {
     }
 
     try {
-        await api(`/api/connections/${connection.id}`, "DELETE");
+        await deleteConnectionById(connection.id);
     } catch (err) {
         console.error(err);
         await showAlert("Failed to disconnect this cable.", {
@@ -17116,13 +17122,33 @@ function clearPendingConnection() {
     updateConnectStatus();
 }
 
-async function connectEndpoints(a, b, note, color) {
-    return api("/api/connections", "POST", {
-        a: { type: a.type, id: a.id },
-        b: { type: b.type, id: b.id },
-        note: note || null,
-        color: color || null,
-    });
+async function connectEndpoints(a, b, note, color, options = {}) {
+    const requestOptions =
+        options && typeof options === "object" ? options : {};
+    const created = await api(
+        "/api/connections",
+        "POST",
+        {
+            a: { type: a.type, id: a.id },
+            b: { type: b.type, id: b.id },
+            note: note || null,
+            color: color || null,
+        },
+        requestOptions,
+    );
+    invalidateTowerIncomingFibersCache();
+    return created;
+}
+
+async function deleteConnectionById(connectionId, options = {}) {
+    const id = Number(connectionId);
+    if (!Number.isFinite(id) || id <= 0) {
+        return;
+    }
+    const requestOptions =
+        options && typeof options === "object" ? options : {};
+    await api(`/api/connections/${id}`, "DELETE", null, requestOptions);
+    invalidateTowerIncomingFibersCache();
 }
 
 async function handleConnectClick(type, id, label, closureId = null) {
@@ -19178,15 +19204,11 @@ async function applyCableTransitionAfterCreate(
         const sourceId = Number(pair?.source?.id);
         const destId = Number(pair?.dest?.id);
         try {
-            await api(
-                "/api/connections",
-                "POST",
-                {
-                    a: { type: "FIBER", id: sourceId },
-                    b: { type: "FIBER", id: destId },
-                    note: transitionNote,
-                    color: spliceColor || DEFAULT_CONN_COLOR,
-                },
+            await connectEndpoints(
+                { type: "FIBER", id: sourceId },
+                { type: "FIBER", id: destId },
+                transitionNote,
+                spliceColor || DEFAULT_CONN_COLOR,
                 { silent: true },
             );
             result.spliceConnectedCount += 1;
