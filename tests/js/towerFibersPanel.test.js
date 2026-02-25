@@ -51,6 +51,35 @@ test("extractIncomingCables lists only cables incoming to selected tower", () =>
     assert.equal(incoming[1].fromLabel, "SITE#2");
 });
 
+test("extractIncomingCables includes segment-marked incoming cables", () => {
+    const tower = {
+        id: 22,
+        cables: [
+            {
+                id: 70,
+                name: "CBL-070",
+                a_type: "TOWER",
+                a_id: 22,
+                b_type: "TOWER",
+                b_id: 40,
+                incoming_to_tower: true,
+                incoming_from_type: "TOWER",
+                incoming_from_id: 10,
+                tube_count: 6,
+                fiber_count: 36,
+            },
+        ],
+    };
+
+    const incoming = extractIncomingCables(tower, {
+        resolveAssetLabel: (type, id) => `${type}#${id}`,
+    });
+
+    assert.equal(incoming.length, 1);
+    assert.equal(incoming[0].id, 70);
+    assert.equal(incoming[0].fromLabel, "TOWER#10");
+});
+
 test("normalizeTowerCableFibersPayload returns grouped tubes/cores with normalized status", () => {
     const payload = normalizeTowerCableFibersPayload({
         tower_id: 33,

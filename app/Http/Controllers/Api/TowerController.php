@@ -225,6 +225,26 @@ class TowerController extends Controller
                 ->values();
         }
 
+        $incomingSegmentRows = $allCableIds
+            ? DB::table('cable_segments')
+                ->whereIn('cable_id', $allCableIds)
+                ->where('to_type', 'TOWER')
+                ->where('to_id', $tower->id)
+                ->orderByDesc('sequence')
+                ->get(['cable_id', 'from_type', 'from_id', 'sequence'])
+            : collect();
+        $incomingSegmentByCable = [];
+        foreach ($incomingSegmentRows as $row) {
+            $cableId = (int) $row->cable_id;
+            if ($cableId <= 0 || isset($incomingSegmentByCable[$cableId])) {
+                continue;
+            }
+            $incomingSegmentByCable[$cableId] = [
+                'from_type' => strtoupper((string) $row->from_type),
+                'from_id' => (int) $row->from_id,
+            ];
+        }
+
         return response()->json([
             'id' => $tower->id,
             'name' => $tower->name,
@@ -244,7 +264,7 @@ class TowerController extends Controller
                     'synced_at' => $port->customer_synced_at,
                 ],
             ])->values(),
-            'cables' => $cables->map(function ($cable) use ($fiberClosureMap, $fiberClosureIdsMap) {
+            'cables' => $cables->map(function ($cable) use ($tower, $fiberClosureMap, $fiberClosureIdsMap, $incomingSegmentByCable) {
                 $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap, $fiberClosureIdsMap) {
                     return [
                         'id' => $fiber->id,
@@ -259,6 +279,17 @@ class TowerController extends Controller
                         'cable_name' => $cable->name,
                     ];
                 })->values();
+                $incomingSegment = $incomingSegmentByCable[(int) $cable->id] ?? null;
+                $isIncomingEndpoint =
+                    strtoupper((string) $cable->b_type) === 'TOWER' &&
+                    (int) $cable->b_id === (int) $tower->id;
+                $incomingToTower = $isIncomingEndpoint || !!$incomingSegment;
+                $incomingFromType = $incomingSegment['from_type'] ?? (
+                    $isIncomingEndpoint ? strtoupper((string) $cable->a_type) : null
+                );
+                $incomingFromId = $incomingSegment['from_id'] ?? (
+                    $isIncomingEndpoint ? (int) $cable->a_id : null
+                );
 
                 return [
                     'id' => $cable->id,
@@ -269,6 +300,9 @@ class TowerController extends Controller
                     'a_id' => $cable->a_id,
                     'b_type' => $cable->b_type,
                     'b_id' => $cable->b_id,
+                    'incoming_to_tower' => $incomingToTower,
+                    'incoming_from_type' => $incomingFromType,
+                    'incoming_from_id' => $incomingFromId,
                     'fibers' => $fibers,
                 ];
             })->values(),

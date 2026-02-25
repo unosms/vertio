@@ -112,4 +112,51 @@ class TowerCableFibersEndpointTest extends TestCase
             ->getJson("/api/towers/{$towerA->id}/cables/{$cable->id}/fibers")
             ->assertStatus(404);
     }
+
+    public function test_tower_show_marks_segment_incoming_cable(): void
+    {
+        $towerA = Tower::create([
+            'name' => 'TWR-A',
+            'lng' => 35.1,
+            'lat' => 34.1,
+        ]);
+        $towerB = Tower::create([
+            'name' => 'TWR-B',
+            'lng' => 35.2,
+            'lat' => 34.2,
+        ]);
+        $towerC = Tower::create([
+            'name' => 'TWR-C',
+            'lng' => 35.3,
+            'lat' => 34.3,
+        ]);
+
+        $cable = app(CableProvisioner::class)->createCable([
+            'name' => 'CBL-902',
+            'fiber_count' => 6,
+            'tube_count' => 2,
+            'a' => ['type' => 'TOWER', 'id' => $towerA->id],
+            'b' => ['type' => 'TOWER', 'id' => $towerB->id],
+        ], [[35.1, 34.1], [35.2, 34.2]]);
+
+        $this->postJson("/api/cables/{$cable->id}/continue", [
+            'from' => ['type' => 'TOWER', 'id' => $towerB->id],
+            'to' => ['type' => 'TOWER', 'id' => $towerC->id],
+            'route' => [[35.2, 34.2], [35.3, 34.3]],
+        ])->assertOk();
+
+        $show = $this->getJson("/api/towers/{$towerB->id}")
+            ->assertOk()
+            ->json();
+        $rows = array_values(array_filter(
+            $show['cables'] ?? [],
+            fn($row) => (int) ($row['id'] ?? 0) === (int) $cable->id,
+        ));
+
+        $this->assertNotEmpty($rows);
+        $row = $rows[0];
+        $this->assertTrue((bool) ($row['incoming_to_tower'] ?? false));
+        $this->assertSame('TOWER', (string) ($row['incoming_from_type'] ?? ''));
+        $this->assertSame($towerA->id, (int) ($row['incoming_from_id'] ?? 0));
+    }
 }

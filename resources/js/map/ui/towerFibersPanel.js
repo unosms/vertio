@@ -45,6 +45,18 @@ function formatEndpointLabel(cable, resolveAssetLabel) {
     return resolved || fallback;
 }
 
+function formatAssetLabelByType(type, id, resolveAssetLabel) {
+    const fromType = normalizeAssetType(type);
+    const fromId = toPositiveInt(id);
+    const fallback =
+        fromType && fromId ? `${fromType} #${fromId}` : "Unknown";
+    if (typeof resolveAssetLabel !== "function") {
+        return fallback;
+    }
+    const resolved = String(resolveAssetLabel(fromType, fromId) || "").trim();
+    return resolved || fallback;
+}
+
 function formatCoreSpec(cable) {
     const tubeCount = toPositiveInt(cable?.tube_count);
     const fiberCount = toPositiveInt(cable?.fiber_count);
@@ -233,15 +245,37 @@ export function extractIncomingCables(tower, options = {}) {
     const cables = Array.isArray(tower?.cables) ? tower.cables : [];
     return cables
         .filter((cable) => {
+            if (cable?.incoming_to_tower === true) {
+                return true;
+            }
             const toType = normalizeAssetType(cable?.b_type);
             const toId = toPositiveInt(cable?.b_id);
             return toType === "TOWER" && toId === towerId;
         })
-        .map((cable) => ({
-            ...cable,
-            displayName: formatCableName(cable),
-            fromLabel: formatEndpointLabel(cable, resolveAssetLabel),
-        }))
+        .map((cable) => {
+            const incomingFromType = normalizeAssetType(
+                cable?.incoming_from_type,
+            );
+            const incomingFromId = toPositiveInt(cable?.incoming_from_id);
+            const isIncomingEndpoint =
+                normalizeAssetType(cable?.b_type) === "TOWER" &&
+                toPositiveInt(cable?.b_id) === towerId;
+            const fromType =
+                incomingFromType ||
+                (isIncomingEndpoint ? normalizeAssetType(cable?.a_type) : null);
+            const fromId =
+                incomingFromId ||
+                (isIncomingEndpoint ? toPositiveInt(cable?.a_id) : null);
+
+            return {
+                ...cable,
+                displayName: formatCableName(cable),
+                fromLabel:
+                    fromType && fromId
+                        ? formatAssetLabelByType(fromType, fromId, resolveAssetLabel)
+                        : formatEndpointLabel(cable, resolveAssetLabel),
+            };
+        })
         .sort((left, right) => {
             const leftName = String(left?.displayName || "").trim();
             const rightName = String(right?.displayName || "").trim();
