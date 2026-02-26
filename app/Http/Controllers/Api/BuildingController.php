@@ -8,6 +8,7 @@ use App\Models\Connection;
 use App\Models\Building;
 use App\Support\AssetName;
 use App\Support\Gis;
+use App\Support\NodeRegistry;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -347,6 +348,17 @@ class BuildingController extends Controller
             $b->lat = $lat;
         }
         $b->save();
+        NodeRegistry::syncLegacyNode(
+            'BUILDING',
+            (int) $b->id,
+            (string) $b->name,
+            $lng,
+            $lat,
+            [
+                'description' => $b->description,
+                'customers_count' => (int) $b->customers_count,
+            ],
+        );
 
         return response()->json(['id' => $b->id], 201);
     }
@@ -390,6 +402,17 @@ class BuildingController extends Controller
         }
 
         $building->save();
+        NodeRegistry::syncLegacyNode(
+            'BUILDING',
+            (int) $building->id,
+            (string) $building->name,
+            $lng,
+            $lat,
+            [
+                'description' => $building->description,
+                'customers_count' => (int) $building->customers_count,
+            ],
+        );
 
         return response()->json(['ok' => true]);
     }
@@ -413,6 +436,7 @@ class BuildingController extends Controller
             ->all();
         Connection::deleteForTypeIds('FIBER', $fiberIds);
         Connection::deleteForTypeIds('BUILDING', [$building->id]);
+        NodeRegistry::deleteLegacyNode('BUILDING', (int) $building->id);
         $building->delete();
 
         return response()->json(['ok' => true]);

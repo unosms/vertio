@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\TraceController;
 use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\RadiusController;
 use App\Http\Controllers\Api\SearchController;
+use App\Http\Controllers\Api\NodeConnectivityController;
 
 Route::get('/map/features', [MapController::class, 'features']);
 Route::get('/closures', [ClosureController::class, 'index']);
@@ -87,3 +88,10 @@ Route::post('/radius/splitter-customers', [RadiusController::class, 'syncSplitte
 Route::get('/radius/site-onus', [RadiusController::class, 'siteOnus']);
 Route::post('/radius/site-onu-attachments', [RadiusController::class, 'syncSiteOnuAttachments']);
 Route::get('/search/customer-usernames', [SearchController::class, 'customerUsernames']);
+Route::get('/nodes/lookup/{type}/{legacyId}', [NodeConnectivityController::class, 'lookup']);
+Route::get('/nodes/{node}/fibers', [NodeConnectivityController::class, 'fibers']);
+Route::get('/nodes/{node}/boxes', [NodeConnectivityController::class, 'boxes']);
+Route::get('/nodes/{node}/connectivity', [NodeConnectivityController::class, 'connectivity']);
+Route::post('/connectivity/connect', [NodeConnectivityController::class, 'connect']);
+Route::post('/splitters', [NodeConnectivityController::class, 'createSplitter']);
+Route::post('/trace', [NodeConnectivityController::class, 'trace']);

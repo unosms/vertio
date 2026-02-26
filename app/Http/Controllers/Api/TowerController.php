@@ -8,6 +8,7 @@ use App\Models\Connection;
 use App\Models\Tower;
 use App\Support\AssetName;
 use App\Support\Gis;
+use App\Support\NodeRegistry;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -444,29 +445,44 @@ class TowerController extends Controller
             }
         }
 
-        // Hide upstream-dropped/upstream-spliced cores from downstream tower views:
-        // keep continuity for spliced fibers, but hide cores terminated upstream.
-        $fibers = $fibers->filter(function ($fiber) use ($closureIdsByFiber, $towerClosureSet, $peerTypesByFiber) {
+        $fibers = $fibers->filter(function ($fiber) use ($closureIdsByFiber, $towerClosureSet, $peerTypesByFiber, $isIncomingSegment) {
             $fiberId = (int) ($fiber->id ?? 0);
             if ($fiberId <= 0) {
                 return false;
             }
             $closureIds = $closureIdsByFiber[$fiberId] ?? [];
-            if (!$closureIds) {
-                return true;
-            }
+            $hasTowerClosureAssignment = false;
             foreach ($closureIds as $closureId) {
                 if (isset($towerClosureSet[(int) $closureId])) {
-                    return true;
+                    $hasTowerClosureAssignment = true;
+                    break;
                 }
+            }
+            if ($hasTowerClosureAssignment) {
+                return true;
             }
             $peerTypes = $peerTypesByFiber[$fiberId] ?? [];
+            $hasNonFiberPeer = false;
             foreach ($peerTypes as $peerType) {
-                if (strtoupper((string) $peerType) === 'FIBER') {
+                $type = strtoupper((string) $peerType);
+                if ($type === 'FIBER') {
                     return true;
                 }
+                if ($type !== '') {
+                    $hasNonFiberPeer = true;
+                }
             }
-            return false;
+            if (!$isIncomingSegment) {
+                return true;
+            }
+            $normalizedStatus = strtoupper(trim((string) ($fiber->status ?? '')));
+            if (in_array($normalizedStatus, ['DROPPED', 'DROP', 'DROPPED_FIBER'], true)) {
+                return false;
+            }
+            if ($hasNonFiberPeer) {
+                return false;
+            }
+            return true;
         })->values();
 
         $tubeMetaByNo = [];
@@ -638,6 +654,14 @@ class TowerController extends Controller
             $tower->lat = $lat;
         }
         $tower->save();
+        NodeRegistry::syncLegacyNode(
+            'TOWER',
+            (int) $tower->id,
+            (string) $tower->name,
+            $lng,
+            $lat,
+            ['description' => $tower->description],
+        );
 
         return response()->json(['id' => $tower->id], 201);
     }
@@ -677,6 +701,14 @@ class TowerController extends Controller
         }
 
         $tower->save();
+        NodeRegistry::syncLegacyNode(
+            'TOWER',
+            (int) $tower->id,
+            (string) $tower->name,
+            $lng,
+            $lat,
+            ['description' => $tower->description],
+        );
 
         return response()->json(['ok' => true]);
     }
@@ -699,6 +731,7 @@ class TowerController extends Controller
             ->pluck('closure_fibers.fiber_id')
             ->all();
         Connection::deleteForTypeIds('FIBER', $fiberIds);
+        NodeRegistry::deleteLegacyNode('TOWER', (int) $tower->id);
         $tower->delete();
 
         return response()->json(['ok' => true]);
@@ -759,7 +792,10 @@ class TowerController extends Controller
             return 'RESERVED';
         }
         if ($hasClosureAssignment) {
-            return 'DROPPED';
+            if (in_array($normalizedStatus, ['DROPPED', 'DROP', 'DROPPED_FIBER'], true)) {
+                return 'DROPPED';
+            }
+            return 'AVAILABLE';
         }
 
         return 'AVAILABLE';

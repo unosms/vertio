@@ -234,25 +234,6 @@ class CableController extends Controller
             }
 
             $sourceClosureIds = $this->closureIdsForHost($fromType, $fromId);
-            $sourceClosureFiberIds = $sourceClosureIds
-                ? DB::table('closure_fibers')
-                    ->whereIn('closure_id', $sourceClosureIds)
-                    ->pluck('fiber_id')
-                    ->map(fn($id) => (int) $id)
-                    ->unique()
-                    ->values()
-                    ->all()
-                : [];
-            $sourceSplitterPortIds = $sourceClosureIds
-                ? DB::table('splitter_ports')
-                    ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
-                    ->whereIn('splitters.closure_id', $sourceClosureIds)
-                    ->pluck('splitter_ports.id')
-                    ->map(fn($id) => (int) $id)
-                    ->unique()
-                    ->values()
-                    ->all()
-                : [];
             if ($dropFiberIds && $sourceClosureIds) {
                 $assignedOutsideSource = DB::table('closure_fibers')
                     ->whereIn('fiber_id', $dropFiberIds)
@@ -295,20 +276,6 @@ class CableController extends Controller
                 'to_id' => $toId,
             ]);
 
-            if ($sourceClosureIds && $cableFiberIds) {
-                DB::table('closure_fibers')
-                    ->whereIn('closure_id', $sourceClosureIds)
-                    ->whereIn('fiber_id', $cableFiberIds)
-                    ->delete();
-            }
-            if ($sourceClosureIds && $continuedFiberIds) {
-                $this->deleteFiberConnectionsWithinHostScope(
-                    $continuedFiberIds,
-                    $sourceClosureFiberIds,
-                    $sourceSplitterPortIds,
-                );
-            }
-
             if ($dropFiberIds) {
                 if (!$dropClosureId) {
                     throw ValidationException::withMessages([
@@ -329,13 +296,37 @@ class CableController extends Controller
                 }
 
                 $now = now();
-                $rows = collect($dropFiberIds)->map(fn($fiberId) => [
-                    'closure_id' => $dropClosureId,
-                    'fiber_id' => (int) $fiberId,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ])->all();
-                DB::table('closure_fibers')->insert($rows);
+                foreach ($dropFiberIds as $fiberId) {
+                    DB::table('closure_fibers')->updateOrInsert(
+                        [
+                            'closure_id' => $dropClosureId,
+                            'fiber_id' => (int) $fiberId,
+                        ],
+                        [
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ],
+                    );
+                }
+                DB::table('fibers')
+                    ->whereIn('id', $dropFiberIds)
+                    ->update([
+                        'status' => 'dropped',
+                        'updated_at' => now(),
+                    ]);
+            }
+
+            if ($continuedFiberIds) {
+                DB::table('fibers')
+                    ->whereIn('id', $continuedFiberIds)
+                    ->where(function ($query) {
+                        $query->whereNull('status')
+                            ->orWhereRaw("LOWER(status) IN ('dropped', 'drop', 'dropped_fiber')");
+                    })
+                    ->update([
+                        'status' => 'available',
+                        'updated_at' => now(),
+                    ]);
             }
 
             $existingRoute = $this->loadCableRoutePoints($lockedCable);
@@ -397,54 +388,6 @@ class CableController extends Controller
         }
 
         return [];
-    }
-
-    private function deleteFiberConnectionsWithinHostScope(
-        array $fiberIds,
-        array $closureFiberIds,
-        array $splitterPortIds,
-    ): void {
-        if (!$fiberIds) {
-            return;
-        }
-
-        $targets = [];
-        if ($closureFiberIds) {
-            $targets[] = ['type' => 'FIBER', 'ids' => $closureFiberIds];
-        }
-        if ($splitterPortIds) {
-            $targets[] = ['type' => 'SPLITTER_PORT', 'ids' => $splitterPortIds];
-        }
-        if (!$targets) {
-            return;
-        }
-
-        Connection::query()
-            ->where(function ($query) use ($fiberIds, $targets) {
-                $query->where('a_type', 'FIBER')
-                    ->whereIn('a_id', $fiberIds)
-                    ->where(function ($q) use ($targets) {
-                        foreach ($targets as $target) {
-                            $q->orWhere(function ($inner) use ($target) {
-                                $inner->where('b_type', $target['type'])
-                                    ->whereIn('b_id', $target['ids']);
-                            });
-                        }
-                    });
-            })
-            ->orWhere(function ($query) use ($fiberIds, $targets) {
-                $query->where('b_type', 'FIBER')
-                    ->whereIn('b_id', $fiberIds)
-                    ->where(function ($q) use ($targets) {
-                        foreach ($targets as $target) {
-                            $q->orWhere(function ($inner) use ($target) {
-                                $inner->where('a_type', $target['type'])
-                                    ->whereIn('a_id', $target['ids']);
-                            });
-                        }
-                    });
-            })
-            ->delete();
     }
 
     private function normalizeRoutePoints(array $route): array

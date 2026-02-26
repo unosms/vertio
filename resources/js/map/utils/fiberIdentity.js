@@ -74,3 +74,39 @@ export function isSameFiberIdentity(left, right) {
 export function toFiberPositiveInt(value) {
     return toPositiveInt(value);
 }
+
+export function buildEndpointIdentity(endpoint = {}) {
+    const type = String(endpoint?.type || endpoint?.endpointType || "")
+        .trim()
+        .toUpperCase();
+    const id = toPositiveInt(endpoint?.id ?? endpoint?.endpointId);
+    const refType = String(endpoint?.refType || endpoint?.endpointRefType || "")
+        .trim()
+        .toUpperCase();
+    if (!type || !id) {
+        return null;
+    }
+    if (type === "PORT") {
+        return {
+            type: "PORT",
+            id,
+            refType: refType || "PORT",
+        };
+    }
+    return {
+        type: "FIBER",
+        id,
+        refType: null,
+    };
+}
+
+export function buildEndpointIdentityKey(endpoint = {}) {
+    const normalized = buildEndpointIdentity(endpoint);
+    if (!normalized) {
+        return null;
+    }
+    if (normalized.type === "PORT") {
+        return `PORT:${normalized.refType}:${normalized.id}`;
+    }
+    return `FIBER:${normalized.id}`;
+}

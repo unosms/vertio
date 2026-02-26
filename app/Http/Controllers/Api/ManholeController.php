@@ -8,6 +8,7 @@ use App\Models\Connection;
 use App\Models\Manhole;
 use App\Support\AssetName;
 use App\Support\Gis;
+use App\Support\NodeRegistry;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -344,6 +345,14 @@ class ManholeController extends Controller
             $m->lat = $lat;
         }
         $m->save();
+        NodeRegistry::syncLegacyNode(
+            'MANHOLE',
+            (int) $m->id,
+            (string) $m->name,
+            $lng,
+            $lat,
+            ['description' => $m->description],
+        );
 
         return response()->json(['id' => $m->id], 201);
     }
@@ -383,6 +392,14 @@ class ManholeController extends Controller
         }
 
         $manhole->save();
+        NodeRegistry::syncLegacyNode(
+            'MANHOLE',
+            (int) $manhole->id,
+            (string) $manhole->name,
+            $lng,
+            $lat,
+            ['description' => $manhole->description],
+        );
 
         return response()->json(['ok' => true]);
     }
@@ -405,6 +422,7 @@ class ManholeController extends Controller
             ->pluck('closure_fibers.fiber_id')
             ->all();
         Connection::deleteForTypeIds('FIBER', $fiberIds);
+        NodeRegistry::deleteLegacyNode('MANHOLE', (int) $manhole->id);
         $manhole->delete();
 
         return response()->json(['ok' => true]);

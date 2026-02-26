@@ -1508,6 +1508,97 @@
       border-radius: 10px;
       padding: 7px 8px;
     }
+    .connectivity-panel {
+      display: grid;
+      gap: 9px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      background: var(--card-bg);
+      box-shadow: var(--shadow-soft);
+      margin-bottom: 8px;
+    }
+    .connectivity-panel__head {
+      display: grid;
+      gap: 3px;
+    }
+    .connectivity-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .connectivity-tabs .btn {
+      width: auto;
+      margin: 0;
+    }
+    .connectivity-tabs .btn.is-active {
+      border-color: rgba(37, 99, 235, 0.45);
+      background: color-mix(in srgb, var(--surface) 82%, #dbeafe 18%);
+    }
+    .connectivity-tab-body {
+      display: none;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      padding: 9px;
+      gap: 8px;
+    }
+    .connectivity-tab-body.is-active {
+      display: grid;
+    }
+    .connectivity-grid {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    }
+    .connectivity-fiber-list,
+    .connectivity-conn-list,
+    .connectivity-splitter-list {
+      display: grid;
+      gap: 6px;
+    }
+    .connectivity-fiber-row,
+    .connectivity-conn-row,
+    .connectivity-splitter-row {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--card-bg);
+      padding: 7px 8px;
+      font-size: 12px;
+    }
+    .connectivity-conn-row__line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .connectivity-trace {
+      display: grid;
+      gap: 7px;
+    }
+    .connectivity-trace__row {
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr);
+      gap: 7px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 8px;
+      background: var(--card-bg);
+    }
+    .connectivity-trace__index {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-align: center;
+      padding-top: 2px;
+    }
+    .connectivity-trace__line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+    }
     .odf-item {
       display:flex;
       align-items:center;

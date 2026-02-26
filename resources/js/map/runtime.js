@@ -11,11 +11,13 @@ import {
 import { resolveContinuationDropFiberIds } from "./features/fiberRoutes.js";
 import { createSplitterRouting } from "./features/splices.js";
 import { createApi, resolveApiUrl } from "./services/api.js";
+import { createConnectivityApi } from "./services/connectivityApi.js";
 import {
     getCabinetClosureFiberView,
     setCabinetClosureFiberView,
 } from "./state/store.js";
 import { selectCabinetClosureFiberView } from "./state/selectors.js";
+import { createConnectivityStore } from "./state/connectivityStore.js";
 import { clearAllTowerCableFibersCache } from "./state/towerViewStore.js";
 import { initAssetSearch, initLocationSearch } from "./tools/search.js";
 import { bearingDegrees, haversineDistance, pointAlongSegments } from "./utils/geo.js";
@@ -111,6 +113,7 @@ import {
 import { createPinImageData, PIN_ICONS, withAlpha } from "./pins.js";
 import { buildClosureFiberViewBuckets } from "./closureFiberViews.js";
 import { buildMetaLine, escapeHtml } from "./utils.js";
+import { createConnectivityPanel } from "./ui/connectivityPanel.js";
 import { createTowerFibersPanel } from "./ui/towerFibersPanel.js";
 
 let tool = null; // 'site'|'manhole'|'building'|'cable'|'connect-ports'
@@ -545,6 +548,8 @@ function logUiEvent(action, meta = {}) {
 
 // ---- API helper ----
 const api = createApi(showAlert);
+const connectivityApi = createConnectivityApi(api);
+const connectivityStore = createConnectivityStore();
 function invalidateTowerIncomingFibersCache() {
     clearAllTowerCableFibersCache();
 }
@@ -601,6 +606,12 @@ const towerFibersPanel = createTowerFibersPanel({
     resolveAssetLabel: formatCableEndpointHoverLabel,
     getContainer: () => document.getElementById("tower-incoming-cables-panel"),
     reloadTowerDetails: (towerId) => loadTowerDetails(towerId),
+});
+const connectivityPanel = createConnectivityPanel({
+    connectivityApi,
+    connectivityStore,
+    escapeHtml,
+    showAlert,
 });
 
 // ---- Details panel ----
@@ -14909,6 +14920,10 @@ function renderManholeDetails(manhole) {
           </div>
         </div>
       </div>
+      <h4 class="section-title">Splicing / Connectivity</h4>
+      <div id="node-connectivity-panel" data-node-type="MANHOLE" data-node-id="${manhole.id}">
+        <div class="small">Loading connectivity...</div>
+      </div>
       <h4 class="section-title">${labels.plural}</h4>
       <div id="closure-list">${closuresHtml}</div>
       <div id="closure-view"></div>
@@ -15015,6 +15030,11 @@ function renderManholeDetails(manhole) {
         reload: () => loadManholeDetails(manhole.id),
     });
 
+    void connectivityPanel.renderForLegacyNode({
+        type: "MANHOLE",
+        legacyId: manhole.id,
+        container: document.getElementById("node-connectivity-panel"),
+    });
     bindTraceHandlers(detailsEl);
 }
 
@@ -15072,6 +15092,10 @@ function renderTowerDetails(tower) {
       <h4 class="section-title">Incoming Cables</h4>
       <div id="tower-incoming-cables-panel" data-tower-id="${tower.id}">
         <div class="small">Loading incoming cables...</div>
+      </div>
+      <h4 class="section-title">Splicing / Connectivity</h4>
+      <div id="node-connectivity-panel" data-node-type="TOWER" data-node-id="${tower.id}">
+        <div class="small">Loading connectivity...</div>
       </div>
       <h4 class="section-title">${labels.plural}</h4>
       <div id="tower-closure-list">${closuresHtml}</div>
@@ -15187,6 +15211,11 @@ function renderTowerDetails(tower) {
     });
 
     void towerFibersPanel.renderForTower(tower);
+    void connectivityPanel.renderForLegacyNode({
+        type: "TOWER",
+        legacyId: tower.id,
+        container: document.getElementById("node-connectivity-panel"),
+    });
     bindTraceHandlers(detailsEl);
 }
 
@@ -15240,6 +15269,10 @@ function renderBuildingDetails(building) {
             <button class="btn btn-danger" id="building-delete-btn">Delete Building</button>
           </div>
         </div>
+      </div>
+      <h4 class="section-title">Splicing / Connectivity</h4>
+      <div id="node-connectivity-panel" data-node-type="BUILDING" data-node-id="${building.id}">
+        <div class="small">Loading connectivity...</div>
       </div>
       <h4 class="section-title">${labels.plural}</h4>
       <div id="building-closure-list">${closuresHtml}</div>
@@ -15353,6 +15386,11 @@ function renderBuildingDetails(building) {
         reload: () => loadBuildingDetails(building.id),
     });
 
+    void connectivityPanel.renderForLegacyNode({
+        type: "BUILDING",
+        legacyId: building.id,
+        container: document.getElementById("node-connectivity-panel"),
+    });
     bindTraceHandlers(detailsEl);
 }
 

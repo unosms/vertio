@@ -330,6 +330,9 @@ class TowerCableFibersEndpointTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        DB::table('fibers')
+            ->where('id', $droppedFiberId)
+            ->update(['status' => 'dropped']);
 
         $payload = $this->getJson(
             "/api/towers/{$towerC->id}/cables/{$cable->id}/fibers",
