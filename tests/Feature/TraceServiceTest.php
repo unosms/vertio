@@ -140,7 +140,7 @@ class TraceServiceTest extends TestCase
         $buildingClosure = ManholeClosure::create([
             'building_id' => $building->id,
             'name' => 'Building Box',
-            'type' => 'FAT',
+            'type' => 'FCB',
         ]);
 
         $splitter = Splitter::create([

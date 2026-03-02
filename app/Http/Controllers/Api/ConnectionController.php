@@ -8,9 +8,12 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class ConnectionController extends Controller
 {
+    private ?array $upstreamAdjacencyCache = null;
+
     private const ALLOWED_TYPES = [
         'SITE',
         'MANHOLE',
@@ -66,6 +69,7 @@ class ConnectionController extends Controller
         );
 
         $this->assertFiberConnectionScope($aType, $aId, $bType, $bId);
+        $this->assertUpstreamLineageConsistency($aType, $aId, $bType, $bId);
 
         if ($this->isConnectableType($aType) && $this->portAlreadyConnected($aType, $aId, $bType)) {
             throw ValidationException::withMessages([
@@ -116,7 +120,13 @@ class ConnectionController extends Controller
 
     public function destroy(Connection $connection)
     {
+        $aType = strtoupper((string) $connection->a_type);
+        $aId = (int) $connection->a_id;
+        $bType = strtoupper((string) $connection->b_type);
+        $bId = (int) $connection->b_id;
+
         $connection->delete();
+        $this->syncSplitterMappingsAfterDelete($aType, $aId, $bType, $bId);
 
         return response()->json(['ok' => true]);
     }
@@ -243,11 +253,6 @@ class ConnectionController extends Controller
         if ($isFiberOdf) {
             $fiberId = $aType === 'FIBER' ? $aId : $bId;
             $odfPortId = $aType === 'ODF_PORT' ? $aId : $bId;
-            if ($this->fiberClosureIds($fiberId)) {
-                throw ValidationException::withMessages([
-                    'a_id' => 'Fibers assigned to a box cannot connect to ODF ports',
-                ]);
-            }
             $siteId = $this->odfPortSiteId($odfPortId);
             $cableSiteIds = $this->fiberCableSiteIds($fiberId);
             if (!$siteId || !in_array($siteId, $cableSiteIds, true)) {
@@ -264,11 +269,6 @@ class ConnectionController extends Controller
         if ($isFiberOlt) {
             $fiberId = $aType === 'FIBER' ? $aId : $bId;
             $oltPortId = $aType === 'OLT_PORT' ? $aId : $bId;
-            if ($this->fiberClosureIds($fiberId)) {
-                throw ValidationException::withMessages([
-                    'a_id' => 'Fibers assigned to a box cannot connect to OLT ports',
-                ]);
-            }
             $siteId = $this->oltPortSiteId($oltPortId);
             $cableSiteIds = $this->fiberCableSiteIds($fiberId);
             if (!$siteId || !in_array($siteId, $cableSiteIds, true)) {
@@ -285,11 +285,6 @@ class ConnectionController extends Controller
         if ($isFiberOnu) {
             $fiberId = $aType === 'FIBER' ? $aId : $bId;
             $onuPortId = $aType === 'ONU_PORT' ? $aId : $bId;
-            if ($this->fiberClosureIds($fiberId)) {
-                throw ValidationException::withMessages([
-                    'a_id' => 'Fibers assigned to a box cannot connect to ONU ports',
-                ]);
-            }
             $siteId = $this->onuPortSiteId($onuPortId);
             $cableSiteIds = $this->fiberCableSiteIds($fiberId);
             if (!$siteId || !in_array($siteId, $cableSiteIds, true)) {
@@ -342,6 +337,359 @@ class ConnectionController extends Controller
                 'a_id' => 'Fibers and splitter ports must be in the same box',
             ]);
         }
+    }
+
+    private function assertUpstreamLineageConsistency(
+        string $aType,
+        int $aId,
+        string $bType,
+        int $bId
+    ): void {
+        if ($aType === 'FIBER' && $bType === 'FIBER') {
+            $this->assertFiberSpliceLineage($aId, $bId);
+            return;
+        }
+
+        if (
+            !(
+                ($aType === 'SPLITTER_PORT' && $bType === 'FIBER') ||
+                ($bType === 'SPLITTER_PORT' && $aType === 'FIBER')
+            )
+        ) {
+            return;
+        }
+
+        $splitterPortId = $aType === 'SPLITTER_PORT' ? $aId : $bId;
+        $fiberId = $aType === 'FIBER' ? $aId : $bId;
+        $this->assertSplitterFiberLineage($splitterPortId, $fiberId);
+    }
+
+    private function assertFiberSpliceLineage(int $fiberAId, int $fiberBId): void
+    {
+        $aSet = $this->upstreamOltPortIdsForFiber($fiberAId);
+        $bSet = $this->upstreamOltPortIdsForFiber($fiberBId);
+
+        $this->assertUnambiguousUpstream($aSet, 'a_id', 'Fiber');
+        $this->assertUnambiguousUpstream($bSet, 'b_id', 'Fiber');
+
+        if (!$aSet || !$bSet) {
+            return;
+        }
+
+        if ($aSet === $bSet) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'a_id' => 'Splice blocked: fibers resolve to different upstream OLT ports ('
+                . $this->formatOltPortSet($aSet) . ' vs ' . $this->formatOltPortSet($bSet) . ').',
+        ]);
+    }
+
+    private function assertSplitterFiberLineage(int $splitterPortId, int $fiberId): void
+    {
+        $port = DB::table('splitter_ports')
+            ->where('id', $splitterPortId)
+            ->select('id', 'splitter_id', 'port_no')
+            ->first();
+        if (!$port) {
+            return;
+        }
+
+        $fiberSet = $this->upstreamOltPortIdsForFiber($fiberId);
+        $this->assertUnambiguousUpstream($fiberSet, 'a_id', 'Fiber');
+
+        $splitterId = (int) $port->splitter_id;
+        $inputPortId = (int) DB::table('splitter_ports')
+            ->where('splitter_id', $splitterId)
+            ->where('port_no', 0)
+            ->value('id');
+        if ($inputPortId <= 0) {
+            return;
+        }
+
+        $isInputPort = (int) $port->port_no === 0;
+        $inputFiberId = $isInputPort
+            ? $fiberId
+            : $this->connectedFiberIdForSplitterPort($inputPortId);
+        $inputSet = $inputFiberId
+            ? $this->upstreamOltPortIdsForFiber($inputFiberId)
+            : [];
+        if ($inputSet) {
+            $this->assertUnambiguousUpstream($inputSet, 'a_id', 'Splitter input fiber');
+        }
+
+        $outputSignatures = [];
+        $outputPortIds = DB::table('splitter_ports')
+            ->where('splitter_id', $splitterId)
+            ->where('port_no', '>', 0)
+            ->pluck('id')
+            ->all();
+        foreach ($outputPortIds as $outputPortId) {
+            $outputPortId = (int) $outputPortId;
+            $outputFiberId = null;
+            if (!$isInputPort && $outputPortId === $splitterPortId) {
+                $outputFiberId = $fiberId;
+            } else {
+                $outputFiberId = $this->connectedFiberIdForSplitterPort($outputPortId);
+            }
+            if (!$outputFiberId) {
+                continue;
+            }
+
+            $set = $this->upstreamOltPortIdsForFiber((int) $outputFiberId);
+            if (!$set) {
+                continue;
+            }
+
+            $this->assertUnambiguousUpstream($set, 'a_id', 'Splitter output fiber');
+            $outputSignatures[implode(',', $set)] = $set;
+        }
+
+        if (count($outputSignatures) > 1) {
+            $all = array_map(
+                fn(array $set) => $this->formatOltPortSet($set),
+                array_values($outputSignatures),
+            );
+            throw ValidationException::withMessages([
+                'a_id' => 'Split blocked: this splitter already has outputs tied to multiple upstream OLT ports ('
+                    . implode(' | ', $all) . ').',
+            ]);
+        }
+
+        if ($outputSignatures && !$inputSet) {
+            $outputSet = array_values($outputSignatures)[0];
+            throw ValidationException::withMessages([
+                'a_id' => 'Split blocked: splitter input must resolve to upstream OLT '
+                    . $this->formatOltPortSet($outputSet) . ' before using this branch.',
+            ]);
+        }
+
+        if (!$outputSignatures || !$inputSet) {
+            return;
+        }
+
+        $outputSet = array_values($outputSignatures)[0];
+        if ($inputSet === $outputSet) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'a_id' => 'Split blocked: branch and splitter input resolve to different upstream OLT ports ('
+                . $this->formatOltPortSet($inputSet) . ' vs ' . $this->formatOltPortSet($outputSet) . ').',
+        ]);
+    }
+
+    private function assertUnambiguousUpstream(
+        array $oltPortIds,
+        string $field,
+        string $context
+    ): void {
+        if (count($oltPortIds) <= 1) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            $field => $context . ' has multiple upstream OLT ports ('
+                . $this->formatOltPortSet($oltPortIds) . '). Fix existing links first.',
+        ]);
+    }
+
+    private function upstreamOltPortIdsForFiber(int $fiberId): array
+    {
+        if ($fiberId <= 0) {
+            return [];
+        }
+
+        $adj = $this->buildUpstreamAdjacency();
+        $startKey = $this->nodeKey('FIBER', $fiberId);
+        $queue = new \SplQueue();
+        $queue->enqueue($startKey);
+        $visited = [$startKey => true];
+        $oltSet = [];
+
+        while (!$queue->isEmpty()) {
+            $current = (string) $queue->dequeue();
+            [$type, $idRaw] = array_pad(explode(':', $current, 2), 2, null);
+            $type = strtoupper((string) $type);
+            $id = (int) $idRaw;
+            if ($type === 'OLT_PORT' && $id > 0) {
+                $oltSet[$id] = true;
+                continue;
+            }
+
+            foreach (($adj[$current] ?? []) as $nextKey) {
+                if (isset($visited[$nextKey])) {
+                    continue;
+                }
+                $visited[$nextKey] = true;
+                $queue->enqueue($nextKey);
+            }
+        }
+
+        $oltPortIds = array_keys($oltSet);
+        sort($oltPortIds, SORT_NUMERIC);
+        return $oltPortIds;
+    }
+
+    private function buildUpstreamAdjacency(): array
+    {
+        if ($this->upstreamAdjacencyCache !== null) {
+            return $this->upstreamAdjacencyCache;
+        }
+
+        $adj = [];
+
+        $connections = DB::table('connections')
+            ->select('a_type', 'a_id', 'b_type', 'b_id')
+            ->get();
+        foreach ($connections as $conn) {
+            $this->addUpstreamUndirectedEdge(
+                $adj,
+                strtoupper((string) $conn->a_type),
+                (int) $conn->a_id,
+                strtoupper((string) $conn->b_type),
+                (int) $conn->b_id,
+            );
+        }
+
+        if (Schema::hasTable('patch_events')) {
+            $patches = DB::table('patch_events')
+                ->select('from_type', 'from_id', 'to_type', 'to_id')
+                ->get();
+            foreach ($patches as $patch) {
+                $this->addUpstreamUndirectedEdge(
+                    $adj,
+                    strtoupper((string) $patch->from_type),
+                    (int) $patch->from_id,
+                    strtoupper((string) $patch->to_type),
+                    (int) $patch->to_id,
+                );
+            }
+        }
+
+        if (Schema::hasTable('splice_events')) {
+            $splices = DB::table('splice_events')
+                ->select('fiber_a_id', 'fiber_b_id')
+                ->get();
+            foreach ($splices as $splice) {
+                $this->addUpstreamUndirectedEdge(
+                    $adj,
+                    'FIBER',
+                    (int) $splice->fiber_a_id,
+                    'FIBER',
+                    (int) $splice->fiber_b_id,
+                );
+            }
+        }
+
+        $splitterPortLinks = DB::table('splitter_ports as output_ports')
+            ->join('splitter_ports as input_ports', function ($join) {
+                $join->on('input_ports.splitter_id', '=', 'output_ports.splitter_id')
+                    ->where('input_ports.port_no', 0);
+            })
+            ->where('output_ports.port_no', '>', 0)
+            ->select('output_ports.id as output_port_id', 'input_ports.id as input_port_id')
+            ->get();
+        foreach ($splitterPortLinks as $link) {
+            $this->addUpstreamDirectedEdge(
+                $adj,
+                'SPLITTER_PORT',
+                (int) $link->output_port_id,
+                'SPLITTER_PORT',
+                (int) $link->input_port_id,
+            );
+        }
+
+        if (Schema::hasTable('splitter_mappings')) {
+            $splitterFiberLinks = DB::table('splitter_mappings')
+                ->whereNotNull('input_fiber_id')
+                ->whereNotNull('output_fiber_id')
+                ->select('input_fiber_id', 'output_fiber_id')
+                ->get();
+            foreach ($splitterFiberLinks as $link) {
+                $this->addUpstreamDirectedEdge(
+                    $adj,
+                    'FIBER',
+                    (int) $link->output_fiber_id,
+                    'FIBER',
+                    (int) $link->input_fiber_id,
+                );
+            }
+        }
+
+        $normalized = [];
+        foreach ($adj as $fromKey => $targets) {
+            $normalized[$fromKey] = array_keys($targets);
+        }
+
+        $this->upstreamAdjacencyCache = $normalized;
+        return $normalized;
+    }
+
+    private function addUpstreamUndirectedEdge(
+        array &$adj,
+        string $aType,
+        int $aId,
+        string $bType,
+        int $bId
+    ): void {
+        $this->addUpstreamDirectedEdge($adj, $aType, $aId, $bType, $bId);
+        $this->addUpstreamDirectedEdge($adj, $bType, $bId, $aType, $aId);
+    }
+
+    private function addUpstreamDirectedEdge(
+        array &$adj,
+        string $fromType,
+        int $fromId,
+        string $toType,
+        int $toId
+    ): void {
+        if ($fromId <= 0 || $toId <= 0) {
+            return;
+        }
+
+        $fromKey = $this->nodeKey(strtoupper($fromType), $fromId);
+        $toKey = $this->nodeKey(strtoupper($toType), $toId);
+        if (!isset($adj[$fromKey])) {
+            $adj[$fromKey] = [];
+        }
+        $adj[$fromKey][$toKey] = true;
+    }
+
+    private function formatOltPortSet(array $oltPortIds): string
+    {
+        $ids = array_values(array_unique(array_map(fn($id) => (int) $id, $oltPortIds)));
+        sort($ids, SORT_NUMERIC);
+        if (!$ids) {
+            return 'none';
+        }
+
+        $rows = DB::table('olt_ports')
+            ->join('olt_boards', 'olt_boards.id', '=', 'olt_ports.olt_board_id')
+            ->join('olts', 'olts.id', '=', 'olt_boards.olt_id')
+            ->whereIn('olt_ports.id', $ids)
+            ->select(
+                'olt_ports.id',
+                'olt_ports.port_number',
+                'olt_boards.slot_number',
+                'olts.name as olt_name',
+            )
+            ->get();
+
+        $labelsById = [];
+        foreach ($rows as $row) {
+            $labelsById[(int) $row->id] = ($row->olt_name ?: 'OLT')
+                . ' S' . ((int) ($row->slot_number ?? 0))
+                . ' P' . ((int) ($row->port_number ?? 0));
+        }
+
+        $labels = [];
+        foreach ($ids as $id) {
+            $labels[] = $labelsById[$id] ?? ('OLT_PORT#' . $id);
+        }
+
+        return implode(', ', $labels);
     }
 
     private function fiberClosureIds(int $fiberId): array
@@ -508,6 +856,102 @@ class ConnectionController extends Controller
             'notes' => $note,
         ]);
         DB::table('splitter_mappings')->insert($insert);
+    }
+
+    private function syncSplitterMappingsAfterDelete(
+        string $aType,
+        int $aId,
+        string $bType,
+        int $bId
+    ): void {
+        if (
+            !(
+                ($aType === 'SPLITTER_PORT' && $bType === 'FIBER') ||
+                ($bType === 'SPLITTER_PORT' && $aType === 'FIBER')
+            )
+        ) {
+            return;
+        }
+
+        $splitterPortId = $aType === 'SPLITTER_PORT' ? $aId : $bId;
+        $port = DB::table('splitter_ports')
+            ->where('id', $splitterPortId)
+            ->select('splitter_id')
+            ->first();
+        if (!$port) {
+            return;
+        }
+
+        $this->refreshSplitterMappings((int) $port->splitter_id);
+    }
+
+    private function refreshSplitterMappings(int $splitterId): void
+    {
+        if ($splitterId <= 0) {
+            return;
+        }
+
+        $inputPortId = DB::table('splitter_ports')
+            ->where('splitter_id', $splitterId)
+            ->where('port_no', 0)
+            ->value('id');
+        if (!$inputPortId) {
+            return;
+        }
+
+        $outputPortIds = DB::table('splitter_ports')
+            ->where('splitter_id', $splitterId)
+            ->where('port_no', '>', 0)
+            ->pluck('id')
+            ->all();
+        if (!$outputPortIds) {
+            return;
+        }
+
+        $inputFiberId = $this->connectedFiberIdForSplitterPort((int) $inputPortId);
+        $now = now();
+
+        foreach ($outputPortIds as $outputPortId) {
+            $outputFiberId = $this->connectedFiberIdForSplitterPort((int) $outputPortId);
+            $this->upsertSplitterMapping(
+                $splitterId,
+                (int) $inputPortId,
+                (int) $outputPortId,
+                $inputFiberId,
+                $outputFiberId,
+                null,
+                $now,
+            );
+        }
+    }
+
+    private function connectedFiberIdForSplitterPort(int $splitterPortId): ?int
+    {
+        if ($splitterPortId <= 0) {
+            return null;
+        }
+
+        return DB::table('connections')
+            ->where(function ($query) use ($splitterPortId) {
+                $query->where('a_type', 'SPLITTER_PORT')
+                    ->where('a_id', $splitterPortId);
+            })
+            ->orWhere(function ($query) use ($splitterPortId) {
+                $query->where('b_type', 'SPLITTER_PORT')
+                    ->where('b_id', $splitterPortId);
+            })
+            ->get(['a_type', 'a_id', 'b_type', 'b_id'])
+            ->map(function ($conn) use ($splitterPortId) {
+                if ($conn->a_type === 'SPLITTER_PORT' && (int) $conn->a_id === $splitterPortId) {
+                    return $conn->b_type === 'FIBER' ? (int) $conn->b_id : null;
+                }
+                if ($conn->b_type === 'SPLITTER_PORT' && (int) $conn->b_id === $splitterPortId) {
+                    return $conn->a_type === 'FIBER' ? (int) $conn->a_id : null;
+                }
+                return null;
+            })
+            ->filter()
+            ->first();
     }
 
     private function odfPortSiteId(int $portId): ?int

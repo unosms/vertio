@@ -1166,7 +1166,7 @@ class ConnectivityService
 
         $closures = $query->get(['id', 'name', 'type']);
         foreach ($closures as $closure) {
-            $boxType = in_array(strtoupper((string) $closure->type), ['FSB', 'FCSB', 'FSSB', 'FCB', 'FAT'], true)
+            $boxType = in_array(strtoupper((string) $closure->type), ['FSB', 'FCSB', 'FSSB', 'FCB'], true)
                 ? 'SPLICE_BOX'
                 : 'CLOSURE';
             Box::query()->updateOrCreate(

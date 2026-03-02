@@ -5067,10 +5067,6 @@ function getFiberConnectionScopeError(a, b) {
         (aType === "FIBER" && bType === "ONU_PORT") ||
         (bType === "FIBER" && aType === "ONU_PORT");
     if (isFiberOdf || isFiberOlt || isFiberOnu) {
-        const fiber = aType === "FIBER" ? a : b;
-        if (fiber?.closureId) {
-            return "Fibers assigned to a box cannot connect to ODF/OLT/ONU ports.";
-        }
         return null;
     }
 

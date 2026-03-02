@@ -710,7 +710,7 @@ return new class extends Migration {
         if (in_array($normalized, ['CABINET', 'MDF', 'IDF'], true)) {
             return 'CABINET';
         }
-        if (in_array($normalized, ['FSB', 'FCSB', 'FSSB', 'FCB', 'FAT'], true)) {
+        if (in_array($normalized, ['FSB', 'FCSB', 'FSSB', 'FCB'], true)) {
             return 'SPLICE_BOX';
         }
         return 'CLOSURE';

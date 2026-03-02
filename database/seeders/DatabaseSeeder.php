@@ -190,7 +190,7 @@ class DatabaseSeeder extends Seeder
         $buildingClosure = ManholeClosure::create([
             'building_id' => $building->id,
             'name' => 'Building A Box',
-            'type' => 'FAT',
+            'type' => 'FCB',
         ]);
 
         $closureTray = ClosureTray::create([
