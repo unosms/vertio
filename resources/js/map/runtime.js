@@ -4570,6 +4570,20 @@ function hasFiberSpliceConnection(id) {
     );
 }
 
+function isFiberSplitAtCurrentAsset(id) {
+    const fiberId = Number(id);
+    if (!Number.isFinite(fiberId) || fiberId <= 0) {
+        return false;
+    }
+    return getFiberConnections(fiberId).some((conn) => {
+        if (String(conn?.otherType || "").trim().toUpperCase() !== "SPLITTER_PORT") {
+            return false;
+        }
+        const portMeta = splitterPortMeta.get(Number(conn?.otherId));
+        return Number(portMeta?.portNo) === 0;
+    });
+}
+
 function countOdfConnections(connections) {
     return (connections || []).filter(
         (conn) => conn.otherType === "ODF_PORT",
@@ -6089,6 +6103,26 @@ function shouldHideCabinetSpliceWire(conn, aNode, bNode, container) {
     return aType === "FIBER" && bType === "FIBER";
 }
 
+function getWireAnchorPriority(node) {
+    if (!node || !node.getAttribute) {
+        return 0;
+    }
+    if (node.closest?.("[hidden]")) {
+        return -1000;
+    }
+    const explicitPriority = Number(node.getAttribute("data-wire-anchor-priority"));
+    if (Number.isFinite(explicitPriority)) {
+        return explicitPriority;
+    }
+    if (node.closest?.(".closure-core-row__port")) {
+        return 80;
+    }
+    if (node.closest?.(".cabinet-fiber-group--cable")) {
+        return -20;
+    }
+    return 0;
+}
+
 function renderPortWiresFor(container, svgId, options = {}) {
     if (!container) {
         return;
@@ -6127,7 +6161,17 @@ function renderPortWiresFor(container, svgId, options = {}) {
     portNodes.forEach((node) => {
         const type = node.getAttribute("data-trace-type");
         const id = Number(node.getAttribute("data-trace-id"));
-        portMap.set(portKey(type, id), node);
+        const key = portKey(type, id);
+        const current = portMap.get(key);
+        if (!current) {
+            portMap.set(key, node);
+            return;
+        }
+        const currentPriority = getWireAnchorPriority(current);
+        const nextPriority = getWireAnchorPriority(node);
+        if (nextPriority >= currentPriority) {
+            portMap.set(key, node);
+        }
     });
 
     const scopePortKeys = scopeEl
@@ -7319,20 +7363,6 @@ function bindCabinetClosureActions(container, context) {
         };
     });
 
-    const splitterConfigButtons = container.querySelectorAll(
-        "[data-splitter-config]",
-    );
-    splitterConfigButtons.forEach((btn) => {
-        btn.onclick = () => {
-            const splitterId = Number(btn.getAttribute("data-splitter-config"));
-            const closureId = Number(btn.getAttribute("data-closure-id"));
-            if (!splitterId || !closureId) {
-                return;
-            }
-            openSplitterOutputConfig(closureId, splitterId);
-        };
-    });
-
     if (!container.dataset.splitterRouteBound) {
         container.dataset.splitterRouteBound = "true";
         container.addEventListener("click", (event) => {
@@ -7437,18 +7467,39 @@ function renderSplitterPorts(splitter, options = {}) {
                 customer.name ||
                 customer.external_id ||
                 "";
+            const storedStrength = Number(port?.strength_percent);
+            const outputConnection = !isInput
+                ? findConnectionForPort("SPLITTER_PORT", port.id)
+                : null;
+            const outputStrength = !isInput
+                ? Number.isFinite(storedStrength)
+                    ? storedStrength
+                    : Number.isFinite(parsePercentFromNote(outputConnection?.note))
+                      ? parsePercentFromNote(outputConnection?.note)
+                      : null
+                : null;
+            const outputPowerText = Number.isFinite(outputStrength)
+                ? `${formatPowerValue(outputStrength)}%`
+                : "";
             const portLabel = isInput
                 ? `Splitter ${splitter.ratio} ${splitter.in_port_label || "IN"}`
-                : `Splitter ${splitter.ratio} Port ${port.port_no}`;
+                : `Splitter ${splitter.ratio} Port ${port.port_no}${outputPowerText ? ` (${outputPowerText})` : ""}`;
             const portText = isInput
                 ? splitter.in_port_label || "IN"
                 : port.port_no;
             const inputClass = isInput ? "port--splitter-input" : "";
+            const powerClass = outputPowerText ? "port--has-power" : "";
             const titleParts = [status];
             if (!isInput && customerName) {
                 titleParts.push(`Customer: ${customerName}`);
             }
-            return `<div class="odf-port port port--splitter ${inputClass} ${status} traceable" title="${escapeHtml(titleParts.join(" | "))}"${closureAttr} data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${escapeHtml(portText)}</span></div>`;
+            if (!isInput && outputPowerText) {
+                titleParts.push(`Power: ${outputPowerText}`);
+            }
+            const powerBadge = outputPowerText
+                ? `<span class="port-power port-power--splitter">${escapeHtml(outputPowerText)}</span>`
+                : "";
+            return `<div class="odf-port port port--splitter ${inputClass} ${powerClass} ${status} traceable" title="${escapeHtml(titleParts.join(" | "))}"${closureAttr} data-trace-type="SPLITTER_PORT" data-trace-id="${port.id}" data-trace-label="${escapeHtml(portLabel)}"><span class="port-num">${escapeHtml(portText)}</span>${powerBadge}</div>`;
         })
         .join("");
 
@@ -8002,6 +8053,9 @@ function renderFiberGroup(group, closureId, options = {}) {
             const powerInfo = getFiberPowerDisplay(fiber.id);
             const powerText = powerInfo?.powerValue ? `${powerInfo.powerValue}%` : "100%";
             const powerTitle = powerInfo?.title || "Power: 100%";
+            const splitAtAsset =
+                options.markSplitAtAsset === true &&
+                isFiberSplitAtCurrentAsset(fiber.id);
             const fiberClosureId = getFiberClosureId(fiber);
             const resolvedClosureId = fiberClosureId ?? baseClosureId;
             const closureAttr = resolvedClosureId
@@ -8010,7 +8064,14 @@ function renderFiberGroup(group, closureId, options = {}) {
             const basePortTitle = powerInfo
                 ? `${label} | ${powerTitle}`
                 : label;
-            return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}" title="${escapeHtml(basePortTitle)}"><span class="port-num">${coreNo}</span><span class="port-power">${escapeHtml(powerText)}</span></div>`;
+            const title = splitAtAsset
+                ? `${basePortTitle} | Split in this asset`
+                : basePortTitle;
+            const splitMark = splitAtAsset
+                ? '<span class="port-split-mark" title="Split in this asset">S</span>'
+                : "";
+            const splitClass = splitAtAsset ? "port--fiber-split-local" : "";
+            return `<div class="odf-port port port--fiber ${splitClass} ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}" title="${escapeHtml(title)}"><span class="port-num">${coreNo}</span><span class="port-power">${escapeHtml(powerText)}</span>${splitMark}</div>`;
         })
         .join("");
 
@@ -8057,7 +8118,13 @@ function renderCableCabinetCard(cable, options = {}) {
             if (!closureIds.length) {
                 return true;
             }
-            return !closureIds.some((id) => localClosureIds.has(Number(id)));
+            const assignedInLocalAsset = closureIds.some((id) =>
+                localClosureIds.has(Number(id)),
+            );
+            if (!assignedInLocalAsset) {
+                return true;
+            }
+            return isFiberSplitAtCurrentAsset(fiber.id);
         })
         .map((fiber) => ({
             ...fiber,
@@ -8076,6 +8143,7 @@ function renderCableCabinetCard(cable, options = {}) {
                       titleHtml: renderTubeToken(group.tubeNo, { compact: true }),
                       meta: `${group.fibers.length} cores`,
                       wrapperClass: "panel-frame cabinet-fiber-group cabinet-fiber-group--cable",
+                      markSplitAtAsset: true,
                       sortType: "cable-tube",
                       sortId: tubeSortId,
                       sortGroup: `cable-${cable.id}-tubes`,
@@ -8470,7 +8538,7 @@ function renderClosureSpliceStudioMarkup(closure, closures = [], cables = []) {
     `;
 }
 
-function renderClosureFiberPortCell(fiber, closureId) {
+function renderClosureFiberPortCell(fiber, closureId, options = {}) {
     const label = formatFiberLabel(fiber);
     const core = getCoreTokenData(fiber);
     const swatch = core.colorValue;
@@ -8485,10 +8553,14 @@ function renderClosureFiberPortCell(fiber, closureId) {
     const closureAttr = resolvedClosureId
         ? ` data-closure-id="${resolvedClosureId}"`
         : "";
+    const wireAnchorPriority = Number(options?.wireAnchorPriority);
+    const wireAnchorAttr = Number.isFinite(wireAnchorPriority)
+        ? ` data-wire-anchor-priority="${wireAnchorPriority}"`
+        : "";
     const basePortTitle = powerInfo
         ? `${label} | ${powerTitle}`
         : label;
-    return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}" title="${escapeHtml(basePortTitle)}"><span class="port-num">${coreNo}</span><span class="port-power">${escapeHtml(powerText)}</span></div>`;
+    return `<div class="odf-port port port--fiber ${status} traceable" style="--fiber-color:${swatch};"${closureAttr}${wireAnchorAttr} data-trace-type="FIBER" data-trace-id="${fiber.id}" data-trace-label="${escapeHtml(label)}" title="${escapeHtml(basePortTitle)}"><span class="port-num">${coreNo}</span><span class="port-power">${escapeHtml(powerText)}</span></div>`;
 }
 
 function buildClosureSplitterById(closure) {
@@ -8731,7 +8803,9 @@ function renderClosureFiberViews(closure, fibers = []) {
                   viewsAttr,
               )}"${isVisible ? "" : " hidden"}>
                 <div class="closure-core-row__port">
-                  ${renderClosureFiberPortCell(row.fiber, closure.id)}
+                  ${renderClosureFiberPortCell(row.fiber, closure.id, {
+                      wireAnchorPriority: 80,
+                  })}
                 </div>
                 <div class="closure-core-row__body">
                   <div class="closure-core-row__top">
@@ -8821,7 +8895,6 @@ function renderClosureCabinetCard(closure, labels) {
                         '<div class="small">No customer assignments yet.</div>';
                   const splitterRouteAction = `<button class="btn btn-inline" data-splitter-route="${splitter.id}" data-closure-id="${closure.id}" onclick="window.routeSplitterOutputs && window.routeSplitterOutputs(event, ${closure.id}, ${splitter.id})">Route outputs</button>`;
                   const splitterOverflowActions = [
-                      `<button class="btn btn-inline" data-splitter-config="${splitter.id}" data-closure-id="${closure.id}">Configure outputs</button>`,
                       `<button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete</button>`,
                   ];
                   return `
@@ -8896,240 +8969,12 @@ function renderClosureCabinetCard(closure, labels) {
     `;
 }
 
-function buildClosureFiberOptions(closure, selectedId) {
-    const fibers = ensureLocalFiberNumbers(closure?.fibers || []);
-    if (!fibers.length) {
-        return '<option value="">No fibers</option>';
-    }
-    return (
-        '<option value="">Select fiber</option>' +
-        fibers
-            .map((fiber) => {
-                const label = formatFiberOptionLabel(fiber);
-                const selected =
-                    Number(selectedId) === Number(fiber.id) ? " selected" : "";
-                return `<option value="${fiber.id}"${selected}>${escapeHtml(label)}</option>`;
-            })
-            .join("")
-    );
-}
-
 function getSplitterOutputPorts(splitter) {
     const ports = splitter?.ports || [];
     return ports
         .filter((port) => Number(port.port_no) > 0)
         .slice()
         .sort((a, b) => Number(a.port_no) - Number(b.port_no));
-}
-
-function renderSplitterOutputConfigMarkup({ closureName, splitter, outputs }) {
-    const rows = outputs
-        .map((output) => {
-            return `
-          <div class="splitter-output-row" data-port-id="${output.portId}">
-            <div class="splitter-output-label">Out ${output.portNo}</div>
-            <select data-output-fiber>
-              ${buildClosureFiberOptions(output.closure, output.fiberId)}
-            </select>
-            <input data-output-percent type="number" min="0" max="100" step="1" value="${output.percent}" />
-          </div>
-        `;
-        })
-        .join("");
-
-    return `
-      <div class="form-card asset-form asset-form--modal">
-        <div class="form-head">
-          <div>
-            <div class="form-title">Splitter outputs</div>
-            <div class="form-subtitle">Assign each output to a fiber and set percent.</div>
-          </div>
-          <span class="form-chip">Splitter ${escapeHtml(splitter.ratio)}</span>
-        </div>
-        <div class="form-hint">Box: ${escapeHtml(closureName)}</div>
-        <div class="splitter-output-list">
-          ${rows}
-        </div>
-        <div class="form-hint" id="splitter-output-total">Total: 0%</div>
-        <div class="form-error" id="splitter-output-error"></div>
-        <div class="panel-actions">
-          <button class="btn" id="splitter-output-save" type="button">Save outputs</button>
-          <button class="btn btn-ghost" id="splitter-output-cancel" type="button">Cancel</button>
-        </div>
-      </div>
-    `;
-}
-
-function updateSplitterOutputTotal(container, totalEl) {
-    if (!container || !totalEl) return 0;
-    let sum = 0;
-    container
-        .querySelectorAll(".splitter-output-row input[data-output-percent]")
-        .forEach((input) => {
-            const value = Number(input.value);
-            if (Number.isFinite(value)) {
-                sum += value;
-            }
-        });
-    totalEl.textContent = `Total: ${sum}%`;
-    totalEl.classList.toggle("is-warning", Math.abs(sum - 100) > 0.01);
-    return sum;
-}
-
-async function openSplitterOutputConfig(closureId, splitterId) {
-    const closures = getCabinetClosures();
-    const closure = closures.find((item) => item.id === closureId);
-    if (!closure) return;
-    const splitter = (closure.splitters || []).find(
-        (item) => item.id === splitterId,
-    );
-    if (!splitter) return;
-
-    const outputs = getSplitterOutputPorts(splitter).map((port) => {
-        const connection = findConnectionForPort("SPLITTER_PORT", port.id);
-        let fiberId = null;
-        let percent = null;
-        if (connection) {
-            if (connection.a_type === "FIBER") {
-                fiberId = connection.a_id;
-            } else if (connection.b_type === "FIBER") {
-                fiberId = connection.b_id;
-            }
-            percent = parsePercentFromNote(connection.note);
-        }
-        return {
-            portId: port.id,
-            portNo: port.port_no,
-            fiberId,
-            percent: Number.isFinite(percent) ? percent : 0,
-            closure,
-        };
-    });
-    if (outputs.length && outputs.every((output) => output.percent === 0)) {
-        const base = Math.floor(100 / outputs.length);
-        const remainder = 100 - base * outputs.length;
-        outputs.forEach((output, index) => {
-            output.percent = base + (index === 0 ? remainder : 0);
-        });
-    }
-
-    openFormModal({
-        eyebrow: "Splitter outputs",
-        title: "Configure outputs",
-        content: renderSplitterOutputConfigMarkup({
-            closureName: formatClosureLabel(closure),
-            splitter,
-            outputs,
-        }),
-    });
-
-    const listEl = document.querySelector(".splitter-output-list");
-    const totalEl = document.getElementById("splitter-output-total");
-    const errorEl = document.getElementById("splitter-output-error");
-    const saveBtn = document.getElementById("splitter-output-save");
-    const cancelBtn = document.getElementById("splitter-output-cancel");
-
-    if (listEl && totalEl) {
-        updateSplitterOutputTotal(listEl, totalEl);
-        listEl.addEventListener("input", () =>
-            updateSplitterOutputTotal(listEl, totalEl),
-        );
-    }
-
-    if (cancelBtn) {
-        cancelBtn.onclick = () => closeFormModal();
-    }
-
-    if (saveBtn) {
-        saveBtn.onclick = async () => {
-            if (errorEl) {
-                errorEl.textContent = "";
-                errorEl.classList.remove("is-visible");
-            }
-            const rows = Array.from(
-                listEl?.querySelectorAll(".splitter-output-row") || [],
-            );
-            if (!rows.length) {
-                return;
-            }
-            let total = 0;
-            const plans = rows.map((row) => {
-                const portId = Number(row.getAttribute("data-port-id"));
-                const fiberId = Number(
-                    row.querySelector("[data-output-fiber]")?.value || "",
-                );
-                const percent = Number(
-                    row.querySelector("[data-output-percent]")?.value || "",
-                );
-                if (!fiberId) {
-                    return { portId, fiberId: null, percent };
-                }
-                if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
-                    return { portId, fiberId, percent: null };
-                }
-                total += percent;
-                return { portId, fiberId, percent };
-            });
-
-            if (plans.some((plan) => plan.fiberId === null)) {
-                if (errorEl) {
-                    errorEl.textContent = "Select a fiber for every output port.";
-                    errorEl.classList.add("is-visible");
-                }
-                return;
-            }
-            if (plans.some((plan) => plan.percent === null)) {
-                if (errorEl) {
-                    errorEl.textContent =
-                        "Enter a percent between 0 and 100 for each output.";
-                    errorEl.classList.add("is-visible");
-                }
-                return;
-            }
-            if (Math.abs(total - 100) > 0.01) {
-                if (errorEl) {
-                    errorEl.textContent = `Total percent must equal 100%. Current total: ${total}%.`;
-                    errorEl.classList.add("is-visible");
-                }
-                return;
-            }
-
-            for (const plan of plans) {
-                const connection = findConnectionForPort(
-                    "SPLITTER_PORT",
-                    plan.portId,
-                );
-                let existingFiberId = null;
-                if (connection) {
-                    if (connection.a_type === "FIBER") {
-                        existingFiberId = connection.a_id;
-                    } else if (connection.b_type === "FIBER") {
-                        existingFiberId = connection.b_id;
-                    }
-                }
-                const percentNote = `Power: ${plan.percent}%`;
-                const shouldUpdate =
-                    !connection ||
-                    Number(existingFiberId) !== Number(plan.fiberId) ||
-                    parsePercentFromNote(connection.note) !== plan.percent;
-                if (!shouldUpdate) {
-                    continue;
-                }
-                if (connection?.id) {
-                    await deleteConnectionById(connection.id);
-                }
-                await connectEndpoints(
-                    { type: "SPLITTER_PORT", id: plan.portId },
-                    { type: "FIBER", id: plan.fiberId },
-                    percentNote,
-                    DEFAULT_CONN_COLOR,
-                );
-            }
-
-            await reloadCabinetAfterAssignment();
-            closeFormModal({ skipOnClose: true });
-        };
-    }
 }
 
 function renderCabinetWorkspace(options = {}) {
@@ -16709,6 +16554,222 @@ function shouldShowConnectionPowerInput(aType, bType) {
     return a === "SPLITTER_PORT" && b === "SPLITTER_PORT";
 }
 
+function findSplitterPortContextByPortId(portId) {
+    const targetId = Number(portId);
+    if (!Number.isFinite(targetId) || targetId <= 0) {
+        return null;
+    }
+    const closures = getCabinetClosures();
+    for (const closure of closures) {
+        const splitters = closure?.splitters || [];
+        for (const splitter of splitters) {
+            const ports = splitter?.ports || [];
+            const port = ports.find((item) => Number(item?.id) === targetId);
+            if (port) {
+                return { closure, splitter, port };
+            }
+        }
+    }
+    return null;
+}
+
+function renderSplitterInputStrengthMarkup({ closureName, splitter, outputs }) {
+    const rows = (outputs || [])
+        .map(
+            (output) => `
+          <div class="splitter-output-row" data-output-port-id="${output.portId}">
+            <div class="splitter-output-label">Out ${output.portNo}</div>
+            <div class="form-hint">${escapeHtml(output.fiberLabel)}</div>
+            <input data-output-percent type="number" min="0" max="100" step="0.01" value="${output.percent}" />
+          </div>
+        `,
+        )
+        .join("");
+
+    return `
+      <div class="form-card asset-form asset-form--modal">
+        <div class="form-head">
+          <div>
+            <div class="form-title">Splitter output strength</div>
+            <div class="form-subtitle">Set output strength for each branch.</div>
+          </div>
+          <span class="form-chip">Splitter ${escapeHtml(splitter.ratio)}</span>
+        </div>
+        <div class="form-hint">Box: ${escapeHtml(closureName)}</div>
+        <div class="splitter-output-list">
+          ${rows}
+        </div>
+        <div class="form-hint" id="splitter-input-strength-total">Total: 0%</div>
+        <div class="form-error" id="splitter-input-strength-error"></div>
+        <div class="panel-actions">
+          <button class="btn" id="splitter-input-strength-save" type="button">Apply strengths</button>
+          <button class="btn btn-ghost" id="splitter-input-strength-cancel" type="button">Cancel</button>
+        </div>
+      </div>
+    `;
+}
+
+function updateSplitterInputStrengthTotal(container, totalEl) {
+    if (!container || !totalEl) return 0;
+    let sum = 0;
+    container
+        .querySelectorAll(".splitter-output-row input[data-output-percent]")
+        .forEach((input) => {
+            const value = Number(input.value);
+            if (Number.isFinite(value)) {
+                sum += value;
+            }
+        });
+    totalEl.textContent = `Total: ${formatPowerValue(sum)}%`;
+    totalEl.classList.toggle("is-warning", Math.abs(sum - 100) > 0.01);
+    return sum;
+}
+
+async function promptSplitterInputStrengthsForConnection(context) {
+    const outputPorts = getSplitterOutputPorts(context?.splitter || {});
+    if (!outputPorts.length) {
+        return {};
+    }
+
+    const outputs = outputPorts.map((port) => {
+        const storedPercent = Number(port?.strength_percent);
+        const outputConn = findConnectionForPort("SPLITTER_PORT", port.id);
+        const mappedPercent = parsePercentFromNote(outputConn?.note);
+        const percent = Number.isFinite(storedPercent)
+            ? storedPercent
+            : Number.isFinite(mappedPercent)
+              ? mappedPercent
+              : 0;
+        return {
+            portId: Number(port.id),
+            portNo: Number(port.port_no),
+            percent,
+            fiberLabel: outputConn
+                ? "Existing output mapping detected"
+                : "No mapped destination yet",
+        };
+    });
+    if (outputs.every((row) => Number(row.percent) === 0)) {
+        const base = Math.floor(100 / outputs.length);
+        const remainder = 100 - base * outputs.length;
+        outputs.forEach((row, index) => {
+            row.percent = base + (index === 0 ? remainder : 0);
+        });
+    }
+
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            resolve(value);
+        };
+
+        openFormModal({
+            eyebrow: "Splitter",
+            title: "Output Strength",
+            content: renderSplitterInputStrengthMarkup({
+                closureName: formatClosureLabel(context.closure),
+                splitter: context.splitter,
+                outputs,
+            }),
+            onClose: () => finish(null),
+        });
+
+        const listEl = document.querySelector(".splitter-output-list");
+        const totalEl = document.getElementById("splitter-input-strength-total");
+        const errorEl = document.getElementById("splitter-input-strength-error");
+        const saveBtn = document.getElementById("splitter-input-strength-save");
+        const cancelBtn = document.getElementById("splitter-input-strength-cancel");
+
+        if (listEl && totalEl) {
+            updateSplitterInputStrengthTotal(listEl, totalEl);
+            listEl.addEventListener("input", () =>
+                updateSplitterInputStrengthTotal(listEl, totalEl),
+            );
+        }
+
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
+        }
+
+        if (saveBtn) {
+            saveBtn.onclick = async () => {
+                if (errorEl) {
+                    errorEl.textContent = "";
+                    errorEl.classList.remove("is-visible");
+                }
+
+                const rows = Array.from(
+                    listEl?.querySelectorAll(".splitter-output-row") || [],
+                );
+                if (!rows.length) {
+                    closeFormModal({ skipOnClose: true });
+                    finish({});
+                    return;
+                }
+
+                let total = 0;
+                const strengths = {};
+                for (const row of rows) {
+                    const portId = Number(row.getAttribute("data-output-port-id"));
+                    const percent = Number(
+                        row.querySelector("[data-output-percent]")?.value || "",
+                    );
+                    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+                        if (errorEl) {
+                            errorEl.textContent =
+                                "Enter a percent between 0 and 100 for each output.";
+                            errorEl.classList.add("is-visible");
+                        }
+                        return;
+                    }
+                    total += percent;
+                    strengths[portId] = percent;
+                }
+
+                if (Math.abs(total - 100) > 0.01) {
+                    if (errorEl) {
+                        errorEl.textContent = `Total percent must equal 100%. Current total: ${formatPowerValue(total)}%.`;
+                        errorEl.classList.add("is-visible");
+                    }
+                    return;
+                }
+
+                closeFormModal({ skipOnClose: true });
+                finish(strengths);
+            };
+        }
+    });
+}
+
+async function collectSplitterInputStrengthsForConnection(a, b) {
+    const endpoints = [a, b];
+    const splitterEndpoint = endpoints.find(
+        (endpoint) => String(endpoint?.type || "").toUpperCase() === "SPLITTER_PORT",
+    );
+    const fiberEndpoint = endpoints.find(
+        (endpoint) => String(endpoint?.type || "").toUpperCase() === "FIBER",
+    );
+    if (!splitterEndpoint || !fiberEndpoint) {
+        return { cancelled: false, strengths: null };
+    }
+
+    const context = findSplitterPortContextByPortId(splitterEndpoint.id);
+    if (!context || Number(context?.port?.port_no) !== 0) {
+        return { cancelled: false, strengths: null };
+    }
+
+    const strengths = await promptSplitterInputStrengthsForConnection(context);
+    if (!strengths) {
+        return { cancelled: true, strengths: null };
+    }
+
+    return { cancelled: false, strengths };
+}
+
 async function confirmConnection(a, b) {
     if (!a || !b || !a.type || !b.type) {
         return false;
@@ -17189,7 +17250,13 @@ function clearPendingConnection() {
 
 async function connectEndpoints(a, b, note, color, options = {}) {
     const requestOptions =
-        options && typeof options === "object" ? options : {};
+        options && typeof options === "object" ? { ...options } : {};
+    const splitterOutputStrengths =
+        requestOptions.splitterOutputStrengths &&
+        typeof requestOptions.splitterOutputStrengths === "object"
+            ? requestOptions.splitterOutputStrengths
+            : null;
+    delete requestOptions.splitterOutputStrengths;
     const created = await api(
         "/api/connections",
         "POST",
@@ -17198,6 +17265,7 @@ async function connectEndpoints(a, b, note, color, options = {}) {
             b: { type: b.type, id: b.id },
             note: note || null,
             color: color || null,
+            splitter_output_strengths: splitterOutputStrengths,
         },
         requestOptions,
     );
@@ -17351,8 +17419,19 @@ async function handleConnectClick(type, id, label, closureId = null) {
     }
     const color = details.color;
     const note = details.note || null;
+    const splitterStrengthPlan = await collectSplitterInputStrengthsForConnection(
+        a,
+        b,
+    );
+    if (splitterStrengthPlan.cancelled) {
+        clearPendingConnection();
+        updateConnectStatus("Connection cancelled.");
+        return;
+    }
     try {
-        const created = await connectEndpoints(a, b, note, color);
+        const created = await connectEndpoints(a, b, note, color, {
+            splitterOutputStrengths: splitterStrengthPlan.strengths,
+        });
         clearPendingConnection();
         if (created?.id) {
             siteConnections.push({
@@ -17530,8 +17609,19 @@ async function handlePortDrop(event, node) {
     }
     const color = details.color;
     const note = details.note || null;
+    const splitterStrengthPlan = await collectSplitterInputStrengthsForConnection(
+        source,
+        target,
+    );
+    if (splitterStrengthPlan.cancelled) {
+        updateConnectStatus("Connection cancelled.");
+        clearDragState();
+        return;
+    }
     try {
-        const created = await connectEndpoints(source, target, note, color);
+        const created = await connectEndpoints(source, target, note, color, {
+            splitterOutputStrengths: splitterStrengthPlan.strengths,
+        });
         if (created?.id) {
             siteConnections.push({
                 id: created.id,

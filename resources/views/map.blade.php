@@ -1910,6 +1910,30 @@
       border-color: #38bdf8;
       box-shadow: inset 0 0 6px rgba(56, 189, 248, 0.35);
     }
+    .port--splitter.port--has-power {
+      margin-bottom: 14px;
+    }
+    .port--splitter .port-power--splitter {
+      position: absolute;
+      bottom: -12px;
+      left: 50%;
+      transform: translateX(-50%);
+      min-width: 34px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.75);
+      background: rgba(248, 250, 252, 0.98);
+      color: #0b1220;
+      font-size: 10px;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: 0.2px;
+      text-align: center;
+      box-shadow: 0 5px 12px rgba(15, 23, 42, 0.2);
+      pointer-events: none;
+      z-index: 3;
+      white-space: nowrap;
+    }
     .port--fiber {
       border-radius: 50%;
       background: radial-gradient(circle at 30% 30%, #ffffff, var(--fiber-color, #e2e8f0));
@@ -1920,6 +1944,30 @@
       border-color: var(--fiber-color, #94a3b8);
       background: #0f172a;
       box-shadow: 0 0 6px rgba(15, 23, 42, 0.28);
+    }
+    .port--fiber.port--fiber-split-local {
+      --port-ring: #f59e0b;
+      --port-glow: rgba(245, 158, 11, 0.45);
+    }
+    .port--fiber .port-split-mark {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      background: #f59e0b;
+      color: #0f172a;
+      font-size: 9px;
+      font-weight: 800;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 10px rgba(15, 23, 42, 0.22);
+      pointer-events: none;
+      z-index: 3;
     }
     .port--fiber .port-power {
       position: absolute;

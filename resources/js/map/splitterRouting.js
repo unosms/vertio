@@ -1071,7 +1071,11 @@ export function createSplitterRouting(ctx) {
                     const pct = conn?.note
                         ? ctx.parsePercentFromNote?.(conn.note)
                         : null;
-                    return Number.isFinite(pct) ? pct : 0;
+                    if (Number.isFinite(pct)) {
+                        return pct;
+                    }
+                    const mapped = Number(port?.strength_percent);
+                    return Number.isFinite(mapped) ? mapped : 0;
                 })(),
             };
         });

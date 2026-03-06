@@ -48,6 +48,8 @@ class ConnectionController extends Controller
             'b.id' => ['required_with:b', 'integer', 'min:1'],
             'note' => ['nullable', 'string', 'max:2000'],
             'color' => ['nullable', 'string', 'max:20', 'regex:/^#(?:[0-9a-fA-F]{3}){1,2}$/'],
+            'splitter_output_strengths' => ['nullable', 'array'],
+            'splitter_output_strengths.*' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ]);
 
         $aType = strtoupper($data['a']['type'] ?? $data['a_type']);
@@ -114,6 +116,13 @@ class ConnectionController extends Controller
         ]);
 
         $this->syncSplitterMappings($aType, $aId, $bType, $bId, $data['note'] ?? null);
+        $this->applySplitterOutputStrengths(
+            $aType,
+            $aId,
+            $bType,
+            $bId,
+            $data['splitter_output_strengths'] ?? null,
+        );
 
         return response()->json(['id' => $connection->id], 201);
     }
@@ -952,6 +961,102 @@ class ConnectionController extends Controller
             })
             ->filter()
             ->first();
+    }
+
+    private function applySplitterOutputStrengths(
+        string $aType,
+        int $aId,
+        string $bType,
+        int $bId,
+        ?array $strengths
+    ): void {
+        if (
+            !is_array($strengths) ||
+            !$strengths ||
+            !(
+                ($aType === 'SPLITTER_PORT' && $bType === 'FIBER') ||
+                ($bType === 'SPLITTER_PORT' && $aType === 'FIBER')
+            )
+        ) {
+            return;
+        }
+
+        $splitterPortId = $aType === 'SPLITTER_PORT' ? $aId : $bId;
+        $port = DB::table('splitter_ports')
+            ->where('id', $splitterPortId)
+            ->select('id', 'splitter_id', 'port_no')
+            ->first();
+        if (!$port || (int) $port->port_no !== 0) {
+            return;
+        }
+
+        $splitterId = (int) $port->splitter_id;
+        $inputPortId = (int) $port->id;
+        if ($splitterId <= 0 || $inputPortId <= 0) {
+            return;
+        }
+
+        $outputPortIds = DB::table('splitter_ports')
+            ->where('splitter_id', $splitterId)
+            ->where('port_no', '>', 0)
+            ->pluck('id')
+            ->map(fn($id) => (int) $id)
+            ->filter(fn($id) => $id > 0)
+            ->values()
+            ->all();
+        if (!$outputPortIds) {
+            return;
+        }
+
+        $allowedPortIds = array_fill_keys($outputPortIds, true);
+        $normalized = [];
+        foreach ($strengths as $portIdRaw => $percentRaw) {
+            $portId = (int) $portIdRaw;
+            if ($portId <= 0 || !isset($allowedPortIds[$portId])) {
+                continue;
+            }
+            if (!is_numeric($percentRaw)) {
+                continue;
+            }
+            $percent = (float) $percentRaw;
+            if ($percent < 0 || $percent > 100) {
+                continue;
+            }
+            $normalized[$portId] = $this->formatPercentValue($percent);
+        }
+        if (!$normalized) {
+            return;
+        }
+
+        $inputFiberId = $this->connectedFiberIdForSplitterPort($inputPortId);
+        if (!$inputFiberId) {
+            $inputFiberId = $aType === 'FIBER' ? $aId : ($bType === 'FIBER' ? $bId : null);
+        }
+        $now = now();
+
+        foreach ($normalized as $outputPortId => $percentText) {
+            $outputFiberId = $this->connectedFiberIdForSplitterPort((int) $outputPortId);
+            $this->upsertSplitterMapping(
+                $splitterId,
+                $inputPortId,
+                (int) $outputPortId,
+                $inputFiberId ? (int) $inputFiberId : null,
+                $outputFiberId ? (int) $outputFiberId : null,
+                'Power: ' . $percentText . '%',
+                $now,
+            );
+        }
+    }
+
+    private function formatPercentValue(float $percent): string
+    {
+        $value = round($percent, 2);
+        if (abs($value - round($value)) < 0.00001) {
+            return (string) ((int) round($value));
+        }
+
+        $text = number_format($value, 2, '.', '');
+        return rtrim(rtrim($text, '0'), '.');
     }
 
     private function odfPortSiteId(int $portId): ?int

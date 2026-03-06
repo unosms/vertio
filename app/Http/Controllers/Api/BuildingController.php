@@ -107,6 +107,7 @@ class BuildingController extends Controller
                 ->pluck('splitter_ports.id')
                 ->all()
             : [];
+        $splitterStrengthByPort = $this->splitterOutputStrengthByPort($closureIds);
 
         $connections = [];
         if ($fiberIds || $splitterPortIds) {
@@ -237,6 +238,7 @@ class BuildingController extends Controller
                 'splitter_id' => (int) $port->splitter_id,
                 'port_no' => (int) $port->port_no,
                 'status' => $port->status,
+                'strength_percent' => $splitterStrengthByPort[(int) $port->id] ?? null,
                 'customer' => [
                     'external_id' => $port->customer_external_id,
                     'name' => $port->customer_name,
@@ -274,7 +276,7 @@ class BuildingController extends Controller
                     'fibers' => $fibers,
                 ];
             })->values(),
-            'closures' => $building->closures->map(function ($closure) {
+            'closures' => $building->closures->map(function ($closure) use ($splitterStrengthByPort) {
                 return [
                     'id' => $closure->id,
                     'name' => $closure->name,
@@ -290,7 +292,7 @@ class BuildingController extends Controller
                             'cable_name' => $fiber->tube?->cable?->name,
                         ];
                     })->values(),
-                    'splitters' => $closure->splitters->map(function ($splitter) {
+                    'splitters' => $closure->splitters->map(function ($splitter) use ($splitterStrengthByPort) {
                         return [
                             'id' => $splitter->id,
                             'ratio' => $splitter->ratio,
@@ -299,6 +301,7 @@ class BuildingController extends Controller
                                 'id' => $port->id,
                                 'port_no' => $port->port_no,
                                 'status' => $port->status,
+                                'strength_percent' => $splitterStrengthByPort[(int) $port->id] ?? null,
                                 'customer' => [
                                     'external_id' => $port->customer_external_id,
                                     'name' => $port->customer_name,
@@ -440,5 +443,56 @@ class BuildingController extends Controller
         $building->delete();
 
         return response()->json(['ok' => true]);
+    }
+
+    private function splitterOutputStrengthByPort(array $closureIds): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map(fn($id) => (int) $id, $closureIds),
+            fn($id) => $id > 0,
+        )));
+        if (!$ids) {
+            return [];
+        }
+
+        $rows = DB::table('splitter_mappings')
+            ->join('splitters', 'splitters.id', '=', 'splitter_mappings.splitter_id')
+            ->whereIn('splitters.closure_id', $ids)
+            ->orderByDesc('splitter_mappings.updated_at')
+            ->orderByDesc('splitter_mappings.id')
+            ->get(['splitter_mappings.output_port_id', 'splitter_mappings.notes']);
+
+        $map = [];
+        foreach ($rows as $row) {
+            $portId = (int) ($row->output_port_id ?? 0);
+            if ($portId <= 0 || isset($map[$portId])) {
+                continue;
+            }
+            $percent = $this->extractStrengthPercent($row->notes ?? null);
+            if ($percent === null) {
+                continue;
+            }
+            $map[$portId] = $percent;
+        }
+
+        return $map;
+    }
+
+    private function extractStrengthPercent(?string $note): ?float
+    {
+        $text = trim((string) $note);
+        if ($text === '') {
+            return null;
+        }
+        if (!preg_match('/(\d+(?:\.\d+)?)\s*%/', $text, $matches)) {
+            return null;
+        }
+
+        $value = (float) $matches[1];
+        if ($value < 0 || $value > 100) {
+            return null;
+        }
+
+        return $value;
     }
 }
