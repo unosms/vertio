@@ -37,10 +37,6 @@ function readFiberStatus(
 ) {
     const fiberId = Number(fiber?.id);
     const isAssigned = assignedFiberIds.has(fiberId);
-    const isDropped =
-        String(fiber?.status || "")
-            .trim()
-            .toLowerCase() === "dropped";
     const closureId = Number(fiber?.closure_id);
     const closureIds = Array.isArray(fiber?.closure_ids)
         ? fiber.closure_ids
@@ -54,7 +50,7 @@ function readFiberStatus(
             ? isFiberSpliced(fiberId) === true
             : false;
 
-    if (isAssigned || isDropped) {
+    if (isAssigned) {
         return DEST_FIBER_STATUS_RESERVED;
     }
 

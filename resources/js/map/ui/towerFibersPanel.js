@@ -96,6 +96,62 @@ function formatStatus(status) {
     return "Available";
 }
 
+function formatLifecycleEventType(type) {
+    const normalized = String(type || "").trim().toUpperCase();
+    if (!normalized) {
+        return "Event";
+    }
+    return normalized
+        .replace(/_/g, " ")
+        .toLowerCase()
+        .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function formatLifecycleAsset(asset) {
+    const type = normalizeAssetType(asset?.type);
+    const id = toPositiveInt(asset?.id);
+    const name = String(asset?.name || "").trim();
+    if (name) {
+        return name;
+    }
+    if (type && id) {
+        return `${type} #${id}`;
+    }
+    return "Unknown";
+}
+
+function formatLifecycleCable(cable) {
+    const name = String(cable?.name || "").trim();
+    if (name) {
+        return name;
+    }
+    const id = toPositiveInt(cable?.id);
+    return id ? `CBL-${id}` : "Unknown";
+}
+
+function formatLifecycleClosure(closure) {
+    const name = String(closure?.name || "").trim();
+    if (name) {
+        return name;
+    }
+    const id = toPositiveInt(closure?.id);
+    return id ? `Closure #${id}` : "";
+}
+
+function formatLifecycleMove(meta) {
+    if (!meta || typeof meta !== "object") {
+        return "";
+    }
+    const fromType = normalizeAssetType(meta?.from_type);
+    const fromId = toPositiveInt(meta?.from_id);
+    const toType = normalizeAssetType(meta?.to_type);
+    const toId = toPositiveInt(meta?.to_id);
+    if (!fromType || !fromId || !toType || !toId) {
+        return "";
+    }
+    return `${fromType} #${fromId} -> ${toType} #${toId}`;
+}
+
 function renderCableListItem(cable, selectedCableId) {
     const cableId = toPositiveInt(cable?.id);
     const isSelected = cableId === selectedCableId;
@@ -121,8 +177,12 @@ function renderCableListItem(cable, selectedCableId) {
     `;
 }
 
-function renderFiberGrid(payload) {
+function renderFiberGrid(payload, options = {}) {
     const tubes = Array.isArray(payload?.tubes) ? payload.tubes : [];
+    const selectedFiberId = toPositiveInt(options.selectedFiberId);
+    const selectedCableId = toPositiveInt(
+        options.selectedCableId ?? payload?.cable?.id,
+    );
     if (!tubes.length) {
         return '<div class="small">No fibers found for this cable.</div>';
     }
@@ -136,6 +196,9 @@ function renderFiberGrid(payload) {
             const cores = Array.isArray(tube?.cores) ? tube.cores : [];
             const coreRows = cores
                 .map((core) => {
+                    const fiberId = toPositiveInt(
+                        core?.fiberId ?? core?.fiber_id ?? core?.id,
+                    );
                     const coreIndex = toPositiveInt(core?.coreIndex ?? core?.core_no);
                     const coreColor = String(
                         core?.color ?? core?.coreColor ?? "",
@@ -145,14 +208,31 @@ function renderFiberGrid(payload) {
                         ? `${coreLabel} [${coreColor}]`
                         : coreLabel;
                     const status = formatStatus(core?.status);
+                    const isSelected =
+                        fiberId && selectedFiberId && fiberId === selectedFiberId;
+                    const lifecycleAction = fiberId
+                        ? `
+                          <div class="tower-fibers-core__actions">
+                            <button
+                              class="btn btn-ghost tower-fibers-core__lifecycle"
+                              type="button"
+                              data-tower-core-lifecycle="${fiberId}"
+                              data-tower-core-cable="${selectedCableId || ""}"
+                            >
+                              ${isSelected ? "Selected" : "Lifecycle"}
+                            </button>
+                          </div>
+                        `
+                        : "";
                     return `
-                      <div class="tower-fibers-core">
+                      <div class="tower-fibers-core${isSelected ? " is-selected" : ""}">
                         <div class="tower-fibers-core__line">
                           <span>${escapeHtml(coreText)}</span>
                           <span class="chip tower-fibers-status ${statusBadgeClass(
                               core?.status,
                           )}">${escapeHtml(status)}</span>
                         </div>
+                        ${lifecycleAction}
                       </div>
                     `;
                 })
@@ -173,6 +253,120 @@ function renderFiberGrid(payload) {
         .join("");
 }
 
+function findFiberRow(payload, fiberId) {
+    const id = toPositiveInt(fiberId);
+    if (!id) {
+        return null;
+    }
+    const fibers = Array.isArray(payload?.fibers) ? payload.fibers : [];
+    return (
+        fibers.find(
+            (fiber) =>
+                toPositiveInt(fiber?.fiberId ?? fiber?.fiber_id ?? fiber?.id) === id,
+        ) || null
+    );
+}
+
+function renderLifecyclePanel(options = {}) {
+    const selectedFiberId = toPositiveInt(options.selectedFiberId);
+    const payload = options.payload || null;
+    const lifecyclePayload = options.lifecyclePayload || null;
+    const loading = options.loading === true;
+    const errorText = String(options.error || "").trim();
+    const selectedRow = findFiberRow(payload, selectedFiberId);
+
+    if (!selectedFiberId) {
+        return `
+          <div class="tower-fibers-lifecycle">
+            <div class="small">Select a core to view lifecycle.</div>
+          </div>
+        `;
+    }
+
+    const coreLabel = selectedRow
+        ? `Tube ${toPositiveInt(selectedRow?.tubeIndex) || "-"} / Core ${
+              toPositiveInt(selectedRow?.coreIndex) || "-"
+          }`
+        : `Core #${selectedFiberId}`;
+    const header = `
+      <div class="tower-fibers-lifecycle__head">
+        <div class="tower-fibers-lifecycle__title">${escapeHtml(coreLabel)}</div>
+        <span class="chip chip--muted">Fiber #${selectedFiberId}</span>
+      </div>
+    `;
+
+    if (loading) {
+        return `
+          <div class="tower-fibers-lifecycle">
+            ${header}
+            <div class="small">Loading lifecycle...</div>
+          </div>
+        `;
+    }
+    if (errorText) {
+        return `
+          <div class="tower-fibers-lifecycle">
+            ${header}
+            <div class="small">${escapeHtml(errorText)}</div>
+          </div>
+        `;
+    }
+
+    const events = Array.isArray(lifecyclePayload?.events)
+        ? lifecyclePayload.events
+        : [];
+    if (!events.length) {
+        return `
+          <div class="tower-fibers-lifecycle">
+            ${header}
+            <div class="small">No lifecycle events recorded for this core.</div>
+          </div>
+        `;
+    }
+
+    const rows = events
+        .map((event) => {
+            const eventLabel = formatLifecycleEventType(event?.event_type);
+            const occurredAt = String(
+                event?.occurred_at || event?.created_at || "",
+            ).trim();
+            const assetLabel = formatLifecycleAsset(event?.asset);
+            const cableLabel = formatLifecycleCable(event?.cable);
+            const closureLabel = formatLifecycleClosure(event?.closure);
+            const moveLabel = formatLifecycleMove(event?.meta);
+            return `
+              <article class="tower-fibers-lifecycle__event">
+                <div class="tower-fibers-lifecycle__event-head">
+                  <span class="chip chip--muted">${escapeHtml(eventLabel)}</span>
+                  <span class="small">${escapeHtml(occurredAt || "-")}</span>
+                </div>
+                <div class="small">Asset: ${escapeHtml(assetLabel)}</div>
+                <div class="small">Cable: ${escapeHtml(cableLabel)}</div>
+                ${
+                    closureLabel
+                        ? `<div class="small">Closure: ${escapeHtml(closureLabel)}</div>`
+                        : ""
+                }
+                ${
+                    moveLabel
+                        ? `<div class="small">Path: ${escapeHtml(moveLabel)}</div>`
+                        : ""
+                }
+              </article>
+            `;
+        })
+        .join("");
+
+    return `
+      <div class="tower-fibers-lifecycle">
+        ${header}
+        <div class="tower-fibers-lifecycle__list">
+          ${rows}
+        </div>
+      </div>
+    `;
+}
+
 function renderPanelMarkup(options = {}) {
     const incomingCables = Array.isArray(options.incomingCables)
         ? options.incomingCables
@@ -184,6 +378,10 @@ function renderPanelMarkup(options = {}) {
     const loading = options.loading === true;
     const errorText = String(options.error || "").trim();
     const payload = options.payload || null;
+    const selectedFiberId = toPositiveInt(options.selectedFiberId);
+    const lifecyclePayload = options.lifecyclePayload || null;
+    const lifecycleLoading = options.lifecycleLoading === true;
+    const lifecycleError = String(options.lifecycleError || "").trim();
     const emptyMessage = options.emptyMessage || "No incoming cables connected.";
 
     if (!incomingCables.length) {
@@ -210,7 +408,21 @@ function renderPanelMarkup(options = {}) {
                   ? '<div class="small">Loading fibers...</div>'
                   : errorText
                     ? `<div class="small">${escapeHtml(errorText)}</div>`
-                    : renderFiberGrid(payload)
+                    : renderFiberGrid(payload, {
+                          selectedFiberId,
+                          selectedCableId,
+                      })
+          }
+          ${
+              !loading && !errorText
+                  ? renderLifecyclePanel({
+                        payload,
+                        selectedFiberId,
+                        lifecyclePayload,
+                        loading: lifecycleLoading,
+                        error: lifecycleError,
+                    })
+                  : ""
           }
         `;
     }
@@ -303,6 +515,52 @@ export function createTowerFibersPanel(ctx = {}) {
 
     let activeTower = null;
     let toastTimer = null;
+    const selectedFiberByTowerCable = new Map();
+    const fiberLifecycleStateByFiberId = new Map();
+
+    const towerCableKey = (towerId, cableId) => {
+        const t = toPositiveInt(towerId);
+        const c = toPositiveInt(cableId);
+        if (!t || !c) {
+            return null;
+        }
+        return `${t}:${c}`;
+    };
+
+    const getSelectedFiber = (towerId, cableId) => {
+        const key = towerCableKey(towerId, cableId);
+        if (!key) {
+            return null;
+        }
+        return toPositiveInt(selectedFiberByTowerCable.get(key));
+    };
+
+    const setSelectedFiber = (towerId, cableId, fiberId) => {
+        const key = towerCableKey(towerId, cableId);
+        if (!key) {
+            return;
+        }
+        const parsedFiberId = toPositiveInt(fiberId);
+        if (!parsedFiberId) {
+            selectedFiberByTowerCable.delete(key);
+            return;
+        }
+        selectedFiberByTowerCable.set(key, parsedFiberId);
+    };
+
+    const readFiberLifecycleState = (fiberId) => {
+        const id = toPositiveInt(fiberId);
+        if (!id) {
+            return { loading: false, error: null, payload: null };
+        }
+        return (
+            fiberLifecycleStateByFiberId.get(id) || {
+                loading: false,
+                error: null,
+                payload: null,
+            }
+        );
+    };
 
     const showInlineToast = (message) => {
         const container = getContainer();
@@ -328,6 +586,54 @@ export function createTowerFibersPanel(ctx = {}) {
         toastTimer = window.setTimeout(() => {
             toast.hidden = true;
         }, 3200);
+    };
+
+    const ensureFiberLifecycle = async (fiberId, forceFetch = false) => {
+        const id = toPositiveInt(fiberId);
+        if (!id) {
+            return null;
+        }
+        const state = readFiberLifecycleState(id);
+        if (!forceFetch && state?.payload) {
+            return state.payload;
+        }
+        if (state?.loading) {
+            return state.payload || null;
+        }
+
+        fiberLifecycleStateByFiberId.set(id, {
+            loading: true,
+            error: null,
+            payload: state?.payload || null,
+        });
+
+        try {
+            const payload = await api(
+                `/api/fibers/${id}/lifecycle`,
+                "GET",
+                null,
+                { silent: true },
+            );
+            const normalized = {
+                fiber_id: toPositiveInt(payload?.fiber_id) || id,
+                events: Array.isArray(payload?.events) ? payload.events : [],
+            };
+            fiberLifecycleStateByFiberId.set(id, {
+                loading: false,
+                error: null,
+                payload: normalized,
+            });
+            return normalized;
+        } catch (error) {
+            const message = "Failed to load core lifecycle.";
+            fiberLifecycleStateByFiberId.set(id, {
+                loading: false,
+                error: message,
+                payload: state?.payload || null,
+            });
+            showInlineToast(message);
+            return null;
+        }
     };
 
     const getSelectedCableId = (towerId, incomingCables) => {
@@ -373,6 +679,41 @@ export function createTowerFibersPanel(ctx = {}) {
                 }
                 setSelectedIncomingCable(towerId, cableId);
                 void render(tower, { forceFetch: true, focusCableId: cableId });
+            });
+        });
+
+        const lifecycleButtons = Array.from(
+            container.querySelectorAll("[data-tower-core-lifecycle]"),
+        );
+        lifecycleButtons.forEach((button) => {
+            button.addEventListener("click", async () => {
+                const fiberId = toPositiveInt(
+                    button.getAttribute("data-tower-core-lifecycle"),
+                );
+                const cableId =
+                    toPositiveInt(button.getAttribute("data-tower-core-cable")) ||
+                    getSelectedIncomingCable(towerId);
+                if (!fiberId || !cableId) {
+                    return;
+                }
+
+                setSelectedIncomingCable(towerId, cableId);
+                setSelectedFiber(towerId, cableId, fiberId);
+
+                const loadPromise = ensureFiberLifecycle(fiberId);
+                await render(tower, { forceFetch: false, focusCableId: cableId });
+                await loadPromise;
+
+                if (
+                    activeTower &&
+                    toPositiveInt(activeTower?.id) === towerId &&
+                    getSelectedFiber(towerId, cableId) === fiberId
+                ) {
+                    await render(activeTower, {
+                        forceFetch: false,
+                        focusCableId: cableId,
+                    });
+                }
             });
         });
     };
@@ -439,6 +780,24 @@ export function createTowerFibersPanel(ctx = {}) {
         const error = selectedCableId
             ? getTowerCableFibersError(towerId, selectedCableId)
             : null;
+        let selectedFiberId = selectedCableId
+            ? getSelectedFiber(towerId, selectedCableId)
+            : null;
+        if (selectedFiberId && payload) {
+            const hasSelectedFiber = (payload.fibers || []).some(
+                (row) =>
+                    toPositiveInt(
+                        row?.fiberId ?? row?.fiber_id ?? row?.id,
+                    ) === selectedFiberId,
+            );
+            if (!hasSelectedFiber) {
+                setSelectedFiber(towerId, selectedCableId, null);
+                selectedFiberId = null;
+            }
+        }
+        const lifecycleState = selectedFiberId
+            ? readFiberLifecycleState(selectedFiberId)
+            : { loading: false, error: null, payload: null };
 
         container.innerHTML = renderPanelMarkup({
             incomingCables,
@@ -446,6 +805,10 @@ export function createTowerFibersPanel(ctx = {}) {
             loading,
             payload,
             error,
+            selectedFiberId,
+            lifecyclePayload: lifecycleState.payload,
+            lifecycleLoading: lifecycleState.loading,
+            lifecycleError: lifecycleState.error,
             towerName: tower?.name || `Tower ${towerId}`,
             emptyMessage: "No incoming cables connected to this tower.",
         });
@@ -458,6 +821,25 @@ export function createTowerFibersPanel(ctx = {}) {
             await ensurePayload(towerId, selectedCableId, options.forceFetch === true);
             if (activeTower && toPositiveInt(activeTower?.id) === towerId) {
                 await render(activeTower, { forceFetch: false });
+            }
+            return;
+        }
+
+        if (
+            selectedFiberId &&
+            !lifecycleState.loading &&
+            !lifecycleState.payload
+        ) {
+            await ensureFiberLifecycle(selectedFiberId);
+            if (
+                activeTower &&
+                toPositiveInt(activeTower?.id) === towerId &&
+                getSelectedFiber(towerId, selectedCableId) === selectedFiberId
+            ) {
+                await render(activeTower, {
+                    forceFetch: false,
+                    focusCableId: selectedCableId,
+                });
             }
         }
     };

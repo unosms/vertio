@@ -72,6 +72,26 @@ test("buildDestinationFiberInventory keeps closure-assigned spliced fibers avail
     assert.equal(countAvailableFibers(inventory), 1);
 });
 
+test("buildDestinationFiberInventory keeps dropped fibers available when capacity allows", () => {
+    const cables = [
+        {
+            id: 12,
+            name: "CBL-012",
+            fibers: [{ id: 1201, tube_no: 1, local_no: 1, status: "dropped" }],
+        },
+    ];
+
+    const inventory = buildDestinationFiberInventory({
+        cables,
+        assignedFiberIds: new Set(),
+        canAcceptConnection: () => true,
+        endpointType: "SPLITTER_PORT",
+    });
+
+    assert.equal(inventory[0]?.status, DEST_FIBER_STATUS_AVAILABLE);
+    assert.equal(countAvailableFibers(inventory), 1);
+});
+
 test("SAME_SPECS auto-map picks matching tube/core instead of last core", () => {
     const rows = [
         {

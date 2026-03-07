@@ -4,6 +4,10 @@ import {
     DEST_FIBER_STATUS_AVAILABLE,
 } from "../services/fiberConnections.js";
 
+export const SPLITTER_ROUTE_CHOICE_REUSE_AUTO = "REUSE_AUTO";
+export const SPLITTER_ROUTE_CHOICE_REUSE_MANUAL = "REUSE_MANUAL";
+export const SPLITTER_ROUTE_CHOICE_NEW_BRANCH = "NEW_BRANCH";
+
 function escapeWith(escapeHtml, value) {
     if (typeof escapeHtml === "function") {
         return escapeHtml(value);
@@ -176,16 +180,20 @@ function renderDestinationFiberRows(rows = [], options = {}) {
 function renderDestinationFiberMarkup(options = {}) {
     const escapeHtml = options.escapeHtml;
     const sourcePreview = options.sourcePreview || "";
+    const title = options.title || "Select Destination Core";
+    const subtitle =
+        options.subtitle || "Pick one destination core for this branch.";
+    const eyebrow = options.eyebrow || "Core Mapping";
 
     return `
       <div class="asset-form asset-form--modal">
         <div class="form-card">
           <div class="form-head">
             <div>
-              <div class="form-title">Select destination core in Tower 2</div>
-              <div class="form-subtitle">Pick one destination core for this branch.</div>
+              <div class="form-title">${escapeWith(escapeHtml, title)}</div>
+              <div class="form-subtitle">${escapeWith(escapeHtml, subtitle)}</div>
             </div>
-            <span class="form-chip">Core Mapping</span>
+            <span class="form-chip">${escapeWith(escapeHtml, eyebrow)}</span>
           </div>
           <div class="form-body">
             <div class="form-field">
@@ -203,6 +211,126 @@ function renderDestinationFiberMarkup(options = {}) {
             <div class="form-actions">
               <button class="btn" id="continue-destination-connect" type="button">Connect</button>
               <button class="btn btn-ghost" id="continue-destination-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function renderSplitterRouteStrategyMarkup(options = {}) {
+    const escapeHtml = options.escapeHtml;
+    const outputLabel = options.outputLabel || "Output";
+    const destinationLabel = options.destinationLabel || "Destination";
+    const cableNames = Array.isArray(options.cableNames)
+        ? options.cableNames.filter(Boolean)
+        : [];
+    const availableCount = Number.isFinite(Number(options.availableCount))
+        ? Math.max(0, Number(options.availableCount))
+        : 0;
+    const defaultChoice = (() => {
+        const normalized = String(options.defaultChoice || "")
+            .trim()
+            .toUpperCase();
+        if (normalized === SPLITTER_ROUTE_CHOICE_REUSE_MANUAL) {
+            return SPLITTER_ROUTE_CHOICE_REUSE_MANUAL;
+        }
+        if (normalized === SPLITTER_ROUTE_CHOICE_NEW_BRANCH) {
+            return SPLITTER_ROUTE_CHOICE_NEW_BRANCH;
+        }
+        return SPLITTER_ROUTE_CHOICE_REUSE_AUTO;
+    })();
+    const cableSummary = cableNames.length
+        ? cableNames.length === 1
+            ? cableNames[0]
+            : `${cableNames.length} matching cables`
+        : "Existing continuation";
+    const cableChips = cableNames.length
+        ? cableNames
+              .slice(0, 4)
+              .map(
+                  (name) =>
+                      `<span class="chip chip--muted">${escapeWith(
+                          escapeHtml,
+                          name,
+                      )}</span>`,
+              )
+              .join("")
+        : '<span class="chip chip--muted">No cable names</span>';
+
+    const renderOption = ({ value, title, badge = "", hint = "" }) => `
+      <label class="continue-route-choice__option">
+        <input type="radio" name="splitter-route-choice" value="${value}"${
+            defaultChoice === value ? " checked" : ""
+        } />
+        <span class="continue-route-choice__content">
+          <span class="continue-route-choice__head">
+            <span class="continue-route-choice__title">${escapeWith(
+                escapeHtml,
+                title,
+            )}</span>
+            ${badge}
+          </span>
+          <span class="continue-route-choice__hint">${escapeWith(
+              escapeHtml,
+              hint,
+          )}</span>
+        </span>
+      </label>
+    `;
+
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Route Splitter Branch</div>
+              <div class="form-subtitle">Choose how ${escapeWith(
+                  escapeHtml,
+                  outputLabel,
+              )} should leave this asset toward ${escapeWith(
+                  escapeHtml,
+                  destinationLabel,
+              )}.</div>
+            </div>
+            <span class="form-chip">Routing</span>
+          </div>
+          <div class="form-body">
+            <div class="continue-route-choice__summary">
+              <div class="odf-meta">
+                <div>Branch: ${escapeWith(escapeHtml, outputLabel)}</div>
+                <div>Destination: ${escapeWith(escapeHtml, destinationLabel)}</div>
+                <div>Existing continuation: ${escapeWith(
+                    escapeHtml,
+                    cableSummary,
+                )}</div>
+              </div>
+              <div class="continue-route-choice__meta">
+                <span class="chip chip--accent">${availableCount} free core(s)</span>
+                ${cableChips}
+              </div>
+            </div>
+            <div class="continue-route-choice">
+              ${renderOption({
+                  value: SPLITTER_ROUTE_CHOICE_REUSE_AUTO,
+                  title: "Use existing continuation",
+                  badge: '<span class="chip chip--accent">Recommended</span>',
+                  hint: "Auto-match the same tube/core first, then let you choose manually if no exact core is available.",
+              })}
+              ${renderOption({
+                  value: SPLITTER_ROUTE_CHOICE_REUSE_MANUAL,
+                  title: "Choose existing core manually",
+                  hint: "Pick the exact continued core in this asset and splice the branch onto it yourself.",
+              })}
+              ${renderOption({
+                  value: SPLITTER_ROUTE_CHOICE_NEW_BRANCH,
+                  title: "Create new branch cable",
+                  hint: "Draw a new 1-core cable to the destination instead of using the continued cable.",
+              })}
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="splitter-route-choice-save" type="button">Continue</button>
+              <button class="btn btn-ghost" id="splitter-route-choice-cancel" type="button">Cancel</button>
             </div>
           </div>
         </div>
@@ -264,6 +392,64 @@ export async function promptContinueCableMode(options = {}) {
     });
 }
 
+export async function promptSplitterRouteStrategy(options = {}) {
+    const openFormModal = options.openFormModal;
+    const closeFormModal = options.closeFormModal;
+    if (
+        typeof openFormModal !== "function" ||
+        typeof closeFormModal !== "function"
+    ) {
+        return SPLITTER_ROUTE_CHOICE_REUSE_AUTO;
+    }
+
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (choice) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            resolve(choice || null);
+        };
+
+        openFormModal({
+            eyebrow: "Routing",
+            title: "Route Splitter Branch",
+            content: renderSplitterRouteStrategyMarkup(options),
+            onClose: () => finish(null),
+        });
+
+        const cancelBtn = document.getElementById("splitter-route-choice-cancel");
+        const saveBtn = document.getElementById("splitter-route-choice-save");
+
+        if (cancelBtn) {
+            cancelBtn.onclick = () => closeFormModal();
+        }
+
+        if (saveBtn) {
+            saveBtn.onclick = () => {
+                const selected =
+                    document.querySelector(
+                        'input[name="splitter-route-choice"]:checked',
+                    ) || null;
+                const choice = String(
+                    selected?.value || SPLITTER_ROUTE_CHOICE_REUSE_AUTO,
+                )
+                    .trim()
+                    .toUpperCase();
+                closeFormModal({ skipOnClose: true });
+                finish(
+                    choice === SPLITTER_ROUTE_CHOICE_REUSE_MANUAL
+                        ? SPLITTER_ROUTE_CHOICE_REUSE_MANUAL
+                        : choice === SPLITTER_ROUTE_CHOICE_NEW_BRANCH
+                          ? SPLITTER_ROUTE_CHOICE_NEW_BRANCH
+                          : SPLITTER_ROUTE_CHOICE_REUSE_AUTO,
+                );
+            };
+        }
+    });
+}
+
 export async function promptDestinationFiberSelection(options = {}) {
     const openFormModal = options.openFormModal;
     const closeFormModal = options.closeFormModal;
@@ -298,7 +484,16 @@ export async function promptDestinationFiberSelection(options = {}) {
         openFormModal({
             eyebrow: "Cable",
             title: "Select Destination Core",
-            content: renderDestinationFiberMarkup(options),
+            content: renderDestinationFiberMarkup({
+                ...options,
+                title:
+                    options.title ||
+                    `Select Core${options.destinationLabel ? ` for ${options.destinationLabel}` : ""}`,
+                subtitle:
+                    options.subtitle ||
+                    "Pick one destination core for this branch.",
+                eyebrow: options.eyebrow || "Core Mapping",
+            }),
             onClose: () => finish(null),
         });
 

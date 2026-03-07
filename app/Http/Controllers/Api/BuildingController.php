@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Cable;
 use App\Models\Connection;
 use App\Models\Building;
+use App\Services\CableFiberVisibilityService;
 use App\Support\AssetName;
 use App\Support\Gis;
 use App\Support\NodeRegistry;
@@ -17,6 +18,7 @@ class BuildingController extends Controller
 {
     public function show(Building $building)
     {
+        $fiberVisibility = app(CableFiberVisibilityService::class);
         $building->load(['closures.splitters.ports', 'closures.fibers.tube.cable']);
 
         $closureIds = $building->closures->pluck('id')->all();
@@ -226,6 +228,25 @@ class BuildingController extends Controller
                 })
                 ->values();
         }
+        $outgoingSegmentRows = $allCableIds
+            ? DB::table('cable_segments')
+                ->whereIn('cable_id', $allCableIds)
+                ->where('from_type', 'BUILDING')
+                ->where('from_id', $building->id)
+                ->orderByDesc('sequence')
+                ->get(['cable_id', 'to_type', 'to_id', 'sequence'])
+            : collect();
+        $outgoingSegmentByCable = [];
+        foreach ($outgoingSegmentRows as $row) {
+            $cableId = (int) $row->cable_id;
+            if ($cableId <= 0 || isset($outgoingSegmentByCable[$cableId])) {
+                continue;
+            }
+            $outgoingSegmentByCable[$cableId] = [
+                'to_type' => strtoupper((string) $row->to_type),
+                'to_id' => (int) $row->to_id,
+            ];
+        }
 
         return response()->json([
             'id' => $building->id,
@@ -248,8 +269,14 @@ class BuildingController extends Controller
                     'synced_at' => $port->customer_synced_at,
                 ],
             ])->values(),
-            'cables' => $cables->map(function ($cable) use ($fiberClosureMap, $fiberClosureIdsMap) {
-                $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap, $fiberClosureIdsMap) {
+            'cables' => $cables->map(function ($cable) use ($fiberClosureMap, $fiberClosureIdsMap, $fiberVisibility, $building, $outgoingSegmentByCable) {
+                $visibleFibers = $fiberVisibility->filterFibersForAsset(
+                    $cable->fibers,
+                    (int) $cable->id,
+                    'BUILDING',
+                    (int) $building->id,
+                );
+                $fibers = $visibleFibers->map(function ($fiber) use ($cable, $fiberClosureMap, $fiberClosureIdsMap) {
                     return [
                         'id' => $fiber->id,
                         'fiber_no' => $fiber->fiber_no,
@@ -273,6 +300,8 @@ class BuildingController extends Controller
                     'a_id' => $cable->a_id,
                     'b_type' => $cable->b_type,
                     'b_id' => $cable->b_id,
+                    'outgoing_to_type' => $outgoingSegmentByCable[(int) $cable->id]['to_type'] ?? null,
+                    'outgoing_to_id' => $outgoingSegmentByCable[(int) $cable->id]['to_id'] ?? null,
                     'fibers' => $fibers,
                 ];
             })->values(),

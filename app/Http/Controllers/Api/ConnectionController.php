@@ -963,6 +963,57 @@ class ConnectionController extends Controller
             ->first();
     }
 
+    private function resolveSplitterInputPortForOutputStrengths(
+        string $aType,
+        int $aId,
+        string $bType,
+        int $bId
+    ): ?object {
+        $candidates = [];
+        if ($aType === 'SPLITTER_PORT') {
+            $candidates[] = [
+                'port_id' => $aId,
+                'peer_type' => $bType,
+                'peer_id' => $bId,
+            ];
+        }
+        if ($bType === 'SPLITTER_PORT') {
+            $candidates[] = [
+                'port_id' => $bId,
+                'peer_type' => $aType,
+                'peer_id' => $aId,
+            ];
+        }
+
+        foreach ($candidates as $candidate) {
+            $peerType = $candidate['peer_type'];
+            if (!in_array($peerType, ['FIBER', 'SPLITTER_PORT'], true)) {
+                continue;
+            }
+
+            $port = DB::table('splitter_ports')
+                ->where('id', (int) $candidate['port_id'])
+                ->select('id', 'splitter_id', 'port_no')
+                ->first();
+            if (!$port || (int) $port->port_no !== 0) {
+                continue;
+            }
+
+            if ($peerType === 'SPLITTER_PORT') {
+                $peerPortNo = DB::table('splitter_ports')
+                    ->where('id', (int) $candidate['peer_id'])
+                    ->value('port_no');
+                if (!is_numeric($peerPortNo) || (int) $peerPortNo <= 0) {
+                    continue;
+                }
+            }
+
+            return $port;
+        }
+
+        return null;
+    }
+
     private function applySplitterOutputStrengths(
         string $aType,
         int $aId,
@@ -970,23 +1021,17 @@ class ConnectionController extends Controller
         int $bId,
         ?array $strengths
     ): void {
-        if (
-            !is_array($strengths) ||
-            !$strengths ||
-            !(
-                ($aType === 'SPLITTER_PORT' && $bType === 'FIBER') ||
-                ($bType === 'SPLITTER_PORT' && $aType === 'FIBER')
-            )
-        ) {
+        if (!is_array($strengths) || !$strengths) {
             return;
         }
 
-        $splitterPortId = $aType === 'SPLITTER_PORT' ? $aId : $bId;
-        $port = DB::table('splitter_ports')
-            ->where('id', $splitterPortId)
-            ->select('id', 'splitter_id', 'port_no')
-            ->first();
-        if (!$port || (int) $port->port_no !== 0) {
+        $port = $this->resolveSplitterInputPortForOutputStrengths(
+            $aType,
+            $aId,
+            $bType,
+            $bId,
+        );
+        if (!$port) {
             return;
         }
 

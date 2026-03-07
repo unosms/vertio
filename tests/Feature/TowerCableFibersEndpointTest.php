@@ -283,7 +283,7 @@ class TowerCableFibersEndpointTest extends TestCase
         $this->assertSame('SPLICED', (string) ($row['status'] ?? ''));
     }
 
-    public function test_it_hides_cores_dropped_in_previous_tower_for_segment_incoming_view(): void
+    public function test_it_keeps_cores_dropped_in_previous_tower_visible_for_segment_incoming_view(): void
     {
         $towerA = Tower::create([
             'name' => 'TWR-A',
@@ -345,7 +345,12 @@ class TowerCableFibersEndpointTest extends TestCase
             ->map(fn($id) => (int) $id)
             ->all();
 
-        $this->assertNotContains($droppedFiberId, $fiberIds);
-        $this->assertCount(5, $fiberIds);
+        $this->assertContains($droppedFiberId, $fiberIds);
+        $this->assertCount(6, $fiberIds);
+
+        $droppedRow = collect($payload['fibers'] ?? [])
+            ->firstWhere('fiberId', $droppedFiberId);
+        $this->assertNotNull($droppedRow);
+        $this->assertSame('DROPPED', (string) ($droppedRow['status'] ?? ''));
     }
 }

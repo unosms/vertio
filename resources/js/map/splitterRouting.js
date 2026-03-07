@@ -2,7 +2,6 @@ import {
     CONTINUE_MODE_SAME_SPECS,
     buildDestinationFiberInventory,
     countAvailableFibers,
-    normalizeContinueMode,
     selectAutoSameSpecsFiber,
 } from "./services/fiberConnections.js";
 import {
@@ -11,11 +10,69 @@ import {
     setBranchConnectionMapping,
     setContinueConnectionMode,
 } from "./state/connectionsStore.js";
-import { promptContinueCableMode, promptDestinationFiberSelection } from "./ui/continueCablePanel.js";
+import {
+    promptDestinationFiberSelection,
+    promptSplitterRouteStrategy,
+    SPLITTER_ROUTE_CHOICE_NEW_BRANCH,
+    SPLITTER_ROUTE_CHOICE_REUSE_AUTO,
+    SPLITTER_ROUTE_CHOICE_REUSE_MANUAL,
+} from "./ui/continueCablePanel.js";
 import {
     buildFiberIdentity,
     buildFiberIdentityKey,
 } from "./utils/fiberIdentity.js";
+
+function normalizeRoutingAssetType(value) {
+    return String(value || "")
+        .trim()
+        .toUpperCase();
+}
+
+function parseRoutingPositiveInt(value) {
+    const parsed = Number.parseInt(String(value ?? "").trim(), 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+export function cableMatchesRouteDestination(cable, start, destType, destId) {
+    const startType = normalizeRoutingAssetType(start?.type);
+    const startId = parseRoutingPositiveInt(start?.id);
+    const normalizedDestType = normalizeRoutingAssetType(destType);
+    const normalizedDestId = parseRoutingPositiveInt(destId);
+    if (
+        !startType ||
+        !startId ||
+        !normalizedDestType ||
+        !normalizedDestId
+    ) {
+        return false;
+    }
+
+    const outgoingType = normalizeRoutingAssetType(
+        cable?.outgoing_to_type ?? cable?.outgoingToType,
+    );
+    const outgoingId = parseRoutingPositiveInt(
+        cable?.outgoing_to_id ?? cable?.outgoingToId,
+    );
+    if (outgoingType === normalizedDestType && outgoingId === normalizedDestId) {
+        return true;
+    }
+
+    const aType = normalizeRoutingAssetType(cable?.a_type);
+    const bType = normalizeRoutingAssetType(cable?.b_type);
+    const aId = parseRoutingPositiveInt(cable?.a_id);
+    const bId = parseRoutingPositiveInt(cable?.b_id);
+    const forwardMatch =
+        aType === startType &&
+        aId === startId &&
+        bType === normalizedDestType &&
+        bId === normalizedDestId;
+    const backwardMatch =
+        bType === startType &&
+        bId === startId &&
+        aType === normalizedDestType &&
+        aId === normalizedDestId;
+    return forwardMatch || backwardMatch;
+}
 
 export function createSplitterRouting(ctx) {
     let splitterRouteDrag = null;
@@ -33,15 +90,9 @@ export function createSplitterRouting(ctx) {
         }
     };
 
-    const normalizeAssetType = (value) =>
-        String(value || "")
-            .trim()
-            .toUpperCase();
+    const normalizeAssetType = (value) => normalizeRoutingAssetType(value);
 
-    const parsePositiveInt = (value) => {
-        const parsed = Number.parseInt(String(value ?? "").trim(), 10);
-        return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-    };
+    const parsePositiveInt = (value) => parseRoutingPositiveInt(value);
 
     const getFiberTubeNo = (fiber) =>
         parsePositiveInt(fiber?.tube_no ?? fiber?.tubeNo ?? fiber?.tube);
@@ -279,33 +330,7 @@ export function createSplitterRouting(ctx) {
     }
 
     function cableConnectsEndpoints(cable, start, destType, destId) {
-        const startType = normalizeAssetType(start?.type);
-        const startId = Number(start?.id);
-        if (
-            !startType ||
-            !Number.isFinite(startId) ||
-            startId <= 0 ||
-            !destType ||
-            !Number.isFinite(destId) ||
-            destId <= 0
-        ) {
-            return false;
-        }
-        const aType = normalizeAssetType(cable?.a_type);
-        const bType = normalizeAssetType(cable?.b_type);
-        const aId = Number(cable?.a_id);
-        const bId = Number(cable?.b_id);
-        const forwardMatch =
-            aType === startType &&
-            aId === startId &&
-            bType === destType &&
-            bId === destId;
-        const backwardMatch =
-            bType === startType &&
-            bId === startId &&
-            aType === destType &&
-            aId === destId;
-        return forwardMatch || backwardMatch;
+        return cableMatchesRouteDestination(cable, start, destType, destId);
     }
 
     function formatCableName(cable) {
@@ -1221,66 +1246,9 @@ export function createSplitterRouting(ctx) {
             const reusablePools = collectAvailableExistingFiberPools(selected, {
                 start,
             });
-            if (reusablePools.blockedByNoFree.length) {
-                const blockedLabel = reusablePools.blockedByNoFree
-                    .map((item) => {
-                        const dest = item?.dest || null;
-                        if (!dest) {
-                            return `Out ${item.outputNo}`;
-                        }
-                        return `Out ${item.outputNo} -> ${ctx.formatAssetLabel(
-                            String(dest.type || "").toLowerCase(),
-                            dest.id,
-                        )}`;
-                    })
-                    .join(", ");
-                await ctx.showAlert(
-                    `Existing cable found, but no unused cores are available for: ${blockedLabel}. Free cores on that cable first.`,
-                    {
-                        title: "No unused cores",
-                        tone: "danger",
-                        confirmText: "OK",
-                    },
-                );
-                return;
-            }
-            if (reusablePools.blockedByCapacity.length) {
-                const capacityLabel = reusablePools.blockedByCapacity
-                    .map((item) => {
-                        const dest = item?.dest || null;
-                        const destText = dest
-                            ? ctx.formatAssetLabel(
-                                  String(dest.type || "").toLowerCase(),
-                                  dest.id,
-                              )
-                            : "destination";
-                        return `${destText} (${item.availableCount}/${item.requiredCount} free)`;
-                    })
-                    .join(", ");
-                await ctx.showAlert(
-                    `Existing cable capacity is not enough for selected outputs: ${capacityLabel}.`,
-                    {
-                        title: "Insufficient free cores",
-                        tone: "danger",
-                        confirmText: "OK",
-                    },
-                );
-                return;
-            }
-
             const reuseFiberMap = new Map();
+            const branchFallbackLabels = [];
             if (reusablePools.inventoryByOutput.size > 0) {
-                const requestedMode = await promptContinueCableMode({
-                    openFormModal: ctx.openFormModal,
-                    closeFormModal: ctx.closeFormModal,
-                    escapeHtml: ctx.escapeHtml,
-                    defaultMode: getContinueConnectionMode(),
-                });
-                if (!requestedMode) {
-                    return;
-                }
-                const continueMode = normalizeContinueMode(requestedMode);
-                setContinueConnectionMode(continueMode);
                 clearBranchConnectionMappings();
 
                 const usedFiberIds = new Set();
@@ -1304,39 +1272,79 @@ export function createSplitterRouting(ctx) {
                     const rows = Array.isArray(inventoryState.rows)
                         ? inventoryState.rows
                         : [];
-                    if (!rows.length) {
+                    const availableRows = rows.filter(
+                        (row) =>
+                            String(row?.status || "").trim().toUpperCase() ===
+                                "AVAILABLE" &&
+                            !usedFiberIds.has(Number(row?.fiberId)),
+                    );
+                    if (!availableRows.length) {
+                        const destinationLabel = output?.dest
+                            ? ctx.formatAssetLabel(
+                                  String(output.dest.type || "").toLowerCase(),
+                                  output.dest.id,
+                              )
+                            : "destination";
+                        branchFallbackLabels.push(
+                            `Out ${Number(output?.portNo) || outputPortId} -> ${destinationLabel}`,
+                        );
                         continue;
                     }
+
+                    const outputNo = Number(output?.portNo) || outputPortId;
+                    const destinationLabel = output?.dest
+                        ? ctx.formatAssetLabel(
+                              String(output.dest.type || "").toLowerCase(),
+                              output.dest.id,
+                          )
+                        : "Destination";
+                    const cableNames = Array.from(
+                        new Set(
+                            availableRows
+                                .map((row) => String(row?.cableName || "").trim())
+                                .filter(Boolean),
+                        ),
+                    );
+                    const defaultChoice =
+                        getContinueConnectionMode() === CONTINUE_MODE_NEW_SPECS
+                            ? SPLITTER_ROUTE_CHOICE_REUSE_MANUAL
+                            : SPLITTER_ROUTE_CHOICE_REUSE_AUTO;
+                    const routeChoice = await promptSplitterRouteStrategy({
+                        openFormModal: ctx.openFormModal,
+                        closeFormModal: ctx.closeFormModal,
+                        escapeHtml: ctx.escapeHtml,
+                        outputLabel: `Output ${outputNo}`,
+                        destinationLabel,
+                        cableNames,
+                        availableCount: availableRows.length,
+                        defaultChoice,
+                    });
+                    if (!routeChoice) {
+                        return;
+                    }
+                    if (routeChoice === SPLITTER_ROUTE_CHOICE_NEW_BRANCH) {
+                        continue;
+                    }
+
+                    const continueMode =
+                        routeChoice === SPLITTER_ROUTE_CHOICE_REUSE_MANUAL
+                            ? CONTINUE_MODE_NEW_SPECS
+                            : CONTINUE_MODE_SAME_SPECS;
+                    setContinueConnectionMode(continueMode);
 
                     let picked = null;
                     if (
                         continueMode === CONTINUE_MODE_SAME_SPECS &&
                         preferredIdentityKey
                     ) {
-                        picked = selectAutoSameSpecsFiber(rows, preferredIdentity, {
+                        picked = selectAutoSameSpecsFiber(availableRows, preferredIdentity, {
                             usedFiberIds,
                             preferredCableId: preferredInputContext?.cableId || null,
                         });
                     }
 
                     if (!picked) {
-                        const outputNo = Number(output?.portNo) || outputPortId;
-                        const destinationLabel = output?.dest
-                            ? ctx.formatAssetLabel(
-                                  String(output.dest.type || "").toLowerCase(),
-                                  output.dest.id,
-                              )
-                            : "Destination";
                         const cableLabel = (() => {
-                            const cableNames = Array.from(
-                                new Set(
-                                    rows
-                                        .map((row) =>
-                                            String(row?.cableName || "").trim(),
-                                        )
-                                        .filter(Boolean),
-                                ),
-                            );
                             if (!cableNames.length) {
                                 return "cable";
                             }
@@ -1354,8 +1362,15 @@ export function createSplitterRouting(ctx) {
                             closeFormModal: ctx.closeFormModal,
                             showAlert: ctx.showAlert,
                             escapeHtml: ctx.escapeHtml,
-                            rows,
+                            rows: availableRows,
                             usedFiberIds,
+                            title: "Select Continued Core",
+                            subtitle:
+                                routeChoice ===
+                                SPLITTER_ROUTE_CHOICE_REUSE_MANUAL
+                                    ? "Choose the exact continued core to splice this branch onto."
+                                    : "Choose the continued core to use for this branch.",
+                            destinationLabel,
                             sourcePreview,
                         });
                         if (!picked) {
@@ -1391,6 +1406,34 @@ export function createSplitterRouting(ctx) {
                         },
                     });
                 }
+            }
+
+            const forcedBranchLabels = Array.from(
+                new Set([
+                    ...branchFallbackLabels,
+                    ...reusablePools.blockedByNoFree.map((item) => {
+                        const dest = item?.dest || null;
+                        if (!dest) {
+                            return `Out ${item.outputNo}`;
+                        }
+                        return `Out ${item.outputNo} -> ${ctx.formatAssetLabel(
+                            String(dest.type || "").toLowerCase(),
+                            dest.id,
+                        )}`;
+                    }),
+                ]),
+            ).filter(Boolean);
+            if (forcedBranchLabels.length) {
+                await ctx.showAlert(
+                    `No suitable continued core was available for: ${forcedBranchLabels.join(
+                        ", ",
+                    )}. A new branch cable will be created for those outputs.`,
+                    {
+                        title: "New branch required",
+                        tone: "info",
+                        confirmText: "OK",
+                    },
+                );
             }
 
             const outputsNeedingRoute = selected.filter(

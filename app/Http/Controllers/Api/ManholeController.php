@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Cable;
 use App\Models\Connection;
 use App\Models\Manhole;
+use App\Services\CableFiberVisibilityService;
 use App\Support\AssetName;
 use App\Support\Gis;
 use App\Support\NodeRegistry;
@@ -17,6 +18,7 @@ class ManholeController extends Controller
 {
     public function show(Manhole $manhole)
     {
+        $fiberVisibility = app(CableFiberVisibilityService::class);
         $manhole->load(['closures.splitters.ports', 'closures.fibers.tube.cable']);
 
         $closureIds = $manhole->closures->pluck('id')->all();
@@ -226,6 +228,25 @@ class ManholeController extends Controller
                 })
                 ->values();
         }
+        $outgoingSegmentRows = $allCableIds
+            ? DB::table('cable_segments')
+                ->whereIn('cable_id', $allCableIds)
+                ->where('from_type', 'MANHOLE')
+                ->where('from_id', $manhole->id)
+                ->orderByDesc('sequence')
+                ->get(['cable_id', 'to_type', 'to_id', 'sequence'])
+            : collect();
+        $outgoingSegmentByCable = [];
+        foreach ($outgoingSegmentRows as $row) {
+            $cableId = (int) $row->cable_id;
+            if ($cableId <= 0 || isset($outgoingSegmentByCable[$cableId])) {
+                continue;
+            }
+            $outgoingSegmentByCable[$cableId] = [
+                'to_type' => strtoupper((string) $row->to_type),
+                'to_id' => (int) $row->to_id,
+            ];
+        }
 
         return response()->json([
             'id' => $manhole->id,
@@ -247,8 +268,14 @@ class ManholeController extends Controller
                     'synced_at' => $port->customer_synced_at,
                 ],
             ])->values(),
-            'cables' => $cables->map(function ($cable) use ($fiberClosureMap, $fiberClosureIdsMap) {
-                $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap, $fiberClosureIdsMap) {
+            'cables' => $cables->map(function ($cable) use ($fiberClosureMap, $fiberClosureIdsMap, $fiberVisibility, $manhole, $outgoingSegmentByCable) {
+                $visibleFibers = $fiberVisibility->filterFibersForAsset(
+                    $cable->fibers,
+                    (int) $cable->id,
+                    'MANHOLE',
+                    (int) $manhole->id,
+                );
+                $fibers = $visibleFibers->map(function ($fiber) use ($cable, $fiberClosureMap, $fiberClosureIdsMap) {
                     return [
                         'id' => $fiber->id,
                         'fiber_no' => $fiber->fiber_no,
@@ -272,6 +299,8 @@ class ManholeController extends Controller
                     'a_id' => $cable->a_id,
                     'b_type' => $cable->b_type,
                     'b_id' => $cable->b_id,
+                    'outgoing_to_type' => $outgoingSegmentByCable[(int) $cable->id]['to_type'] ?? null,
+                    'outgoing_to_id' => $outgoingSegmentByCable[(int) $cable->id]['to_id'] ?? null,
                     'fibers' => $fibers,
                 ];
             })->values(),

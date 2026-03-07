@@ -11,7 +11,12 @@ import {
 import { resolveContinuationDropFiberIds } from "./features/fiberRoutes.js";
 import { createSplitterRouting } from "./features/splices.js";
 import { createApi, resolveApiUrl } from "./services/api.js";
+import {
+    buildLocalSplitterInputFiberMap,
+    classifyContinuationFibers,
+} from "./services/continuationRules.js";
 import { createConnectivityApi } from "./services/connectivityApi.js";
+import { isFiberSplitAtAsset } from "./services/fiberSplitStatus.js";
 import {
     getCabinetClosureFiberView,
     setCabinetClosureFiberView,
@@ -4575,13 +4580,10 @@ function isFiberSplitAtCurrentAsset(id) {
     if (!Number.isFinite(fiberId) || fiberId <= 0) {
         return false;
     }
-    return getFiberConnections(fiberId).some((conn) => {
-        if (String(conn?.otherType || "").trim().toUpperCase() !== "SPLITTER_PORT") {
-            return false;
-        }
-        const portMeta = splitterPortMeta.get(Number(conn?.otherId));
-        return Number(portMeta?.portNo) === 0;
-    });
+    return isFiberSplitAtAsset(
+        getFiberConnections(fiberId),
+        findSplitterPortContextByPortId,
+    );
 }
 
 function countOdfConnections(connections) {
@@ -8109,10 +8111,6 @@ function renderCableCabinetCard(cable, options = {}) {
             .filter((id) => Number.isFinite(id) && id > 0),
     );
     const fibers = (cable.fibers || [])
-        .filter(
-            (fiber) =>
-                String(fiber?.status || "").trim().toLowerCase() !== "dropped",
-        )
         .filter((fiber) => {
             const closureIds = getFiberClosureIds(fiber);
             if (!closureIds.length) {
@@ -11136,6 +11134,12 @@ function renderContinueCableSetupMarkup(options = {}) {
     const fiberOptions = options.fiberOptions || '<div class="small">No free cores available.</div>';
     const spliceClosureOptions =
         options.spliceClosureOptions || '<option value="">No splice boxes available</option>';
+    const policySummaryMarkup =
+        options.policySummaryMarkup ||
+        '<div class="small">Select a cable to review core continuity.</div>';
+    const heldLocalMarkup =
+        options.heldLocalMarkup ||
+        '<div class="small">No held-local cores in this asset.</div>';
 
     return `
       <div class="asset-form asset-form--modal">
@@ -11157,6 +11161,18 @@ function renderContinueCableSetupMarkup(options = {}) {
                 ${cableOptions}
               </select>
               <div class="form-hint">This keeps the same cable name, tube/core count, and colors.</div>
+            </div>
+            <div class="form-field">
+              <label class="form-label">Core continuity</label>
+              <div class="continue-policy">
+                <div class="continue-policy__stats" id="continue-policy-summary">
+                  ${policySummaryMarkup}
+                </div>
+                <div class="continue-policy__list continue-core-picker__list" id="continue-held-local-list">
+                  ${heldLocalMarkup}
+                </div>
+              </div>
+              <div class="form-hint">Cores already feeding a local splitter input are held in this asset and will not continue downstream. Route from a splitter output if service must carry onward.</div>
             </div>
             <div class="form-field">
               <label class="form-label" for="continue-mode">Mode</label>
@@ -11272,11 +11288,27 @@ function renderContinueCableFormMarkup(options = {}) {
     const pointCount = Number.isFinite(options.pointCount) ? options.pointCount : 0;
     const tubeCount = Number.isFinite(options.tubeCount) ? options.tubeCount : "-";
     const fiberCount = Number.isFinite(options.fiberCount) ? options.fiberCount : "-";
+    const passThroughFiberCount = Number.isFinite(options.passThroughFiberCount)
+        ? Number(options.passThroughFiberCount)
+        : null;
+    const heldLocalFiberCount = Number.isFinite(options.heldLocalFiberCount)
+        ? Number(options.heldLocalFiberCount)
+        : 0;
     const dropSummary = options.dropFiberCount
         ? `Pre-drop: ${options.dropFiberCount} core(s) to ${escapeHtml(
               options.dropClosureLabel || "selected box",
           )}`
         : "Pre-drop: none";
+    const continuationSummary =
+        passThroughFiberCount !== null
+            ? `Continue downstream: ${passThroughFiberCount} core(s)`
+            : "Continue downstream: auto";
+    const heldLocalSummary = heldLocalFiberCount
+        ? `Held local: ${heldLocalFiberCount} core(s)`
+        : "Held local: none";
+    const policyHint = heldLocalFiberCount
+        ? `${heldLocalFiberCount} core(s) already feed a local splitter input and will stay in this asset. Continue from a splitter output if service must carry onward.`
+        : "All remaining eligible cores continue downstream on the same cable.";
 
     return `
       <div class="asset-form asset-form--modal">
@@ -11295,9 +11327,12 @@ function renderContinueCableFormMarkup(options = {}) {
               <div>Start: ${escapeHtml(startLabel)}</div>
               <div>End: ${escapeHtml(endLabel)}</div>
               <div>Points: ${pointCount}</div>
+              <div>${escapeHtml(continuationSummary)}</div>
+              <div>${escapeHtml(heldLocalSummary)}</div>
             </div>
             <div class="form-field">
               <div class="form-hint">${dropSummary}</div>
+              <div class="form-hint">${escapeHtml(policyHint)}</div>
             </div>
             <div class="form-actions">
               <button class="btn" id="cable-continue-save" type="button">Continue Cable</button>
@@ -16573,6 +16608,49 @@ function findSplitterPortContextByPortId(portId) {
     return null;
 }
 
+function resolveSplitterInputStrengthContextForConnection(a, b) {
+    const endpoints = [a, b];
+    const splitterEndpoints = endpoints.filter(
+        (endpoint) => String(endpoint?.type || "").toUpperCase() === "SPLITTER_PORT",
+    );
+    const fiberEndpoint = endpoints.find(
+        (endpoint) => String(endpoint?.type || "").toUpperCase() === "FIBER",
+    );
+    if (fiberEndpoint && splitterEndpoints.length === 1) {
+        const context = findSplitterPortContextByPortId(splitterEndpoints[0]?.id);
+        return Number(context?.port?.port_no) === 0 ? context : null;
+    }
+    if (splitterEndpoints.length !== 2) {
+        return null;
+    }
+
+    const contexts = splitterEndpoints
+        .map((endpoint) => ({
+            endpoint,
+            context: findSplitterPortContextByPortId(endpoint?.id),
+        }))
+        .filter((item) => item.context);
+    if (contexts.length !== 2) {
+        return null;
+    }
+
+    const inputEntry = contexts.find(
+        (item) => Number(item.context?.port?.port_no) === 0,
+    );
+    if (!inputEntry) {
+        return null;
+    }
+
+    const peerEntry = contexts.find(
+        (item) => Number(item.endpoint?.id) !== Number(inputEntry.endpoint?.id),
+    );
+    if (!peerEntry || Number(peerEntry.context?.port?.port_no) <= 0) {
+        return null;
+    }
+
+    return inputEntry.context;
+}
+
 function renderSplitterInputStrengthMarkup({ closureName, splitter, outputs }) {
     const rows = (outputs || [])
         .map(
@@ -16746,18 +16824,7 @@ async function promptSplitterInputStrengthsForConnection(context) {
 }
 
 async function collectSplitterInputStrengthsForConnection(a, b) {
-    const endpoints = [a, b];
-    const splitterEndpoint = endpoints.find(
-        (endpoint) => String(endpoint?.type || "").toUpperCase() === "SPLITTER_PORT",
-    );
-    const fiberEndpoint = endpoints.find(
-        (endpoint) => String(endpoint?.type || "").toUpperCase() === "FIBER",
-    );
-    if (!splitterEndpoint || !fiberEndpoint) {
-        return { cancelled: false, strengths: null };
-    }
-
-    const context = findSplitterPortContextByPortId(splitterEndpoint.id);
+    const context = resolveSplitterInputStrengthContextForConnection(a, b);
     if (!context || Number(context?.port?.port_no) !== 0) {
         return { cancelled: false, strengths: null };
     }
@@ -17737,6 +17804,10 @@ function cableForm() {
                 cableName: continuation?.cableName,
                 tubeCount: continuation?.tubeCount,
                 fiberCount: continuation?.fiberCount,
+                passThroughFiberCount:
+                    continuation?.policy?.passThroughFiberCount,
+                heldLocalFiberCount:
+                    continuation?.policy?.heldLocalFiberCount,
                 startLabel,
                 endLabel,
                 pointCount: cableRoute.length,
@@ -18680,48 +18751,112 @@ function getContinuableCablesForAsset(asset, type) {
         });
 }
 
-function getAvailableDropFibersForContinuation(cable, closures) {
-    if (!cable) {
-        return [];
+function formatContinuationHoldReason(context) {
+    const closureName = String(context?.closureName || "").trim();
+    const closureType = String(context?.closureType || "").trim();
+    const closureLabel = closureName
+        ? closureType
+            ? `${closureName} (${closureType})`
+            : closureName
+        : "this asset";
+    const splitterRatio = String(context?.splitterRatio || "").trim();
+    const splitterLabel = splitterRatio
+        ? `Splitter ${splitterRatio}`
+        : "local splitter";
+    const inputLabel = String(context?.inputLabel || "IN").trim();
+    return `Feeds ${splitterLabel} ${inputLabel} in ${closureLabel}`;
+}
+
+function buildHeldLocalContinuationMarkup(fibers = []) {
+    if (!fibers?.length) {
+        return '<div class="small continue-policy__empty">No held-local cores in this asset.</div>';
     }
-    const assigned = getAssignedFiberIds(closures || []);
+    const grouped = groupFibersByCableTube(fibers);
+    return grouped
+        .map((group, index) => {
+            const tubeData = getTubeTokenData(group.tubeNo);
+            const items = group.fibers
+                .map((fiber) => {
+                    const reason = fiber?.hold_reason || "Held in this asset";
+                    return `
+                      <div class="continue-core-picker__item continue-core-picker__item--locked">
+                        <span class="continue-core-picker__item-token">${renderCoreToken(fiber)}</span>
+                        <span class="chip">Held local</span>
+                        <span class="continue-policy__reason">${escapeHtml(reason)}</span>
+                      </div>
+                    `;
+                })
+                .join("");
+            return `
+              <details class="continue-core-picker__tube"${index === 0 ? " open" : ""}>
+                <summary class="continue-core-picker__tube-summary">
+                  <span class="continue-core-picker__tube-title">${renderTubeToken(group.tubeNo)}</span>
+                  <span class="continue-core-picker__tube-meta">${group.fibers.length} held</span>
+                  <span class="chip">${escapeHtml(tubeData.colorLabel)}</span>
+                </summary>
+                <div class="continue-core-picker__tube-list">
+                  ${items}
+                </div>
+              </details>
+            `;
+        })
+        .join("");
+}
+
+function renderContinuationPolicySummaryMarkup(
+    report,
+    selectedDropCount = 0,
+    mode = "same",
+) {
+    const safeReport = report || {};
+    const eligibleCount = Number(safeReport?.eligibleFibers?.length || 0);
+    const heldLocalCount = Number(safeReport?.heldLocalFibers?.length || 0);
+    const dropCount = Number.isFinite(Number(selectedDropCount))
+        ? Math.max(0, Number(selectedDropCount))
+        : 0;
+    const passThroughCount = Math.max(0, eligibleCount - dropCount);
+    const normalizedMode = String(mode || "same").trim().toLowerCase();
+    const activeLabel =
+        normalizedMode === "transition"
+            ? "Transition-ready source"
+            : "Continue downstream";
+    return `
+      <span class="chip">${escapeHtml(activeLabel)} ${passThroughCount}</span>
+      <span class="chip">Held local ${heldLocalCount}</span>
+      <span class="chip">Pre-drop ${dropCount}</span>
+    `;
+}
+
+function buildContinuationFiberPolicyReport(cable, closures) {
+    if (!cable) {
+        return { eligibleFibers: [], heldLocalFibers: [] };
+    }
     const fullCableFibers = Array.isArray(cable?.fibers) ? cable.fibers : [];
     const stableLocalMap = buildFiberLocalNumberMapFromCables([
         { fibers: fullCableFibers },
     ]);
-    const fibers = (cable.fibers || [])
-        .filter((fiber) => {
-            const fiberId = Number(fiber?.id);
-            if (!Number.isFinite(fiberId) || fiberId <= 0) {
-                return false;
-            }
-            if (assigned.has(fiberId)) {
-                return false;
-            }
-            if (String(fiber?.status || "").trim().toLowerCase() === "dropped") {
-                return false;
-            }
-            const closureIds = getFiberClosureIds(fiber);
-            if (closureIds.length && !hasFiberSpliceConnection(fiberId)) {
-                return false;
-            }
-            return true;
-        })
-        .map((fiber) => {
-            const fiberId = Number(fiber?.id);
-            const stableLocalNo = Number(stableLocalMap.get(fiberId));
-            const normalized = {
-                ...fiber,
-                cable_id: cable.id,
-                cable_name: cable.name || formatCableFallbackName(cable.id),
-            };
-            if (Number.isFinite(stableLocalNo) && stableLocalNo > 0) {
-                normalized.local_no = stableLocalNo;
-            }
-            return normalized;
-        });
-    ensureLocalFiberNumbers(fibers);
-    return fibers;
+    const splitterInputFiberMap = buildLocalSplitterInputFiberMap(
+        closures || [],
+        siteConnections || [],
+    );
+    const report = classifyContinuationFibers(cable, {
+        assignedFiberIds: getAssignedFiberIds(closures || []),
+        splitterInputFiberMap,
+        stableLocalMap,
+        cableName: cable.name || formatCableFallbackName(cable.id),
+    });
+    report.eligibleFibers = ensureLocalFiberNumbers(report.eligibleFibers || []);
+    report.heldLocalFibers = ensureLocalFiberNumbers(
+        (report.heldLocalFibers || []).map((fiber) => ({
+            ...fiber,
+            hold_reason: formatContinuationHoldReason(fiber?.hold_context),
+        })),
+    );
+    return report;
+}
+
+function getAvailableDropFibersForContinuation(cable, closures) {
+    return buildContinuationFiberPolicyReport(cable, closures).eligibleFibers;
 }
 
 function buildContinueFiberPickerMarkup(fibers, selectedFiberIds = [], options = {}) {
@@ -19414,14 +19549,15 @@ async function openContinueCableSetup(kind, asset) {
               .join("")
         : '<option value="">No splice boxes available</option>';
     const firstCable = cables[0];
-    const firstFibers = getAvailableDropFibersForContinuation(
-        firstCable,
-        closures,
+    const firstReport = buildContinuationFiberPolicyReport(firstCable, closures);
+    const firstFiberOptions = buildContinueFiberPickerMarkup(
+        firstReport.eligibleFibers,
+        [],
+        {
+            prefix: "continue",
+            emptyMessage: "No free cores available.",
+        },
     );
-    const firstFiberOptions = buildContinueFiberPickerMarkup(firstFibers, [], {
-        prefix: "continue",
-        emptyMessage: "No free cores available.",
-    });
     let removeContinueShortcut = null;
     let removeTransitionBoardHandlers = null;
     const cleanupContinueShortcut = () => {
@@ -19450,6 +19586,14 @@ async function openContinueCableSetup(kind, asset) {
             closureOptions,
             fiberOptions: firstFiberOptions,
             spliceClosureOptions,
+            policySummaryMarkup: renderContinuationPolicySummaryMarkup(
+                firstReport,
+                0,
+                "same",
+            ),
+            heldLocalMarkup: buildHeldLocalContinuationMarkup(
+                firstReport.heldLocalFibers,
+            ),
         }),
         onClose: () => {
             cleanupContinueSetup();
@@ -19508,6 +19652,8 @@ async function openContinueCableSetup(kind, asset) {
     const dropSelectedCount = document.getElementById(
         "continue-core-selected-count",
     );
+    const policySummary = document.getElementById("continue-policy-summary");
+    const heldLocalList = document.getElementById("continue-held-local-list");
     const startBtn = document.getElementById("continue-cable-start");
     const cancelBtn = document.getElementById("continue-cable-cancel");
     const TRANSITION_MAX_TUBES = 144;
@@ -19535,6 +19681,7 @@ async function openContinueCableSetup(kind, asset) {
         countEl: dropSelectedCount,
         emptyMessage: "No free cores available.",
         onSelectionChange: () => {
+            updateContinuationPolicyState();
             if (dropToggle?.checked) {
                 updateTransitionSourceCandidates();
             }
@@ -19550,9 +19697,11 @@ async function openContinueCableSetup(kind, asset) {
         );
     };
 
+    const getSelectedCablePolicyReport = () =>
+        buildContinuationFiberPolicyReport(getSelectedCable(), closures);
+
     const getSelectedCableFibers = () => {
-        const selectedCable = getSelectedCable();
-        return getAvailableDropFibersForContinuation(selectedCable, closures);
+        return getSelectedCablePolicyReport().eligibleFibers;
     };
 
     const getDropSelectedSet = () =>
@@ -19561,6 +19710,25 @@ async function openContinueCableSetup(kind, asset) {
                 ? dropPickerController.readSelectedFiberIds()
                 : [],
         );
+
+    const getSelectedDropCount = () =>
+        dropToggle?.checked ? dropPickerController.readSelectedFiberIds().length : 0;
+
+    const updateContinuationPolicyState = () => {
+        const report = getSelectedCablePolicyReport();
+        if (policySummary) {
+            policySummary.innerHTML = renderContinuationPolicySummaryMarkup(
+                report,
+                getSelectedDropCount(),
+                modeSelect?.value || "same",
+            );
+        }
+        if (heldLocalList) {
+            heldLocalList.innerHTML = buildHeldLocalContinuationMarkup(
+                report.heldLocalFibers,
+            );
+        }
+    };
 
     const getDestSlotKey = (tubeNo, coreNo) => `${tubeNo}:${coreNo}`;
 
@@ -20205,6 +20373,7 @@ async function openContinueCableSetup(kind, asset) {
         );
         const selected = previousSelected.filter((id) => allowed.has(id));
         dropPickerController.setFibers(fibers, selected);
+        updateContinuationPolicyState();
     };
 
     const updateTransitionSourceCandidates = () => {
@@ -20252,6 +20421,7 @@ async function openContinueCableSetup(kind, asset) {
                 ? "Start Transition Route"
                 : "Start Continue";
         }
+        updateContinuationPolicyState();
     };
 
     const updateAllFiberOptions = () => {
@@ -20270,6 +20440,7 @@ async function openContinueCableSetup(kind, asset) {
     if (dropToggle) {
         dropToggle.onchange = () => {
             updateDropFields();
+            updateContinuationPolicyState();
             updateTransitionSourceCandidates();
         };
     }
@@ -20831,6 +21002,28 @@ async function openContinueCableSetup(kind, asset) {
                 return;
             }
 
+            const continuationReport = getSelectedCablePolicyReport();
+            const passThroughFiberCount = Math.max(
+                0,
+                Number(continuationReport?.eligibleFibers?.length || 0) -
+                    Number(drop?.fiberIds?.length || 0),
+            );
+            if (passThroughFiberCount === 0) {
+                const shouldContinue = await confirmAction(
+                    "This route will extend the cable physically, but no cores will continue downstream from this asset.",
+                    {
+                        title: "No downstream cores",
+                        confirmText: "Continue anyway",
+                        cancelText: "Back",
+                        tone: "info",
+                        eyebrow: "Core continuity",
+                    },
+                );
+                if (!shouldContinue) {
+                    return;
+                }
+            }
+
             pendingCableContinuation = {
                 cableId: cable.id,
                 cableName: cable.name || formatCableFallbackName(cable.id),
@@ -20841,6 +21034,12 @@ async function openContinueCableSetup(kind, asset) {
                     id: Number(asset.id),
                 },
                 drop,
+                policy: {
+                    passThroughFiberCount,
+                    heldLocalFiberCount: Number(
+                        continuationReport?.heldLocalFibers?.length || 0,
+                    ),
+                },
             };
 
             cleanupContinueSetup();

@@ -12,6 +12,7 @@ use App\Services\TraceService;
 use App\Support\Gis;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class CableController extends Controller
@@ -234,6 +235,20 @@ class CableController extends Controller
             }
 
             $sourceClosureIds = $this->closureIdsForHost($fromType, $fromId);
+            $heldLocalFiberIds = $this->splitterInputFiberIdsForCable(
+                $cableFiberIds,
+                $sourceClosureIds,
+            );
+            if ($dropFiberIds && $heldLocalFiberIds) {
+                $blockedDropIds = array_values(
+                    array_intersect($dropFiberIds, $heldLocalFiberIds),
+                );
+                if ($blockedDropIds) {
+                    throw ValidationException::withMessages([
+                        'drop.fiber_ids' => 'Cores feeding a local splitter input are held in this asset and cannot be re-dropped during continuation.',
+                    ]);
+                }
+            }
             if ($dropFiberIds && $sourceClosureIds) {
                 $assignedOutsideSource = DB::table('closure_fibers')
                     ->whereIn('fiber_id', $dropFiberIds)
@@ -246,7 +261,7 @@ class CableController extends Controller
                 }
             }
             $continuedFiberIds = array_values(
-                array_diff($cableFiberIds, $dropFiberIds),
+                array_diff($cableFiberIds, $dropFiberIds, $heldLocalFiberIds),
             );
 
             $lastSegment = DB::table('cable_segments')
@@ -329,6 +344,62 @@ class CableController extends Controller
                     ]);
             }
 
+            $transitionMeta = [
+                'from_type' => $fromType,
+                'from_id' => $fromId,
+                'to_type' => $toType,
+                'to_id' => $toId,
+            ];
+            if ($dropClosureId && $dropClosureId > 0) {
+                $transitionMeta['drop_closure_id'] = $dropClosureId;
+            }
+
+            if ($continuedFiberIds) {
+                $this->recordFiberLifecycleEvents(
+                    $continuedFiberIds,
+                    (int) $lockedCable->id,
+                    'CONTINUE_PASS_THROUGH',
+                    $fromType,
+                    $fromId,
+                    $transitionMeta,
+                    null,
+                );
+                $this->recordFiberLifecycleEvents(
+                    $continuedFiberIds,
+                    (int) $lockedCable->id,
+                    'CONTINUE_ARRIVED',
+                    $toType,
+                    $toId,
+                    $transitionMeta,
+                    null,
+                );
+            }
+            if ($heldLocalFiberIds) {
+                $heldLocalMeta = array_merge($transitionMeta, [
+                    'reason' => 'LOCAL_SPLITTER_INPUT',
+                ]);
+                $this->recordFiberLifecycleEvents(
+                    $heldLocalFiberIds,
+                    (int) $lockedCable->id,
+                    'CONTINUE_HELD_LOCAL',
+                    $fromType,
+                    $fromId,
+                    $heldLocalMeta,
+                    null,
+                );
+            }
+            if ($dropFiberIds) {
+                $this->recordFiberLifecycleEvents(
+                    $dropFiberIds,
+                    (int) $lockedCable->id,
+                    'CONTINUE_DROPPED',
+                    $fromType,
+                    $fromId,
+                    $transitionMeta,
+                    $dropClosureId,
+                );
+            }
+
             $existingRoute = $this->loadCableRoutePoints($lockedCable);
             $mergedRoute = $this->mergeRoutePoints($existingRoute, $route);
 
@@ -388,6 +459,127 @@ class CableController extends Controller
         }
 
         return [];
+    }
+
+    private function splitterInputFiberIdsForCable(
+        array $cableFiberIds,
+        array $closureIds
+    ): array {
+        $fiberIds = array_values(array_unique(array_filter(
+            array_map(fn($id) => (int) $id, $cableFiberIds),
+            fn($id) => $id > 0,
+        )));
+        $localClosureIds = array_values(array_unique(array_filter(
+            array_map(fn($id) => (int) $id, $closureIds),
+            fn($id) => $id > 0,
+        )));
+        if (!$fiberIds || !$localClosureIds) {
+            return [];
+        }
+
+        $inputPortIds = DB::table('splitter_ports')
+            ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+            ->whereIn('splitters.closure_id', $localClosureIds)
+            ->where('splitter_ports.port_no', 0)
+            ->pluck('splitter_ports.id')
+            ->map(fn($id) => (int) $id)
+            ->filter(fn($id) => $id > 0)
+            ->values()
+            ->all();
+        if (!$inputPortIds) {
+            return [];
+        }
+
+        $allowedFiberIds = array_fill_keys($fiberIds, true);
+        $allowedPortIds = array_fill_keys($inputPortIds, true);
+
+        return DB::table('connections')
+            ->where(function ($query) use ($fiberIds, $inputPortIds) {
+                $query
+                    ->where(function ($inner) use ($fiberIds, $inputPortIds) {
+                        $inner->where('a_type', 'FIBER')
+                            ->whereIn('a_id', $fiberIds)
+                            ->where('b_type', 'SPLITTER_PORT')
+                            ->whereIn('b_id', $inputPortIds);
+                    })
+                    ->orWhere(function ($inner) use ($fiberIds, $inputPortIds) {
+                        $inner->where('b_type', 'FIBER')
+                            ->whereIn('b_id', $fiberIds)
+                            ->where('a_type', 'SPLITTER_PORT')
+                            ->whereIn('a_id', $inputPortIds);
+                    });
+            })
+            ->get(['a_type', 'a_id', 'b_type', 'b_id'])
+            ->map(function ($row) use ($allowedFiberIds, $allowedPortIds) {
+                $aType = strtoupper((string) $row->a_type);
+                $bType = strtoupper((string) $row->b_type);
+                $aId = (int) $row->a_id;
+                $bId = (int) $row->b_id;
+
+                if (
+                    $aType === 'FIBER' &&
+                    $bType === 'SPLITTER_PORT' &&
+                    isset($allowedFiberIds[$aId]) &&
+                    isset($allowedPortIds[$bId])
+                ) {
+                    return $aId;
+                }
+                if (
+                    $bType === 'FIBER' &&
+                    $aType === 'SPLITTER_PORT' &&
+                    isset($allowedFiberIds[$bId]) &&
+                    isset($allowedPortIds[$aId])
+                ) {
+                    return $bId;
+                }
+
+                return null;
+            })
+            ->filter(fn($fiberId) => is_int($fiberId) && $fiberId > 0)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    private function recordFiberLifecycleEvents(
+        array $fiberIds,
+        int $cableId,
+        string $eventType,
+        string $assetType,
+        int $assetId,
+        array $meta = [],
+        ?int $closureId = null,
+    ): void {
+        if (!$fiberIds || !Schema::hasTable('fiber_lifecycle_events')) {
+            return;
+        }
+
+        $timestamp = now();
+        $rows = [];
+        $metaJson = $meta ? json_encode($meta) : null;
+        foreach ($fiberIds as $fiberId) {
+            $id = (int) $fiberId;
+            if ($id <= 0) {
+                continue;
+            }
+            $rows[] = [
+                'fiber_id' => $id,
+                'cable_id' => $cableId,
+                'event_type' => strtoupper(trim($eventType)),
+                'asset_type' => strtoupper(trim($assetType)),
+                'asset_id' => $assetId > 0 ? $assetId : null,
+                'closure_id' => ($closureId && $closureId > 0) ? $closureId : null,
+                'meta' => $metaJson,
+                'occurred_at' => $timestamp,
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ];
+        }
+        if (!$rows) {
+            return;
+        }
+
+        DB::table('fiber_lifecycle_events')->insert($rows);
     }
 
     private function normalizeRoutePoints(array $route): array

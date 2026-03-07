@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Cable;
 use App\Models\Connection;
+use App\Services\CableFiberVisibilityService;
 use App\Models\Tower;
 use App\Support\AssetName;
 use App\Support\Gis;
@@ -17,6 +18,7 @@ class TowerController extends Controller
 {
     public function show(Tower $tower)
     {
+        $fiberVisibility = app(CableFiberVisibilityService::class);
         $tower->load(['closures.splitters.ports', 'closures.fibers.tube.cable']);
 
         $closureIds = $tower->closures->pluck('id')->all();
@@ -246,6 +248,25 @@ class TowerController extends Controller
                 'from_id' => (int) $row->from_id,
             ];
         }
+        $outgoingSegmentRows = $allCableIds
+            ? DB::table('cable_segments')
+                ->whereIn('cable_id', $allCableIds)
+                ->where('from_type', 'TOWER')
+                ->where('from_id', $tower->id)
+                ->orderByDesc('sequence')
+                ->get(['cable_id', 'to_type', 'to_id', 'sequence'])
+            : collect();
+        $outgoingSegmentByCable = [];
+        foreach ($outgoingSegmentRows as $row) {
+            $cableId = (int) $row->cable_id;
+            if ($cableId <= 0 || isset($outgoingSegmentByCable[$cableId])) {
+                continue;
+            }
+            $outgoingSegmentByCable[$cableId] = [
+                'to_type' => strtoupper((string) $row->to_type),
+                'to_id' => (int) $row->to_id,
+            ];
+        }
 
         return response()->json([
             'id' => $tower->id,
@@ -267,8 +288,14 @@ class TowerController extends Controller
                     'synced_at' => $port->customer_synced_at,
                 ],
             ])->values(),
-            'cables' => $cables->map(function ($cable) use ($tower, $fiberClosureMap, $fiberClosureIdsMap, $incomingSegmentByCable) {
-                $fibers = $cable->fibers->map(function ($fiber) use ($cable, $fiberClosureMap, $fiberClosureIdsMap) {
+            'cables' => $cables->map(function ($cable) use ($tower, $fiberClosureMap, $fiberClosureIdsMap, $incomingSegmentByCable, $outgoingSegmentByCable, $fiberVisibility) {
+                $visibleFibers = $fiberVisibility->filterFibersForAsset(
+                    $cable->fibers,
+                    (int) $cable->id,
+                    'TOWER',
+                    (int) $tower->id,
+                );
+                $fibers = $visibleFibers->map(function ($fiber) use ($cable, $fiberClosureMap, $fiberClosureIdsMap) {
                     return [
                         'id' => $fiber->id,
                         'fiber_no' => $fiber->fiber_no,
@@ -293,6 +320,7 @@ class TowerController extends Controller
                 $incomingFromId = $incomingSegment['from_id'] ?? (
                     $isIncomingEndpoint ? (int) $cable->a_id : null
                 );
+                $outgoingSegment = $outgoingSegmentByCable[(int) $cable->id] ?? null;
 
                 return [
                     'id' => $cable->id,
@@ -306,6 +334,8 @@ class TowerController extends Controller
                     'incoming_to_tower' => $incomingToTower,
                     'incoming_from_type' => $incomingFromType,
                     'incoming_from_id' => $incomingFromId,
+                    'outgoing_to_type' => $outgoingSegment['to_type'] ?? null,
+                    'outgoing_to_id' => $outgoingSegment['to_id'] ?? null,
                     'fibers' => $fibers,
                 ];
             })->values(),
@@ -353,6 +383,7 @@ class TowerController extends Controller
 
     public function cableFibers(Tower $tower, Cable $cable)
     {
+        $fiberVisibility = app(CableFiberVisibilityService::class);
         $towerId = (int) $tower->id;
         $isIncomingEndpoint =
             strtoupper((string) $cable->b_type) === 'TOWER' &&
@@ -376,7 +407,12 @@ class TowerController extends Controller
             'fibers' => fn($query) => $query->orderBy('fiber_no')->with('tube'),
         ]);
 
-        $fibers = $cable->fibers->values();
+        $fibers = $fiberVisibility->filterFibersForAsset(
+            $cable->fibers->values(),
+            (int) $cable->id,
+            'TOWER',
+            $towerId,
+        );
         $allFiberIds = $fibers
             ->pluck('id')
             ->map(fn($id) => (int) $id)
@@ -448,44 +484,8 @@ class TowerController extends Controller
             }
         }
 
-        $fibers = $fibers->filter(function ($fiber) use ($closureIdsByFiber, $towerClosureSet, $peerTypesByFiber, $isIncomingSegment) {
-            $fiberId = (int) ($fiber->id ?? 0);
-            if ($fiberId <= 0) {
-                return false;
-            }
-            $closureIds = $closureIdsByFiber[$fiberId] ?? [];
-            $hasTowerClosureAssignment = false;
-            foreach ($closureIds as $closureId) {
-                if (isset($towerClosureSet[(int) $closureId])) {
-                    $hasTowerClosureAssignment = true;
-                    break;
-                }
-            }
-            if ($hasTowerClosureAssignment) {
-                return true;
-            }
-            $peerTypes = $peerTypesByFiber[$fiberId] ?? [];
-            $hasNonFiberPeer = false;
-            foreach ($peerTypes as $peerType) {
-                $type = strtoupper((string) $peerType);
-                if ($type === 'FIBER') {
-                    return true;
-                }
-                if ($type !== '') {
-                    $hasNonFiberPeer = true;
-                }
-            }
-            if (!$isIncomingSegment) {
-                return true;
-            }
-            $normalizedStatus = strtoupper(trim((string) ($fiber->status ?? '')));
-            if (in_array($normalizedStatus, ['DROPPED', 'DROP', 'DROPPED_FIBER'], true)) {
-                return false;
-            }
-            if ($hasNonFiberPeer) {
-                return false;
-            }
-            return true;
+        $fibers = $fibers->filter(function ($fiber) {
+            return (int) ($fiber->id ?? 0) > 0;
         })->values();
 
         $tubeMetaByNo = [];
