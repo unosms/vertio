@@ -9,6 +9,7 @@ use App\Models\Connection;
 use App\Models\ManholeClosure;
 use App\Services\CableProvisioner;
 use App\Services\TraceService;
+use App\Support\AssetName;
 use App\Support\Gis;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -96,7 +97,9 @@ class CableController extends Controller
     public function store(Request $request, CableProvisioner $prov)
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255'],
+            'creation_mode' => ['nullable', 'in:segment,peeled'],
+            'source_cable_id' => ['nullable', 'integer', 'min:1'],
             'fiber_count' => ['required_without:tubes', 'integer', 'min:1', 'max:1728'],
             'tube_count'  => ['required_without:tubes', 'integer', 'min:1', 'max:144'],
             'tubes' => ['nullable', 'array', 'min:1'],
@@ -144,6 +147,48 @@ class CableController extends Controller
             }
             $data['fiber_count'] = $fiberCount;
             $data['tube_count'] = $tubeCount;
+        }
+
+        $creationMode = strtolower((string) ($data['creation_mode'] ?? 'segment'));
+        if ($creationMode === 'peeled') {
+            $sourceCableId = (int) ($data['source_cable_id'] ?? 0);
+            if ($sourceCableId < 1) {
+                throw ValidationException::withMessages([
+                    'source_cable_id' => 'source_cable_id is required for peeled mode.',
+                ]);
+            }
+
+            $sourceCable = Cable::query()->find($sourceCableId);
+            if (!$sourceCable) {
+                throw ValidationException::withMessages([
+                    'source_cable_id' => 'Selected source cable was not found.',
+                ]);
+            }
+
+            $startType = strtoupper((string) ($data['a']['type'] ?? ''));
+            $startId = (int) ($data['a']['id'] ?? 0);
+            $attachedToStart =
+                (
+                    strtoupper((string) $sourceCable->a_type) === $startType &&
+                    (int) $sourceCable->a_id === $startId
+                ) ||
+                (
+                    strtoupper((string) $sourceCable->b_type) === $startType &&
+                    (int) $sourceCable->b_id === $startId
+                );
+            if (!$attachedToStart) {
+                throw ValidationException::withMessages([
+                    'source_cable_id' => 'Selected source cable must be attached to the start asset.',
+                ]);
+            }
+
+            $sourceName = trim((string) $sourceCable->name);
+            $data['name'] = $sourceName !== '' ? $sourceName : ('CBL-' . $sourceCable->id);
+        } else {
+            $providedName = trim((string) ($data['name'] ?? ''));
+            $data['name'] = $providedName !== ''
+                ? $providedName
+                : AssetName::nextUniqueForTable('cables', 'CBL');
         }
 
         $cable = $prov->createCable($data, $data['route']);
@@ -405,8 +450,7 @@ class CableController extends Controller
 
             $lockedCable->b_type = $toType;
             $lockedCable->b_id = $toId;
-            $driver = DB::getDriverName();
-            if ($driver === 'pgsql') {
+            if (Gis::usesGeomColumn('cables')) {
                 $lockedCable->geom = DB::raw(
                     "ST_GeomFromText('" . Gis::lineStringWkt($mergedRoute) . "', 4326)",
                 );
@@ -600,8 +644,7 @@ class CableController extends Controller
 
     private function loadCableRoutePoints(Cable $cable): array
     {
-        $driver = DB::getDriverName();
-        if ($driver !== 'pgsql') {
+        if (!Gis::usesGeomColumn('cables')) {
             $raw = $cable->route;
             if (!$raw) {
                 return [];

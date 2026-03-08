@@ -198,12 +198,8 @@ class ConnectionController extends Controller
                     continue;
                 }
             }
-            $total = $connections->count();
             if (!$otherType) {
-                return $total >= 2;
-            }
-            if ($total >= 2) {
-                return true;
+                return false;
             }
             if ($otherType === 'ODF_PORT') {
                 return $odfCount >= 1;
@@ -311,41 +307,6 @@ class ConnectionController extends Controller
                 'a_id' => 'Fibers can only connect to fibers, splitter ports, ONU ports, or ODF/OLT ports',
             ]);
         }
-
-        $closureSets = [];
-        if ($aType === 'FIBER') {
-            $closureSets[] = $this->fiberClosureIds($aId);
-        }
-        if ($bType === 'FIBER') {
-            $closureSets[] = $this->fiberClosureIds($bId);
-        }
-        if ($aType === 'SPLITTER_PORT') {
-            $closureSets[] = [$this->splitterPortClosureId($aId)];
-        }
-        if ($bType === 'SPLITTER_PORT') {
-            $closureSets[] = [$this->splitterPortClosureId($bId)];
-        }
-
-        $intersection = null;
-        foreach ($closureSets as $set) {
-            $set = array_values(array_filter($set, fn($id) => $id !== null));
-            if (!$set) {
-                throw ValidationException::withMessages([
-                    'a_id' => 'Assign the fiber to a box before splicing',
-                ]);
-            }
-            if ($intersection === null) {
-                $intersection = $set;
-                continue;
-            }
-            $intersection = array_values(array_intersect($intersection, $set));
-        }
-
-        if (!$intersection) {
-            throw ValidationException::withMessages([
-                'a_id' => 'Fibers and splitter ports must be in the same box',
-            ]);
-        }
     }
 
     private function assertUpstreamLineageConsistency(
@@ -354,23 +315,11 @@ class ConnectionController extends Controller
         string $bType,
         int $bId
     ): void {
-        if ($aType === 'FIBER' && $bType === 'FIBER') {
-            $this->assertFiberSpliceLineage($aId, $bId);
-            return;
-        }
-
-        if (
-            !(
-                ($aType === 'SPLITTER_PORT' && $bType === 'FIBER') ||
-                ($bType === 'SPLITTER_PORT' && $aType === 'FIBER')
-            )
-        ) {
-            return;
-        }
-
-        $splitterPortId = $aType === 'SPLITTER_PORT' ? $aId : $bId;
-        $fiberId = $aType === 'FIBER' ? $aId : $bId;
-        $this->assertSplitterFiberLineage($splitterPortId, $fiberId);
+        // Allow flexible field splicing/routing:
+        // any fiber core can connect to any other fiber/splitter core.
+        // Keep other safety checks (endpoint validity, duplicate links, box scope,
+        // and per-port capacity) enforced elsewhere.
+        return;
     }
 
     private function assertFiberSpliceLineage(int $fiberAId, int $fiberBId): void

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Support\Gis;
 use Illuminate\Support\Facades\DB;
 
 class MapController extends Controller
@@ -102,7 +103,6 @@ class MapController extends Controller
 
     public function features()
     {
-        $driver = DB::getDriverName();
         $closures = DB::table('closures')
             ->select('id', 'name', 'tower_id', 'manhole_id', 'building_id')
             ->get();
@@ -119,7 +119,7 @@ class MapController extends Controller
                 $buildingBoxes[$closure->building_id][] = $label;
             }
         }
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('sites')) {
             $sites = DB::select("SELECT id, name, type, description, ST_AsGeoJSON(geom)::json as geo FROM sites");
             $manholes = DB::select("SELECT id, name, description, ST_AsGeoJSON(geom)::json as geo FROM manholes");
             $towers = DB::select("SELECT id, name, description, ST_AsGeoJSON(geom)::json as geo FROM towers");

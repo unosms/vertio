@@ -40,8 +40,7 @@ class SiteController extends Controller
         $site->type = $data['type'] ?? 'SITE';
         $site->description = $data['description'] ?? null;
 
-        $driver = DB::getDriverName();
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('sites')) {
             // SRID 4326 (WGS84), store as PostGIS geometry(Point,4326)
             $site->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
         } else {
@@ -326,8 +325,7 @@ class SiteController extends Controller
         $lng = (float)$data['lng'];
         $lat = (float)$data['lat'];
 
-        $driver = DB::getDriverName();
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('sites')) {
             $site->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
         } else {
             $site->lng = $lng;

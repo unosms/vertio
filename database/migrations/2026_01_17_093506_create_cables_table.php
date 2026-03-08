@@ -9,8 +9,10 @@ return new class extends Migration {
     public function up(): void
     {
         $driver = DB::getDriverName();
+        $useGeom = $driver === 'pgsql'
+            && DB::table('pg_extension')->where('extname', 'postgis')->exists();
 
-        Schema::create('cables', function (Blueprint $table) use ($driver) {
+        Schema::create('cables', function (Blueprint $table) use ($useGeom) {
             $table->id();
             $table->string('name');
             $table->unsignedInteger('fiber_count');
@@ -23,12 +25,12 @@ return new class extends Migration {
 
             $table->timestamps();
 
-            if ($driver !== 'pgsql') {
+            if (!$useGeom) {
                 $table->text('route');
             }
         });
 
-        if ($driver === 'pgsql') {
+        if ($useGeom) {
             DB::statement("ALTER TABLE cables ADD COLUMN geom geometry(LineString, 4326) NOT NULL");
             DB::statement("CREATE INDEX cables_geom_idx ON cables USING GIST (geom)");
         }

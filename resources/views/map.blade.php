@@ -2932,6 +2932,26 @@
       color: var(--muted);
       font-size: 11px;
     }
+    .cabinet-flow-order {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .cabinet-flow-order__label {
+      font-size: 10px;
+      letter-spacing: 0.45px;
+      text-transform: uppercase;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .cabinet-flow-order__arrow {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      line-height: 1;
+    }
     .cabinet-assistant__reason {
       color: #b45309;
       font-size: 11px;

@@ -75,7 +75,6 @@ class CableProvisioner
         }
 
         return DB::transaction(function () use ($payload, $route, $fiberCount, $tubeCount, $customTubes) {
-            $driver = DB::getDriverName();
             $cable = new Cable();
             $cable->name = $payload['name'];
             $cable->fiber_count = $fiberCount;
@@ -88,7 +87,7 @@ class CableProvisioner
             $cable->a_id = $payload['a']['id'];
             $cable->b_type = $payload['b']['type'];
             $cable->b_id = $payload['b']['id'];
-            if ($driver === 'pgsql') {
+            if (Gis::usesGeomColumn('cables')) {
                 $cable->geom = DB::raw("ST_GeomFromText('" . Gis::lineStringWkt($route) . "', 4326)");
             } else {
                 $cable->route = json_encode($route, JSON_PRESERVE_ZERO_FRACTION);

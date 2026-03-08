@@ -19,6 +19,10 @@
 /storage/*.key
 /storage/pail
 /vendor
+postgis-bundle-pg16-3.6.1x64/
+postgis-bundle-pg16-3.6.1x64.zip
+postgis-bundle-pg16-3.6.1x64.full.zip
+postgis-bundle-pg16x64-setup-3.6.1-1.exe
 Homestead.json
 Homestead.yaml
 Thumbs.db

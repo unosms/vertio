@@ -369,8 +369,7 @@ class ManholeController extends Controller
             ? $providedName
             : AssetName::nextUniqueForTable('manholes', 'MAN');
         $m->description = $data['description'] ?? null;
-        $driver = DB::getDriverName();
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('manholes')) {
             $m->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
         } else {
             $m->lng = $lng;
@@ -406,8 +405,7 @@ class ManholeController extends Controller
         $lng = (float)$data['lng'];
         $lat = (float)$data['lat'];
 
-        $driver = DB::getDriverName();
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('manholes')) {
             $manhole->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
         } else {
             $manhole->lng = $lng;

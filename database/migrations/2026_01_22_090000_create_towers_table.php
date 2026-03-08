@@ -9,19 +9,21 @@ return new class extends Migration {
     public function up(): void
     {
         $driver = DB::getDriverName();
+        $useGeom = $driver === 'pgsql'
+            && DB::table('pg_extension')->where('extname', 'postgis')->exists();
 
-        Schema::create('towers', function (Blueprint $table) use ($driver) {
+        Schema::create('towers', function (Blueprint $table) use ($useGeom) {
             $table->id();
             $table->string('name')->nullable();
             $table->timestamps();
 
-            if ($driver !== 'pgsql') {
+            if (!$useGeom) {
                 $table->double('lng');
                 $table->double('lat');
             }
         });
 
-        if ($driver === 'pgsql') {
+        if ($useGeom) {
             DB::statement("ALTER TABLE towers ADD COLUMN geom geometry(Point, 4326) NOT NULL");
             DB::statement("CREATE INDEX towers_geom_idx ON towers USING GIST (geom)");
         }

@@ -3785,6 +3785,55 @@ function getExistingCableNames() {
         .filter((name) => name);
 }
 
+function getAttachedCablesForAsset(kind, id) {
+    const assetType = String(kind || "").trim().toUpperCase();
+    const assetId = Number(id);
+    if (!assetType || !Number.isFinite(assetId) || assetId < 1) {
+        return [];
+    }
+    const features = mapFeatureData?.cables?.features || [];
+    const seenIds = new Set();
+    return features
+        .map((feature) => feature?.properties || null)
+        .filter((props) => props && Number.isFinite(Number(props.id)))
+        .filter((props) => {
+            const aType = String(props.a_type || "").toUpperCase();
+            const bType = String(props.b_type || "").toUpperCase();
+            const aId = Number(props.a_id);
+            const bId = Number(props.b_id);
+            return (
+                (aType === assetType && aId === assetId) ||
+                (bType === assetType && bId === assetId)
+            );
+        })
+        .map((props) => {
+            const cableId = Number(props.id);
+            const cableName = String(props.name || "").trim();
+            return {
+                id: cableId,
+                name: cableName || formatCableFallbackName(cableId),
+            };
+        })
+        .filter((cable) => {
+            if (!Number.isFinite(cable.id) || cable.id < 1) {
+                return false;
+            }
+            if (seenIds.has(cable.id)) {
+                return false;
+            }
+            seenIds.add(cable.id);
+            return true;
+        })
+        .sort((a, b) => {
+            const aName = String(a?.name || "").trim();
+            const bName = String(b?.name || "").trim();
+            if (aName && bName) {
+                return aName.localeCompare(bName);
+            }
+            return Number(a?.id || 0) - Number(b?.id || 0);
+        });
+}
+
 function buildCableArrowCache() {
     const features = mapFeatureData?.cables?.features || [];
     const cache = [];
@@ -4586,6 +4635,19 @@ function isFiberSplitAtCurrentAsset(id) {
     );
 }
 
+function isFiberLinkedToLocalSplitterPort(id) {
+    const fiberId = Number(id);
+    if (!Number.isFinite(fiberId) || fiberId <= 0) {
+        return false;
+    }
+    return getFiberConnections(fiberId).some((conn) => {
+        if (String(conn?.otherType || "").trim().toUpperCase() !== "SPLITTER_PORT") {
+            return false;
+        }
+        return !!findSplitterPortContextByPortId(Number(conn?.otherId));
+    });
+}
+
 function countOdfConnections(connections) {
     return (connections || []).filter(
         (conn) => conn.otherType === "ODF_PORT",
@@ -4608,8 +4670,7 @@ function canSelectEndpoint(type, id) {
         return getConnectionsForPort(type, id).length < 2;
     }
     if (type === "FIBER") {
-        const connections = getFiberConnections(id);
-        return connections.length < 2;
+        return true;
     }
     return !isPortConnected(type, id);
 }
@@ -4621,10 +4682,7 @@ function canAcceptConnection(type, id, otherType) {
     }
     if (type === "FIBER") {
         if (!otherType) {
-            return connections.length < 2;
-        }
-        if (connections.length >= 2) {
-            return false;
+            return true;
         }
         if (otherType === "ODF_PORT") {
             return countOdfConnections(connections) === 0;
@@ -4945,26 +5003,27 @@ function getAutoAssignFiberTarget(a, b) {
 }
 
 function canAutoAssignFiber(a, b) {
-    return Boolean(getAutoAssignFiberTarget(a, b));
+    if (getAutoAssignFiberTarget(a, b)) {
+        return true;
+    }
+
+    const aType = String(a?.type || "").toUpperCase();
+    const bType = String(b?.type || "").toUpperCase();
+    const bothUnassignedFibers =
+        aType === "FIBER" &&
+        bType === "FIBER" &&
+        !Number.isFinite(Number(a?.closureId)) &&
+        !Number.isFinite(Number(b?.closureId));
+    if (!bothUnassignedFibers) {
+        return false;
+    }
+
+    return (getCabinetClosures() || []).length > 0;
 }
 
 async function ensureFiberAssignmentForConnection(a, b) {
     if (a?.type === "FIBER" && b?.type === "FIBER") {
-        const existingClosureId = a.closureId || b.closureId || null;
-        if (existingClosureId) {
-            const rule = getClosureRuleById(existingClosureId);
-            if (!rule.allowSplice) {
-                await showAlert(
-                    `${rule.name} (${rule.label}) does not allow fiber splicing. Use FSSB or FCSB.`,
-                    {
-                        title: "Splicing blocked",
-                        tone: "danger",
-                        confirmText: "OK",
-                    },
-                );
-                return { proceed: false, skipConfirm: false, reload: false };
-            }
-        }
+        return { proceed: true, skipConfirm: false, reload: false };
     }
 
     const target = getAutoAssignFiberTarget(a, b);
@@ -4979,18 +5038,7 @@ async function ensureFiberAssignmentForConnection(a, b) {
                 });
                 return { proceed: false, skipConfirm: false, reload: false };
             }
-            const spliceClosures = closures.filter(
-                (closure) => getClosureTypeInfo(closure.type).allowSplice,
-            );
-            if (!spliceClosures.length) {
-                await showAlert("Add an FSSB or FCSB box to splice fibers.", {
-                    title: "No splice boxes",
-                    tone: "danger",
-                    confirmText: "OK",
-                });
-                return { proceed: false, skipConfirm: false, reload: false };
-            }
-            const closureId = await promptClosureSelection(spliceClosures);
+            const closureId = await promptClosureSelection(closures);
             if (!closureId) {
                 return { proceed: false, skipConfirm: false, reload: false };
             }
@@ -5063,50 +5111,6 @@ async function reloadCabinetAfterAssignment() {
 }
 
 function getFiberConnectionScopeError(a, b) {
-    if (!a || !b || !a.type || !b.type) {
-        return null;
-    }
-    const aType = a.type;
-    const bType = b.type;
-    const hasFiber = aType === "FIBER" || bType === "FIBER";
-    if (!hasFiber) {
-        return null;
-    }
-
-    const isFiberOdf =
-        (aType === "FIBER" && bType === "ODF_PORT") ||
-        (bType === "FIBER" && aType === "ODF_PORT");
-    const isFiberOlt =
-        (aType === "FIBER" && bType === "OLT_PORT") ||
-        (bType === "FIBER" && aType === "OLT_PORT");
-    const isFiberOnu =
-        (aType === "FIBER" && bType === "ONU_PORT") ||
-        (bType === "FIBER" && aType === "ONU_PORT");
-    if (isFiberOdf || isFiberOlt || isFiberOnu) {
-        return null;
-    }
-
-    const isSplicePair =
-        (aType === "FIBER" && (bType === "FIBER" || bType === "SPLITTER_PORT")) ||
-        (bType === "FIBER" && (aType === "FIBER" || aType === "SPLITTER_PORT"));
-    if (!isSplicePair) {
-        return null;
-    }
-
-    const closureIds = [];
-    if (aType === "FIBER" || aType === "SPLITTER_PORT") {
-        closureIds.push(a.closureId ?? null);
-    }
-    if (bType === "FIBER" || bType === "SPLITTER_PORT") {
-        closureIds.push(b.closureId ?? null);
-    }
-    if (closureIds.some((id) => !id)) {
-        return "Assign the fiber to a box before splicing.";
-    }
-    const unique = new Set(closureIds);
-    if (unique.size !== 1) {
-        return "Fibers and splitter ports must be in the same box.";
-    }
     return null;
 }
 
@@ -8105,25 +8109,7 @@ function renderFiberGroup(group, closureId, options = {}) {
 }
 
 function renderCableCabinetCard(cable, options = {}) {
-    const localClosureIds = new Set(
-        (getCabinetClosures() || [])
-            .map((closure) => Number(closure?.id))
-            .filter((id) => Number.isFinite(id) && id > 0),
-    );
     const fibers = (cable.fibers || [])
-        .filter((fiber) => {
-            const closureIds = getFiberClosureIds(fiber);
-            if (!closureIds.length) {
-                return true;
-            }
-            const assignedInLocalAsset = closureIds.some((id) =>
-                localClosureIds.has(Number(id)),
-            );
-            if (!assignedInLocalAsset) {
-                return true;
-            }
-            return isFiberSplitAtCurrentAsset(fiber.id);
-        })
         .map((fiber) => ({
             ...fiber,
             cable_id: cable.id,
@@ -9379,27 +9365,11 @@ function isAssistantEndpointAllowed(source, target) {
     if (scopeError && !canAutoAssignFiber(source, target)) {
         return false;
     }
-    if (
-        source.closureId &&
-        target.closureId &&
-        source.closureId !== target.closureId
-    ) {
-        return false;
-    }
     if (!canAcceptConnection(source.type, source.id, target.type)) {
         return false;
     }
     if (!canAcceptConnection(target.type, target.id, source.type)) {
         return false;
-    }
-    if (source.type === "FIBER" && target.type === "FIBER") {
-        const closureId = source.closureId || target.closureId;
-        if (closureId) {
-            const rule = getClosureRuleById(closureId);
-            if (!rule.allowSplice) {
-                return false;
-            }
-        }
     }
     return true;
 }
@@ -10046,19 +10016,37 @@ function renderCabinetModal(site) {
         : "cabinet-grid";
     const cableSection = cables.length
         ? renderCabinetSection(
-              "Cable Terminations",
+              "3) Cable Terminations",
               cables.length,
               cableCards,
               "cabinet-section--cable",
           )
         : "";
+    const flowSteps = [
+        '<span class="chip">1) OLT (Start)</span>',
+        '<span class="cabinet-flow-order__arrow" aria-hidden="true"><-</span>',
+        '<span class="chip">2) ODF</span>',
+    ];
+    if (cables.length) {
+        flowSteps.push(
+            '<span class="cabinet-flow-order__arrow" aria-hidden="true"><-</span>',
+        );
+        flowSteps.push('<span class="chip">3) Cable</span>');
+    }
+    const flowOrderHtml = `
+      <div class="cabinet-flow-order" aria-label="Order right to left: first OLT, then ODF, then cable">
+        <span class="cabinet-flow-order__label">Order (right to left):</span>
+        ${flowSteps.join("")}
+      </div>
+    `;
 
     const mainHtml = `
+      ${flowOrderHtml}
       <div class="${gridClass}">
         ${cableSection}
-        ${renderCabinetSection("ODF Cabinets", odfs.length, odfCards)}
+        ${renderCabinetSection("2) ODF Cabinets", odfs.length, odfCards)}
         ${renderCabinetSection(
-            "OLT Frames",
+            "1) OLT Frames (Start)",
             olts.length,
             oltCards,
             "cabinet-section--olt",
@@ -11059,6 +11047,50 @@ function renderCableFormMarkup(
               summaryText,
           )}</div></div>`
         : "";
+    const allowCreationMode = !!options.allowCreationMode;
+    const creationMode =
+        String(options.creationMode || "segment").trim().toLowerCase() ===
+        "peeled"
+            ? "peeled"
+            : "segment";
+    const sourceCables = Array.isArray(options.sourceCables)
+        ? options.sourceCables
+        : [];
+    const sourceCableOptions = sourceCables.length
+        ? sourceCables
+              .map(
+                  (cable) =>
+                      `<option value="${Number(cable.id)}">${escapeHtml(
+                          cable.name || formatCableFallbackName(cable.id),
+                      )}</option>`,
+              )
+              .join("")
+        : '<option value="">No existing cable found at start asset</option>';
+    const creationModeHtml = allowCreationMode
+        ? `
+            <div class="form-field">
+              <label class="form-label" for="cable-create-mode">Cable creation mode</label>
+              <select id="cable-create-mode">
+                <option value="segment"${
+                    creationMode === "segment" ? " selected" : ""
+                }>Segment (new cable name)</option>
+                <option value="peeled"${
+                    creationMode === "peeled" ? " selected" : ""
+                }>Peeled / split from existing cable (keep same name)</option>
+              </select>
+              <div class="form-hint">Choose peeled/split when only one or few cores are cut and spliced while keeping the same cable identity.</div>
+            </div>
+            <div class="form-field" id="cable-source-cable-wrap" style="${
+                creationMode === "peeled" ? "" : "display:none;"
+            }">
+              <label class="form-label" for="cable-source-cable">Source cable (same name)</label>
+              <select id="cable-source-cable">
+                ${sourceCableOptions}
+              </select>
+              <div class="form-hint">The new route keeps this selected cable name.</div>
+            </div>
+          `
+        : "";
 
     return `
       <div class="asset-form asset-form--modal">
@@ -11077,6 +11109,7 @@ function renderCableFormMarkup(
               <div>Points: ${pointCount}</div>
             </div>
             ${summaryHtml}
+            ${creationModeHtml}
             <div class="form-field">
               <label class="form-label" for="cable-name">Name<span class="form-required">*</span></label>
               <input id="cable-name" placeholder="CBL-001" value="${escapeHtml(defaultName)}" />
@@ -17414,37 +17447,6 @@ async function handleConnectClick(type, id, label, closureId = null) {
         updateConnectStatus("Connection cancelled.");
         return;
     }
-    if (
-        a.closureId &&
-        b.closureId &&
-        a.closureId !== b.closureId
-    ) {
-        await showAlert("Select endpoints from the same box.", {
-            title: "Different boxes",
-            tone: "danger",
-            confirmText: "OK",
-        });
-        clearPendingConnection();
-        updateConnectStatus("Connection cancelled.");
-        return;
-    }
-    if (a.type === "FIBER" && b.type === "FIBER") {
-        const closureId = a.closureId || b.closureId;
-        const rule = getClosureRuleById(closureId);
-        if (!rule.allowSplice) {
-            await showAlert(
-                `${rule.name} (${rule.label}) does not allow fiber splicing. Use FSSB or FCSB for splicing.`,
-                {
-                    title: "Splicing blocked",
-                    tone: "danger",
-                    confirmText: "OK",
-                },
-            );
-            clearPendingConnection();
-            updateConnectStatus("Connection cancelled.");
-            return;
-        }
-    }
     if (!canAcceptConnection(a.type, a.id, b.type)) {
         await showAlert("This port already has a connection.", {
             title: "Port busy",
@@ -17574,13 +17576,6 @@ function handlePortDragOver(event, node) {
     }
     const scopeError = getFiberConnectionScopeError(dragSource, target);
     if (scopeError && !canAutoAssignFiber(dragSource, target)) {
-        return;
-    }
-    if (
-        dragSource?.closureId &&
-        target.closureId &&
-        dragSource.closureId !== target.closureId
-    ) {
         return;
     }
     if (!canAcceptConnection(target.type, target.id, dragSource.type)) {
@@ -17900,6 +17895,11 @@ function cableForm() {
     const isTransition = !!pendingCableTransition;
     const transition = pendingCableTransition;
     const isJob = !!pendingCableJob;
+    const allowCreationMode = !isTransition && !isJob;
+    const sourceCablesForPeel = allowCreationMode
+        ? getAttachedCablesForAsset(cableStart?.kind, cableStart?.id)
+        : [];
+    const defaultCreationMode = "segment";
     const cableNameDefault = isJob
         ? pendingCableJob.name
         : getNextCableName(getExistingCableNames());
@@ -17925,6 +17925,9 @@ function cableForm() {
             cableRoute.length,
             {
                 summary: transitionSummary,
+                allowCreationMode,
+                creationMode: defaultCreationMode,
+                sourceCables: sourceCablesForPeel,
             },
         ),
         onClose: () => {
@@ -17936,11 +17939,64 @@ function cableForm() {
 
     const saveBtn = document.getElementById("cable-save");
     const cancelBtn = document.getElementById("cable-cancel");
+    const nameInput = document.getElementById("cable-name");
+    const createModeSelect = document.getElementById("cable-create-mode");
+    const sourceCableWrap = document.getElementById("cable-source-cable-wrap");
+    const sourceCableSelect = document.getElementById("cable-source-cable");
     const tubesInput = document.getElementById("cable-tubes");
     const coresInput = document.getElementById("cable-cores");
     const customToggle = document.getElementById("cable-custom-tubes");
     const tubeList = document.getElementById("cable-tube-list");
     const totalEl = document.getElementById("cable-fiber-total");
+    const getSelectedSourceCable = () => {
+        const selectedId = Number(sourceCableSelect?.value || "");
+        return (
+            sourceCablesForPeel.find(
+                (cable) => Number(cable.id) === selectedId,
+            ) || null
+        );
+    };
+    const applyCableCreationMode = () => {
+        if (!createModeSelect || !nameInput) {
+            return;
+        }
+        const mode =
+            String(createModeSelect.value || "segment")
+                .trim()
+                .toLowerCase() === "peeled"
+                ? "peeled"
+                : "segment";
+        if (sourceCableWrap) {
+            sourceCableWrap.style.display = mode === "peeled" ? "" : "none";
+        }
+        if (mode === "peeled") {
+            const sourceCable = getSelectedSourceCable();
+            const sourceName = sourceCable?.name || "";
+            nameInput.value = sourceName;
+            nameInput.readOnly = true;
+        } else {
+            nameInput.readOnly = false;
+            if (!nameInput.value.trim() || nameInput.dataset.cableMode === "peeled") {
+                nameInput.value = getNextCableName(getExistingCableNames());
+            }
+        }
+        nameInput.dataset.cableMode = mode;
+    };
+    if (createModeSelect && !sourceCablesForPeel.length) {
+        const peeledOption = createModeSelect.querySelector(
+            'option[value="peeled"]',
+        );
+        if (peeledOption) {
+            peeledOption.disabled = true;
+        }
+        if (
+            String(createModeSelect.value || "")
+                .trim()
+                .toLowerCase() === "peeled"
+        ) {
+            createModeSelect.value = "segment";
+        }
+    }
     initCustomList({
         toggleId: "cable-custom-tubes",
         wrapId: "cable-tubes-custom",
@@ -18011,6 +18067,13 @@ function cableForm() {
             coresInput.value = String(defaultDestCoreCount);
         }
     }
+    if (createModeSelect) {
+        createModeSelect.onchange = () => applyCableCreationMode();
+    }
+    if (sourceCableSelect) {
+        sourceCableSelect.onchange = () => applyCableCreationMode();
+    }
+    applyCableCreationMode();
 
     const readCustomTotals = () => {
         if (!tubeList) {
@@ -18235,12 +18298,47 @@ function cableForm() {
                 }
             }
 
-            const nameInput = document.getElementById("cable-name");
+            const creationMode =
+                String(createModeSelect?.value || "segment")
+                    .trim()
+                    .toLowerCase() === "peeled"
+                    ? "peeled"
+                    : "segment";
+            const selectedSourceCable =
+                creationMode === "peeled" ? getSelectedSourceCable() : null;
+            if (creationMode === "peeled" && !selectedSourceCable) {
+                await showAlert(
+                    "Select the existing cable to keep its same name.",
+                    {
+                        title: "Source cable required",
+                        tone: "danger",
+                        confirmText: "OK",
+                    },
+                );
+                return;
+            }
             const nameValue = nameInput?.value?.trim();
-            const name = nameValue || cableNameDefault;
+            const segmentDefaultName = getNextCableName(getExistingCableNames());
+            const name =
+                creationMode === "peeled"
+                    ? String(selectedSourceCable?.name || "").trim()
+                    : nameValue || segmentDefaultName;
+            if (!name) {
+                await showAlert("Cable name is required.", {
+                    title: "Invalid cable data",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return;
+            }
 
             const created = await api("/api/cables", "POST", {
                 name,
+                creation_mode: creationMode,
+                source_cable_id:
+                    creationMode === "peeled"
+                        ? Number(selectedSourceCable?.id || 0)
+                        : undefined,
                 fiber_count: fiberCount,
                 tube_count: tubeCount,
                 tubes: tubePayload || undefined,

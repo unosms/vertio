@@ -372,8 +372,7 @@ class BuildingController extends Controller
             : AssetName::nextUniqueForTable('buildings', 'BLD');
         $b->customers_count = (int)$data['customers_count'];
         $b->description = $data['description'] ?? null;
-        $driver = DB::getDriverName();
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('buildings')) {
             $b->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
         } else {
             $b->lng = $lng;
@@ -413,8 +412,7 @@ class BuildingController extends Controller
         $lng = (float)$data['lng'];
         $lat = (float)$data['lat'];
 
-        $driver = DB::getDriverName();
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('buildings')) {
             $building->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
         } else {
             $building->lng = $lng;

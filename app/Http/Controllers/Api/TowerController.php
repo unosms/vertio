@@ -649,8 +649,7 @@ class TowerController extends Controller
             ? $providedName
             : AssetName::nextUniqueForTable('towers', 'TWR');
         $tower->description = $data['description'] ?? null;
-        $driver = DB::getDriverName();
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('towers')) {
             $tower->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
         } else {
             $tower->lng = $lng;
@@ -686,8 +685,7 @@ class TowerController extends Controller
         $lng = (float)$data['lng'];
         $lat = (float)$data['lat'];
 
-        $driver = DB::getDriverName();
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('towers')) {
             $tower->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt($lng, $lat) . "', 4326)");
         } else {
             $tower->lng = $lng;

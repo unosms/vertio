@@ -13,6 +13,7 @@ use App\Models\Splitter;
 use App\Models\SplitterPort;
 use App\Models\Tower;
 use App\Services\TraceService;
+use App\Support\Gis;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -959,7 +960,7 @@ class TraceController extends Controller
 
         $features = [];
         $driver = DB::getDriverName();
-        if ($driver === 'pgsql') {
+        if ($driver === 'pgsql' && Gis::usesGeomColumn('sites')) {
             $rows = DB::table('cables')
                 ->select('id', DB::raw('ST_AsGeoJSON(geom)::json as geo'))
                 ->whereIn('id', $cableIds)
@@ -1048,7 +1049,7 @@ class TraceController extends Controller
             ->leftJoin('buildings', 'buildings.id', '=', 'closures.building_id')
             ->where('closures.id', $id);
 
-        if ($driver === 'pgsql') {
+        if ($driver === 'pgsql' && Gis::usesGeomColumn('sites')) {
             $row = $query
                 ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom, buildings.geom))::json as geo"))
                 ->first();
@@ -1079,7 +1080,7 @@ class TraceController extends Controller
             ->leftJoin('buildings', 'buildings.id', '=', 'closures.building_id')
             ->where('splitters.id', $id);
 
-        if ($driver === 'pgsql') {
+        if ($driver === 'pgsql' && Gis::usesGeomColumn('sites')) {
             $row = $query
                 ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom, buildings.geom))::json as geo"))
                 ->first();
@@ -1134,7 +1135,7 @@ class TraceController extends Controller
             ->leftJoin('buildings', 'buildings.id', '=', 'closures.building_id')
             ->where('splitter_ports.id', $id);
 
-        if ($driver === 'pgsql') {
+        if ($driver === 'pgsql' && Gis::usesGeomColumn('sites')) {
             $row = $query
                 ->select(DB::raw("ST_AsGeoJSON(COALESCE(manholes.geom, towers.geom, buildings.geom))::json as geo"))
                 ->first();
@@ -1177,7 +1178,7 @@ class TraceController extends Controller
 
     private function pointGeometryFromJoin($query, string $table, string $driver): ?array
     {
-        if ($driver === 'pgsql') {
+        if ($driver === 'pgsql' && Gis::usesGeomColumn('sites')) {
             $row = $query
                 ->select(DB::raw("ST_AsGeoJSON({$table}.geom)::json as geo"))
                 ->first();
@@ -1196,7 +1197,7 @@ class TraceController extends Controller
     private function cableGeometry(int $id): ?array
     {
         $driver = DB::getDriverName();
-        if ($driver === 'pgsql') {
+        if ($driver === 'pgsql' && Gis::usesGeomColumn('sites')) {
             $row = DB::table('cables')
                 ->select(DB::raw('ST_AsGeoJSON(geom)::json as geo'))
                 ->where('id', $id)

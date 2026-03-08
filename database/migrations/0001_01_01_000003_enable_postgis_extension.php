@@ -10,6 +10,19 @@ return new class extends Migration {
             return;
         }
 
+        $available = false;
+        try {
+            $available = DB::table('pg_available_extensions')
+                ->where('name', 'postgis')
+                ->exists();
+        } catch (\Throwable) {
+            $available = false;
+        }
+
+        if (!$available) {
+            return;
+        }
+
         // Geometry columns and ST_* functions used by this app require PostGIS.
         DB::statement('CREATE EXTENSION IF NOT EXISTS postgis');
     }

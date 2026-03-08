@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Support\Gis;
 use Illuminate\Support\Facades\DB;
 
 class ClosureController extends Controller
@@ -37,9 +38,7 @@ class ClosureController extends Controller
 
     public function index()
     {
-        $driver = DB::getDriverName();
-
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('buildings')) {
             $rows = DB::select("
                 SELECT
                     c.id,

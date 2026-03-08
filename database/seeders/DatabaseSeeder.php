@@ -52,12 +52,10 @@ class DatabaseSeeder extends Seeder
             return;
         }
 
-        $driver = DB::getDriverName();
-
         $site = new Site();
         $site->name = 'Central Site';
         $site->type = 'SITE';
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('sites')) {
             $site->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.84, 34.43) . "', 4326)");
         } else {
             $site->lng = 35.84;
@@ -68,7 +66,7 @@ class DatabaseSeeder extends Seeder
         $pop = new Site();
         $pop->name = 'City POP';
         $pop->type = 'POP';
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('sites')) {
             $pop->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.845, 34.435) . "', 4326)");
         } else {
             $pop->lng = 35.845;
@@ -78,7 +76,7 @@ class DatabaseSeeder extends Seeder
 
         $manhole = new Manhole();
         $manhole->name = 'MH-1';
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('manholes')) {
             $manhole->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.842, 34.432) . "', 4326)");
         } else {
             $manhole->lng = 35.842;
@@ -89,7 +87,7 @@ class DatabaseSeeder extends Seeder
         $building = new Building();
         $building->name = 'Building A';
         $building->customers_count = 24;
-        if ($driver === 'pgsql') {
+        if (Gis::usesGeomColumn('buildings')) {
             $building->geom = DB::raw("ST_GeomFromText('" . Gis::pointWkt(35.838, 34.428) . "', 4326)");
         } else {
             $building->lng = 35.838;
