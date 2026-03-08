@@ -32,19 +32,29 @@ class ManholeClosureController extends Controller
 
     public function destroy(ManholeClosure $closure)
     {
-        $portIds = DB::table('splitter_ports')
-            ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
-            ->where('splitters.closure_id', $closure->id)
-            ->pluck('splitter_ports.id')
-            ->all();
+        DB::transaction(function () use ($closure) {
+            $portIds = DB::table('splitter_ports')
+                ->join('splitters', 'splitters.id', '=', 'splitter_ports.splitter_id')
+                ->where('splitters.closure_id', $closure->id)
+                ->pluck('splitter_ports.id')
+                ->all();
+            Connection::deleteForTypeIds('SPLITTER_PORT', $portIds);
 
-        Connection::deleteForTypeIds('SPLITTER_PORT', $portIds);
-        $fiberIds = DB::table('closure_fibers')
-            ->where('closure_id', $closure->id)
-            ->pluck('fiber_id')
-            ->all();
-        Connection::deleteForTypeIds('FIBER', $fiberIds);
-        $closure->delete();
+            $fiberIds = DB::table('closure_fibers')
+                ->where('closure_id', $closure->id)
+                ->pluck('fiber_id')
+                ->all();
+            Connection::deleteForTypeIds('FIBER', $fiberIds);
+
+            $boxPortIds = DB::table('box_ports')
+                ->where('closure_id', $closure->id)
+                ->pluck('id')
+                ->all();
+            Connection::deleteForTypeIds('BOX_PORT', $boxPortIds);
+
+            Connection::deleteForTypeIds('CLOSURE', [$closure->id]);
+            $closure->delete();
+        });
 
         return response()->json(['ok' => true]);
     }

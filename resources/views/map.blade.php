@@ -1664,6 +1664,27 @@
       gap: 10px;
     }
     .odf-grid { display:grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap:12px 10px; }
+    .odf-grid--splitter {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      align-items: flex-start;
+      gap: 16px 14px;
+      padding: 2px 4px 14px;
+      min-height: 54px;
+    }
+    .odf-grid--splitter .port--splitter {
+      width: 38px;
+      height: 38px;
+      border-radius: 14px;
+    }
+    .odf-grid--splitter .port--splitter::before {
+      width: 18px;
+      height: 18px;
+    }
+    .odf-grid--splitter .port--splitter.port--has-power {
+      margin-bottom: 16px;
+    }
     .odf-tray { margin: 10px 0 14px; }
     .odf-tray-title { font-size:12px; color:#374151; margin-bottom:8px; }
     .panel-actions {
@@ -2882,6 +2903,20 @@
       padding: 10px 12px;
       margin-bottom: 14px;
     }
+    .cabinet-hint__actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+    }
+    .cabinet-hint__actions .btn {
+      margin: 0;
+      width: auto;
+    }
+    .cabinet-hint__note {
+      color: var(--muted);
+      font-size: 11px;
+    }
     .cabinet-context-bar {
       position: sticky;
       top: 0;
@@ -3032,6 +3067,42 @@
     }
     .cabinet-section--cable {
       background: rgba(14, 116, 144, 0.08);
+    }
+    .cabinet-section--layers .cabinet-section__body {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      align-items: stretch;
+    }
+    .cabinet-layer-column {
+      min-height: 120px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      border: 1px dashed transparent;
+      border-radius: 14px;
+      padding: 2px;
+      transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+    }
+    .cabinet-layer-column.is-layer-drop-over {
+      border-color: rgba(37, 99, 235, 0.5);
+      background: rgba(37, 99, 235, 0.06);
+      box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.2);
+    }
+    .cabinet-section--layers .cabinet-section__body > .small {
+      display: block;
+      grid-column: 1 / -1;
+      width: 100%;
+      margin: 0 0 12px;
+      break-inside: avoid;
+    }
+    .cabinet-section--layers .cabinet-card .cabinet-card__head {
+      cursor: grab;
+    }
+    .cabinet-section--layers .cabinet-card {
+      width: 100%;
+      margin: 0;
     }
     .cabinet-section__head {
       display: flex;
@@ -3582,6 +3653,30 @@
     .cabinet-fiber-group--cable {
       background: var(--surface);
     }
+    .cabinet-fiber-group.is-tube-splice-source {
+      border-color: rgba(37, 99, 235, 0.62);
+      box-shadow: inset 4px 0 0 var(--tube-color),
+        inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+        0 0 0 2px rgba(37, 99, 235, 0.2);
+    }
+    .cabinet-fiber-group.is-tube-splice-drop {
+      border-color: rgba(16, 185, 129, 0.7);
+      box-shadow: inset 4px 0 0 var(--tube-color),
+        inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+        0 0 0 2px rgba(16, 185, 129, 0.2);
+    }
+    .tube-splice-drag-handle {
+      min-width: 34px;
+      height: 30px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      cursor: grab;
+      user-select: none;
+    }
+    .tube-splice-drag-handle:active {
+      cursor: grabbing;
+    }
     .fiber-grid {
       grid-template-columns: repeat(auto-fit, minmax(34px, 1fr));
       gap: 10px;
@@ -3682,6 +3777,12 @@
         justify-content: flex-start;
       }
       .cabinet-grid { grid-template-columns: 1fr; }
+      .cabinet-section--layers .cabinet-section__body {
+        grid-template-columns: 1fr;
+      }
+      .cabinet-layer-column {
+        min-height: 0;
+      }
       .cabinet-closure__sections { grid-template-columns: 1fr; }
       .closure-core-row { grid-template-columns: 1fr; }
       .closure-core-row__port {
@@ -5526,6 +5627,14 @@
     @media (max-width: 640px) {
       .tool-grid { grid-template-columns: 1fr; }
       .odf-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .odf-grid--splitter {
+        gap: 12px 10px;
+        padding: 2px 2px 10px;
+      }
+      .odf-grid--splitter .port--splitter {
+        width: 34px;
+        height: 34px;
+      }
       .map-planner {
         top: auto;
         bottom: 12px;

@@ -67,6 +67,7 @@ class CableController extends Controller
             'name' => $cable->name,
             'fiber_count' => $cable->fiber_count,
             'tube_count' => $cable->tube_count,
+            'cable_type' => $cable->cable_type,
             'a_type' => $cable->a_type,
             'a_id' => $cable->a_id,
             'b_type' => $cable->b_type,
@@ -150,6 +151,7 @@ class CableController extends Controller
         }
 
         $creationMode = strtolower((string) ($data['creation_mode'] ?? 'segment'));
+        $sourceCable = null;
         if ($creationMode === 'peeled') {
             $sourceCableId = (int) ($data['source_cable_id'] ?? 0);
             if ($sourceCableId < 1) {
@@ -158,7 +160,14 @@ class CableController extends Controller
                 ]);
             }
 
-            $sourceCable = Cable::query()->find($sourceCableId);
+            $sourceCable = Cable::query()
+                ->whereKey($sourceCableId)
+                ->with([
+                    'tubes' => fn($query) => $query
+                        ->orderBy('tube_no')
+                        ->withCount('fibers'),
+                ])
+                ->first();
             if (!$sourceCable) {
                 throw ValidationException::withMessages([
                     'source_cable_id' => 'Selected source cable was not found.',
@@ -184,16 +193,163 @@ class CableController extends Controller
 
             $sourceName = trim((string) $sourceCable->name);
             $data['name'] = $sourceName !== '' ? $sourceName : ('CBL-' . $sourceCable->id);
+            $sourceTubes = $sourceCable->tubes ?? collect();
+            $tubeLayout = $sourceTubes
+                ->map(fn($tube) => [
+                    'tube_no' => (int) $tube->tube_no,
+                    'cores' => (int) ($tube->fibers_count ?? 0),
+                ])
+                ->filter(fn($tube) => $tube['tube_no'] > 0 && $tube['cores'] > 0)
+                ->values()
+                ->all();
+            if (!$tubeLayout) {
+                throw ValidationException::withMessages([
+                    'source_cable_id' => 'Selected source cable has no valid tube/core layout.',
+                ]);
+            }
+            $data['tubes'] = $tubeLayout;
+            $data['tube_count'] = count($tubeLayout);
+            $data['fiber_count'] = array_sum(
+                array_map(fn($tube) => (int) $tube['cores'], $tubeLayout),
+            );
         } else {
             $providedName = trim((string) ($data['name'] ?? ''));
             $data['name'] = $providedName !== ''
                 ? $providedName
                 : AssetName::nextUniqueForTable('cables', 'CBL');
         }
+        $data['cable_type'] = $creationMode;
 
         $cable = $prov->createCable($data, $data['route']);
+        if ($creationMode === 'peeled' && $sourceCable) {
+            $this->autoSplicePeeledCableFibers($sourceCable, $cable);
+        }
 
         return response()->json(['id' => $cable->id], 201);
+    }
+
+    private function autoSplicePeeledCableFibers(Cable $sourceCable, Cable $newCable): void
+    {
+        $source = Cable::query()
+            ->whereKey($sourceCable->id)
+            ->with([
+                'fibers' => fn($query) => $query->orderBy('fiber_no')->with('tube'),
+            ])
+            ->first();
+        $created = Cable::query()
+            ->whereKey($newCable->id)
+            ->with([
+                'fibers' => fn($query) => $query->orderBy('fiber_no')->with('tube'),
+            ])
+            ->first();
+        if (!$source || !$created) {
+            return;
+        }
+
+        $sourceBySlot = $this->fiberSlotMapByTubeCore($source);
+        $destBySlot = $this->fiberSlotMapByTubeCore($created);
+        if (!$sourceBySlot || !$destBySlot) {
+            return;
+        }
+
+        $sourceName = trim((string) $source->name) ?: ('CBL-' . $source->id);
+        $createdName = trim((string) $created->name) ?: ('CBL-' . $created->id);
+        $note = 'Peeled splice: ' . $sourceName . ' -> ' . $createdName;
+
+        DB::transaction(function () use ($sourceBySlot, $destBySlot, $note) {
+            foreach ($sourceBySlot as $slotKey => $sourceFiber) {
+                $destFiber = $destBySlot[$slotKey] ?? null;
+                if (!$destFiber) {
+                    continue;
+                }
+                $sourceFiberId = (int) ($sourceFiber->id ?? 0);
+                $destFiberId = (int) ($destFiber->id ?? 0);
+                if (
+                    $sourceFiberId <= 0 ||
+                    $destFiberId <= 0 ||
+                    $sourceFiberId === $destFiberId
+                ) {
+                    continue;
+                }
+
+                $aId = min($sourceFiberId, $destFiberId);
+                $bId = max($sourceFiberId, $destFiberId);
+                $exists = Connection::query()
+                    ->where('a_type', 'FIBER')
+                    ->where('a_id', $aId)
+                    ->where('b_type', 'FIBER')
+                    ->where('b_id', $bId)
+                    ->exists();
+                if ($exists) {
+                    continue;
+                }
+
+                Connection::query()->create([
+                    'a_type' => 'FIBER',
+                    'a_id' => $aId,
+                    'b_type' => 'FIBER',
+                    'b_id' => $bId,
+                    'note' => $note,
+                    'color' => $this->fiberColorToHex($sourceFiber->color ?? null),
+                ]);
+            }
+        });
+    }
+
+    private function fiberSlotMapByTubeCore(Cable $cable): array
+    {
+        $grouped = [];
+        foreach ($cable->fibers ?? [] as $fiber) {
+            $tubeNo = (int) ($fiber->tube?->tube_no ?? 0);
+            if ($tubeNo < 1) {
+                continue;
+            }
+            if (!isset($grouped[$tubeNo])) {
+                $grouped[$tubeNo] = [];
+            }
+            $grouped[$tubeNo][] = $fiber;
+        }
+        if (!$grouped) {
+            return [];
+        }
+
+        ksort($grouped, SORT_NUMERIC);
+        $slots = [];
+        foreach ($grouped as $tubeNo => $fibers) {
+            usort(
+                $fibers,
+                fn($a, $b) => (int) ($a->fiber_no ?? 0) <=> (int) ($b->fiber_no ?? 0),
+            );
+            foreach (array_values($fibers) as $index => $fiber) {
+                $coreNo = $index + 1;
+                $slots[$tubeNo . ':' . $coreNo] = $fiber;
+            }
+        }
+
+        return $slots;
+    }
+
+    private function fiberColorToHex($color): ?string
+    {
+        $normalized = strtolower(trim((string) $color));
+        if ($normalized === '') {
+            return null;
+        }
+        $map = [
+            'blue' => '#2563eb',
+            'orange' => '#f97316',
+            'green' => '#22c55e',
+            'brown' => '#92400e',
+            'slate' => '#64748b',
+            'white' => '#f8fafc',
+            'red' => '#ef4444',
+            'black' => '#111827',
+            'yellow' => '#facc15',
+            'violet' => '#8b5cf6',
+            'rose' => '#f43f5e',
+            'aqua' => '#06b6d4',
+        ];
+        return $map[$normalized] ?? '#38bdf8';
     }
 
     public function extend(Request $request, Cable $cable)

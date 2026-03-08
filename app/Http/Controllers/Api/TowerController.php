@@ -327,6 +327,7 @@ class TowerController extends Controller
                     'name' => $cable->name,
                     'fiber_count' => $cable->fiber_count,
                     'tube_count' => $cable->tube_count,
+                    'cable_type' => $cable->cable_type,
                     'a_type' => $cable->a_type,
                     'a_id' => $cable->a_id,
                     'b_type' => $cable->b_type,

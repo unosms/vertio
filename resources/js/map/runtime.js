@@ -140,7 +140,10 @@ let cabinetWireScopeReady = false;
 let cabinetWireObserver = null;
 let cabinetPointer = null;
 let cabinetSortDrag = null;
+let cabinetLayerDropParent = null;
 let lastPointerDown = null;
+let tubeSpliceDrag = null;
+let tubeSpliceDropTarget = null;
 let cabinetAssistantSourceKey = "";
 let cabinetAssistantTargetKey = "";
 let cabinetAssistantFilter = "";
@@ -5278,6 +5281,16 @@ function setCabinetSortActive(active) {
     document.body.classList.toggle("cabinet-sort-active", !!active);
 }
 
+function setCabinetLayerDropParent(parent) {
+    if (cabinetLayerDropParent && cabinetLayerDropParent !== parent) {
+        cabinetLayerDropParent.classList.remove("is-layer-drop-over");
+    }
+    cabinetLayerDropParent = parent || null;
+    if (cabinetLayerDropParent) {
+        cabinetLayerDropParent.classList.add("is-layer-drop-over");
+    }
+}
+
 function readCabinetConnectSidebarState() {
     try {
         const raw = window.localStorage?.getItem(
@@ -5912,6 +5925,23 @@ async function persistCabinetSortOrder(dragState) {
         dragState.type === "odf-tray" || dragState.type === "olt-board";
     if (!usesApi) {
         storeCabinetSortOrder(dragState.type, dragState.group, nextIds);
+        if (
+            dragState.type === "asset-layer" &&
+            dragState.originGroup &&
+            dragState.originGroup !== dragState.group &&
+            dragState.originParent
+        ) {
+            const originIds = Array.from(
+                dragState.originParent.querySelectorAll(
+                    `[data-sort-group="${dragState.originGroup}"]`,
+                ),
+            ).map((item) => item.dataset.sortId);
+            storeCabinetSortOrder(
+                dragState.type,
+                dragState.originGroup,
+                originIds,
+            );
+        }
         return;
     }
 
@@ -5962,6 +5992,9 @@ function handleCabinetSortDragStart(event, item) {
         type: sortType,
         group: sortGroup,
         parent: item.parentElement,
+        originGroup: sortGroup,
+        originParent: item.parentElement,
+        layerContext: item.parentElement?.getAttribute("data-layer-context") || "",
         order: Array.from(
             item.parentElement?.querySelectorAll(
                 `[data-sort-group="${sortGroup}"]`,
@@ -5977,24 +6010,82 @@ function handleCabinetSortDragStart(event, item) {
     }
 }
 
+function canMoveAssetLayerAcrossContainers(dragState, targetContainer) {
+    if (!dragState || !targetContainer) {
+        return false;
+    }
+    if (dragState.type !== "asset-layer") {
+        return false;
+    }
+    const targetContext = targetContainer.getAttribute("data-layer-context") || "";
+    if (!targetContext) {
+        return false;
+    }
+    return targetContext === String(dragState.layerContext || "");
+}
+
+function moveAssetLayerCardToContainer(dragState, container) {
+    if (!dragState?.item || !container) {
+        return;
+    }
+    const targetGroup = container.getAttribute("data-layer-group") || "";
+    if (!targetGroup) {
+        return;
+    }
+    if (dragState.parent !== container) {
+        container.appendChild(dragState.item);
+    }
+    dragState.item.dataset.sortGroup = targetGroup;
+    dragState.group = targetGroup;
+    dragState.parent = container;
+}
+
+function shouldInsertBeforeCabinetSort(event, item, parent) {
+    const rect = item.getBoundingClientRect();
+    const fallback = event.clientY < rect.top + rect.height / 2;
+    if (!parent || !window?.getComputedStyle) {
+        return fallback;
+    }
+    const display = String(window.getComputedStyle(parent).display || "");
+    const isGridLike =
+        display.includes("grid") || display.includes("flex");
+    if (!isGridLike) {
+        return fallback;
+    }
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const dx = event.clientX - centerX;
+    const dy = event.clientY - centerY;
+
+    // In multi-column layouts, use the dominant pointer axis:
+    // top/bottom in tall cards, left/right when moving across columns.
+    if (Math.abs(dy) >= Math.abs(dx)) {
+        return dy < 0;
+    }
+    return dx < 0;
+}
+
 function handleCabinetSortDragOver(event, item) {
     if (!cabinetSortDrag || !item) {
         return;
     }
-    if (cabinetSortDrag.group !== item.dataset.sortGroup) {
+    const parent = item.parentElement;
+    if (!parent) {
         return;
+    }
+    if (cabinetSortDrag.group !== item.dataset.sortGroup) {
+        if (!canMoveAssetLayerAcrossContainers(cabinetSortDrag, parent)) {
+            return;
+        }
+        moveAssetLayerCardToContainer(cabinetSortDrag, parent);
     }
     if (cabinetSortDrag.item === item) {
         return;
     }
     event.stopPropagation();
     event.preventDefault();
-    const rect = item.getBoundingClientRect();
-    const before = event.clientY < rect.top + rect.height / 2;
-    const parent = item.parentElement;
-    if (!parent) {
-        return;
-    }
+    setCabinetLayerDropParent(parent);
+    const before = shouldInsertBeforeCabinetSort(event, item, parent);
     if (before) {
         parent.insertBefore(cabinetSortDrag.item, item);
     } else {
@@ -6020,6 +6111,67 @@ async function handleCabinetSortDrop(event) {
     dragState.saved = true;
 }
 
+function handleCabinetSortContainerDragOver(event, container) {
+    if (!cabinetSortDrag || !container) {
+        return;
+    }
+    const allowCrossContainer = canMoveAssetLayerAcrossContainers(
+        cabinetSortDrag,
+        container,
+    );
+    if (cabinetSortDrag.parent !== container && !allowCrossContainer) {
+        return;
+    }
+    if (allowCrossContainer && cabinetSortDrag.parent !== container) {
+        moveAssetLayerCardToContainer(cabinetSortDrag, container);
+    }
+    setCabinetLayerDropParent(container);
+    const siblings = Array.from(
+        container.querySelectorAll(`[data-sort-group="${cabinetSortDrag.group}"]`),
+    ).filter((item) => item !== cabinetSortDrag.item);
+    if (!siblings.length) {
+        event.preventDefault();
+        event.stopPropagation();
+        container.appendChild(cabinetSortDrag.item);
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const orderedSiblings = siblings
+        .map((item) => ({ item, rect: item.getBoundingClientRect() }))
+        .sort((a, b) => a.rect.top - b.rect.top);
+    const beforeEntry = orderedSiblings.find(
+        ({ rect }) => event.clientY < rect.top + rect.height / 2,
+    );
+    if (!beforeEntry) {
+        container.appendChild(cabinetSortDrag.item);
+        return;
+    }
+    container.insertBefore(cabinetSortDrag.item, beforeEntry.item);
+}
+
+async function handleCabinetSortContainerDrop(event, container) {
+    if (!cabinetSortDrag || !container) {
+        return;
+    }
+    const allowCrossContainer = canMoveAssetLayerAcrossContainers(
+        cabinetSortDrag,
+        container,
+    );
+    if (cabinetSortDrag.parent !== container && !allowCrossContainer) {
+        return;
+    }
+    if (allowCrossContainer && cabinetSortDrag.parent !== container) {
+        moveAssetLayerCardToContainer(cabinetSortDrag, container);
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const dragState = cabinetSortDrag;
+    await persistCabinetSortOrder(dragState);
+    dragState.saved = true;
+    setCabinetLayerDropParent(null);
+}
+
 async function handleCabinetSortDragEnd() {
     if (!cabinetSortDrag) {
         return;
@@ -6029,6 +6181,7 @@ async function handleCabinetSortDragEnd() {
     if (!dragState.saved) {
         await persistCabinetSortOrder(dragState);
     }
+    setCabinetLayerDropParent(null);
     setCabinetSortActive(false);
     cabinetSortDrag = null;
     schedulePortWireRender();
@@ -6048,6 +6201,28 @@ function bindCabinetSortHandlers(container) {
         item.ondragleave = () => handleCabinetSortDragLeave(item);
         item.ondrop = (event) => handleCabinetSortDrop(event);
         item.ondragend = () => handleCabinetSortDragEnd();
+    });
+
+    const layerParents = new Set();
+    items.forEach((item) => {
+        if (String(item.dataset.sortType || "") === "asset-layer" && item.parentElement) {
+            layerParents.add(item.parentElement);
+        }
+    });
+    container.querySelectorAll("[data-layer-column]").forEach((parent) => {
+        layerParents.add(parent);
+    });
+    layerParents.forEach((parent) => {
+        parent.ondragover = (event) => handleCabinetSortContainerDragOver(event, parent);
+        parent.ondrop = (event) => handleCabinetSortContainerDrop(event, parent);
+        parent.ondragleave = (event) => {
+            if (event.relatedTarget && parent.contains(event.relatedTarget)) {
+                return;
+            }
+            if (cabinetLayerDropParent === parent) {
+                setCabinetLayerDropParent(null);
+            }
+        };
     });
 }
 
@@ -7181,6 +7356,350 @@ async function detachFiberFromClosure(closureId, fiberId) {
     return true;
 }
 
+function normalizeTubeNo(value) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed) && parsed > 0) {
+        return String(parsed);
+    }
+    return String(value ?? "").trim();
+}
+
+function getTubeSpliceContextFromNode(node) {
+    const group = node?.closest?.("[data-tube-splice-target]");
+    if (!group) {
+        return null;
+    }
+    const cableId = Number(group.getAttribute("data-cable-id"));
+    const rawTubeNo = group.getAttribute("data-cabinet-tube-no");
+    const tubeNo = normalizeTubeNo(rawTubeNo);
+    if (!Number.isFinite(cableId) || cableId <= 0 || !tubeNo) {
+        return null;
+    }
+    const cable = getCabinetCables().find(
+        (item) => Number(item?.id) === cableId,
+    );
+    if (!cable) {
+        return null;
+    }
+    const fibers = ensureLocalFiberNumbers(
+        (cable.fibers || [])
+            .filter((fiber) => normalizeTubeNo(fiber?.tube_no ?? fiber?.tubeNo) === tubeNo)
+            .map((fiber) => ({
+                ...fiber,
+                cable_id: cableId,
+                cable_name: cable.name || formatCableFallbackName(cableId),
+            })),
+    )
+        .slice()
+        .sort((a, b) => getFiberDisplayNumber(a) - getFiberDisplayNumber(b));
+    const tubeToken = getTubeTokenData(tubeNo);
+    return {
+        group,
+        cableId,
+        tubeNo,
+        tubeLabel: tubeToken?.text || `Tube ${tubeNo}`,
+        cableName: cable.name || formatCableFallbackName(cableId),
+        fibers,
+    };
+}
+
+function setTubeSpliceDropTarget(group) {
+    if (tubeSpliceDropTarget && tubeSpliceDropTarget !== group) {
+        tubeSpliceDropTarget.classList.remove("is-tube-splice-drop");
+    }
+    tubeSpliceDropTarget = group || null;
+    if (tubeSpliceDropTarget) {
+        tubeSpliceDropTarget.classList.add("is-tube-splice-drop");
+    }
+}
+
+function clearTubeSpliceDragState() {
+    if (tubeSpliceDrag?.group) {
+        tubeSpliceDrag.group.classList.remove("is-tube-splice-source");
+    }
+    setTubeSpliceDropTarget(null);
+    tubeSpliceDrag = null;
+}
+
+function buildTubeSplicePairs(source, target) {
+    if (!source || !target) {
+        return { ok: false, reason: "Select two tubes first.", pairs: [] };
+    }
+    if (source.group === target.group) {
+        return { ok: false, reason: "Select a different tube.", pairs: [] };
+    }
+    if (!source.fibers.length || !target.fibers.length) {
+        return { ok: false, reason: "Both tubes must contain cores.", pairs: [] };
+    }
+    if (source.fibers.length !== target.fibers.length) {
+        return {
+            ok: false,
+            reason: "Tube splice requires identical tube capacity (same core count).",
+            pairs: [],
+        };
+    }
+
+    const sourceSpliced = source.fibers.find((fiber) =>
+        hasFiberSpliceConnection(Number(fiber?.id)),
+    );
+    if (sourceSpliced) {
+        return {
+            ok: false,
+            reason: `Source tube has an already spliced core (${formatFiberLabel(sourceSpliced)}).`,
+            pairs: [],
+        };
+    }
+    const targetSpliced = target.fibers.find((fiber) =>
+        hasFiberSpliceConnection(Number(fiber?.id)),
+    );
+    if (targetSpliced) {
+        return {
+            ok: false,
+            reason: `Target tube has an already spliced core (${formatFiberLabel(targetSpliced)}).`,
+            pairs: [],
+        };
+    }
+
+    const pairs = [];
+    for (let index = 0; index < source.fibers.length; index += 1) {
+        const sourceFiber = source.fibers[index];
+        const targetFiber = target.fibers[index];
+        const sourceColor = String(getCoreTokenData(sourceFiber)?.colorValue || "")
+            .trim()
+            .toLowerCase();
+        const targetColor = String(getCoreTokenData(targetFiber)?.colorValue || "")
+            .trim()
+            .toLowerCase();
+        if (!sourceColor || sourceColor !== targetColor) {
+            return {
+                ok: false,
+                reason:
+                    "Tube splice requires identical core order and colors (blue->blue, orange->orange, etc.).",
+                pairs: [],
+            };
+        }
+        const sourceId = Number(sourceFiber?.id);
+        const targetId = Number(targetFiber?.id);
+        if (!Number.isFinite(sourceId) || !Number.isFinite(targetId) || sourceId <= 0 || targetId <= 0) {
+            return { ok: false, reason: "Invalid core mapping in selected tube.", pairs: [] };
+        }
+        if (sourceId === targetId) {
+            return {
+                ok: false,
+                reason: "Cannot splice a core to itself.",
+                pairs: [],
+            };
+        }
+        const existingDirect = getFiberConnections(sourceId).some(
+            (conn) =>
+                String(conn?.otherType || "").toUpperCase() === "FIBER" &&
+                Number(conn?.otherId) === targetId,
+        );
+        if (existingDirect) {
+            return {
+                ok: false,
+                reason: "These tube cores are already spliced.",
+                pairs: [],
+            };
+        }
+        if (
+            !canAcceptConnection("FIBER", sourceId, "FIBER") ||
+            !canAcceptConnection("FIBER", targetId, "FIBER")
+        ) {
+            return {
+                ok: false,
+                reason: "One of the tube cores cannot accept additional splice links.",
+                pairs: [],
+            };
+        }
+        pairs.push({ source: sourceFiber, target: targetFiber });
+    }
+
+    return { ok: true, reason: "", pairs };
+}
+
+function handleTubeSpliceDragStart(event, handle) {
+    if (!handle?.matches?.(".tube-splice-drag-handle")) {
+        const blocked = event.target?.closest?.(
+            "button, input, select, textarea, a, .btn, [data-cabinet-pin], [data-tube-toggle], [data-panel-toggle]",
+        );
+        if (blocked) {
+            event.preventDefault();
+            return;
+        }
+    }
+    const source = getTubeSpliceContextFromNode(handle);
+    if (!source || !source.fibers.length) {
+        event.preventDefault();
+        return;
+    }
+    event.stopPropagation();
+    tubeSpliceDrag = source;
+    source.group.classList.add("is-tube-splice-source");
+    setTubeSpliceDropTarget(null);
+    if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "link";
+        event.dataTransfer.setData(
+            "text/plain",
+            `tube-splice:${source.cableId}:${source.tubeNo}`,
+        );
+    }
+}
+
+function handleTubeSpliceDragOver(event, targetNode) {
+    if (!tubeSpliceDrag) {
+        return;
+    }
+    const target = getTubeSpliceContextFromNode(targetNode);
+    if (!target) {
+        return;
+    }
+    const report = buildTubeSplicePairs(tubeSpliceDrag, target);
+    if (!report.ok) {
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "link";
+    }
+    setTubeSpliceDropTarget(target.group);
+}
+
+function handleTubeSpliceDragLeave(event, targetNode) {
+    const related = event?.relatedTarget;
+    if (related && targetNode?.contains?.(related)) {
+        return;
+    }
+    if (tubeSpliceDropTarget === targetNode) {
+        setTubeSpliceDropTarget(null);
+    }
+}
+
+async function handleTubeSpliceDrop(event, targetNode) {
+    if (!tubeSpliceDrag) {
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const source = tubeSpliceDrag;
+    const target = getTubeSpliceContextFromNode(targetNode);
+    clearTubeSpliceDragState();
+    if (!target) {
+        return;
+    }
+    const report = buildTubeSplicePairs(source, target);
+    if (!report.ok) {
+        await showAlert(report.reason, {
+            title: "Tube splice blocked",
+            tone: "danger",
+            confirmText: "OK",
+        });
+        return;
+    }
+
+    const pairCount = report.pairs.length;
+    const confirmed = await confirmDanger(
+        `Splice all ${pairCount} core(s) from ${source.cableName} ${source.tubeLabel} to ${target.cableName} ${target.tubeLabel}?`,
+        {
+            title: "Tube splice",
+            confirmText: "Splice all cores",
+        },
+    );
+    if (!confirmed) {
+        return;
+    }
+
+    const note = `Tube splice: ${source.cableName} ${source.tubeLabel} -> ${target.cableName} ${target.tubeLabel}`;
+    const addedConnections = [];
+    let failedCount = 0;
+    for (const pair of report.pairs) {
+        const sourceId = Number(pair?.source?.id);
+        const targetId = Number(pair?.target?.id);
+        if (!Number.isFinite(sourceId) || !Number.isFinite(targetId)) {
+            failedCount += 1;
+            continue;
+        }
+        const linkColor = resolveSwatchColor(
+            getCoreTokenData(pair.source)?.colorValue || DEFAULT_CONN_COLOR,
+        );
+        try {
+            const created = await connectEndpoints(
+                { type: "FIBER", id: sourceId },
+                { type: "FIBER", id: targetId },
+                note,
+                linkColor || DEFAULT_CONN_COLOR,
+                { silent: true },
+            );
+            if (created?.id) {
+                addedConnections.push({
+                    id: created.id,
+                    a_type: "FIBER",
+                    a_id: sourceId,
+                    b_type: "FIBER",
+                    b_id: targetId,
+                    note,
+                    color: linkColor || DEFAULT_CONN_COLOR,
+                });
+            } else {
+                failedCount += 1;
+            }
+        } catch (err) {
+            console.error(err);
+            failedCount += 1;
+        }
+    }
+
+    if (addedConnections.length) {
+        const nextConnections = [...(siteConnections || []), ...addedConnections];
+        if (currentSite) {
+            currentSite.connections = nextConnections;
+        }
+        setSiteConnections(nextConnections);
+        updatePortDragState();
+        schedulePortWireRender();
+    }
+
+    const successCount = addedConnections.length;
+    const tone = failedCount > 0 ? "info" : "info";
+    await showAlert(
+        failedCount > 0
+            ? `Spliced ${successCount} core(s). ${failedCount} core(s) failed.`
+            : `Spliced ${successCount} core(s) successfully.`,
+        {
+            title: "Tube splice complete",
+            tone,
+            confirmText: "OK",
+        },
+    );
+}
+
+function bindCabinetTubeSpliceDnD(container) {
+    if (!container) {
+        return;
+    }
+    const handles = container.querySelectorAll("[data-tube-splice-drag]");
+    handles.forEach((handle) => {
+        handle.addEventListener("dragstart", (event) =>
+            handleTubeSpliceDragStart(event, handle),
+        );
+        handle.addEventListener("dragend", () => clearTubeSpliceDragState());
+    });
+
+    const targets = container.querySelectorAll("[data-tube-splice-target]");
+    targets.forEach((target) => {
+        target.addEventListener("dragover", (event) =>
+            handleTubeSpliceDragOver(event, target),
+        );
+        target.addEventListener("dragleave", (event) =>
+            handleTubeSpliceDragLeave(event, target),
+        );
+        target.addEventListener("drop", (event) => {
+            void handleTubeSpliceDrop(event, target);
+        });
+    });
+}
+
 function bindCabinetClosureActions(container, context) {
     if (!container || !context?.type || !context?.id) {
         return;
@@ -7195,6 +7714,7 @@ function bindCabinetClosureActions(container, context) {
         }
         return loadManholeCabinet(context.id);
     };
+    const closureLabel = context.type === "manhole" ? "closure" : "box";
 
     const fiberAddButtons = container.querySelectorAll(
         "[data-closure-fiber-add]",
@@ -7358,6 +7878,9 @@ function bindCabinetClosureActions(container, context) {
             const splitterId = Number(
                 btn.getAttribute("data-splitter-delete"),
             );
+            if (!Number.isFinite(splitterId) || splitterId < 1) {
+                return;
+            }
             const confirmed = await confirmDanger(
                 "Delete this splitter and its ports?",
             );
@@ -7365,6 +7888,30 @@ function bindCabinetClosureActions(container, context) {
                 return;
             }
             await api(`/api/splitters/${splitterId}`, "DELETE");
+            await reload();
+        };
+    });
+
+    const closureDeleteButtons = container.querySelectorAll(
+        "[data-closure-delete]",
+    );
+    closureDeleteButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const closureId = Number(btn.getAttribute("data-closure-delete"));
+            if (!closureId) {
+                return;
+            }
+            const confirmed = await confirmDanger(
+                `Delete this ${closureLabel}? This will disconnect all splices/splitters inside it and remove splitters in this ${closureLabel}.`,
+                {
+                    title: `Delete ${closureLabel}`,
+                    confirmText: `Delete ${closureLabel}`,
+                },
+            );
+            if (!confirmed) {
+                return;
+            }
+            await api(`/api/closures/${closureId}`, "DELETE");
             await reload();
         };
     });
@@ -7423,10 +7970,812 @@ function bindCabinetClosureActions(container, context) {
 
 }
 
+function buildBoxToBoxCableRoute(context, sourceClosureId, targetClosureId) {
+    const contextType = String(context?.type || "").trim().toLowerCase();
+    const contextId = Number(context?.id);
+    if (!contextType || !Number.isFinite(contextId) || contextId <= 0) {
+        return null;
+    }
+    const base = getAssetCoordinates(contextType, contextId);
+    if (!Array.isArray(base) || base.length < 2) {
+        return null;
+    }
+    const baseLng = Number(base[0]);
+    const baseLat = Number(base[1]);
+    if (!Number.isFinite(baseLng) || !Number.isFinite(baseLat)) {
+        return null;
+    }
+
+    const makePoint = (closureId, salt) => {
+        const id = Number(closureId) || 0;
+        const seed = id * 73 + salt * 17;
+        const angle = ((seed % 360) * Math.PI) / 180;
+        const radius = 0.00005 + ((seed % 5) * 0.000006);
+        return [
+            baseLng + Math.cos(angle) * radius,
+            baseLat + Math.sin(angle) * radius,
+        ];
+    };
+
+    const start = makePoint(sourceClosureId, 1);
+    let end = makePoint(targetClosureId, 2);
+    if (Math.hypot(start[0] - end[0], start[1] - end[1]) < 0.000001) {
+        end = [baseLng + 0.00008, baseLat - 0.00004];
+    }
+    return [start, end];
+}
+
+function isBoxToBoxCableWithinContext(cable, contextType, contextId) {
+    const normalizedType = String(contextType || "").trim().toUpperCase();
+    const normalizedId = Number(contextId);
+    if (!normalizedType || !Number.isFinite(normalizedId) || normalizedId <= 0) {
+        return false;
+    }
+    const aType = String(cable?.a_type || "").trim().toUpperCase();
+    const bType = String(cable?.b_type || "").trim().toUpperCase();
+    const aId = Number(cable?.a_id);
+    const bId = Number(cable?.b_id);
+    return (
+        aType === normalizedType &&
+        bType === normalizedType &&
+        Number.isFinite(aId) &&
+        Number.isFinite(bId) &&
+        aId === normalizedId &&
+        bId === normalizedId
+    );
+}
+
+function buildPeeledFiberSplicePairs(sourceFibers, destFibers) {
+    const sortedSource = sortFibersForTransition(
+        ensureLocalFiberNumbers(sourceFibers || []),
+    );
+    const sortedDest = sortFibersForTransition(
+        ensureLocalFiberNumbers(destFibers || []),
+    );
+    if (!sortedSource.length || !sortedDest.length) {
+        return { pairs: [], unpairedCount: sortedSource.length };
+    }
+
+    const destBySlot = new Map();
+    sortedDest.forEach((fiber) => {
+        const tubeNo = getFiberTubeNo(fiber);
+        const coreNo = getFiberTubeLocalCoreNo(fiber);
+        if (!tubeNo || !coreNo) {
+            return;
+        }
+        const slotKey = `${tubeNo}:${coreNo}`;
+        if (!destBySlot.has(slotKey)) {
+            destBySlot.set(slotKey, []);
+        }
+        destBySlot.get(slotKey).push(fiber);
+    });
+
+    const pairs = [];
+    let unpairedCount = 0;
+    sortedSource.forEach((sourceFiber) => {
+        const tubeNo = getFiberTubeNo(sourceFiber);
+        const coreNo = getFiberTubeLocalCoreNo(sourceFiber);
+        if (!tubeNo || !coreNo) {
+            unpairedCount += 1;
+            return;
+        }
+        const slotKey = `${tubeNo}:${coreNo}`;
+        const bucket = destBySlot.get(slotKey);
+        if (!bucket?.length) {
+            unpairedCount += 1;
+            return;
+        }
+        const destFiber = bucket.shift();
+        if (!destFiber) {
+            unpairedCount += 1;
+            return;
+        }
+        pairs.push({ source: sourceFiber, dest: destFiber });
+    });
+
+    return { pairs, unpairedCount };
+}
+
+async function autoSplicePeeledCableFibers(
+    sourceCableId,
+    newCableId,
+    options = {},
+) {
+    const sourceId = Number(sourceCableId);
+    const createdId = Number(newCableId);
+    const result = {
+        requestedCount: 0,
+        connectedCount: 0,
+        failedCount: 0,
+        skippedBusyCount: 0,
+        skippedExistingCount: 0,
+        unpairedCount: 0,
+    };
+    if (
+        !Number.isFinite(sourceId) ||
+        sourceId <= 0 ||
+        !Number.isFinite(createdId) ||
+        createdId <= 0 ||
+        sourceId === createdId
+    ) {
+        return result;
+    }
+
+    let sourceCable = null;
+    let createdCable = null;
+    try {
+        [sourceCable, createdCable] = await Promise.all([
+            api(`/api/cables/${sourceId}`, "GET", null, { silent: true }),
+            api(`/api/cables/${createdId}`, "GET", null, { silent: true }),
+        ]);
+    } catch (err) {
+        console.error(err);
+        return result;
+    }
+
+    const sourceName =
+        String(sourceCable?.name || options.sourceCableName || "").trim() ||
+        formatCableFallbackName(sourceId);
+    const createdName =
+        String(createdCable?.name || options.newCableName || "").trim() ||
+        formatCableFallbackName(createdId);
+    const sourceFibers = ensureLocalFiberNumbers(sourceCable?.fibers || []).map(
+        (fiber) => ({
+            ...fiber,
+            cable_id: sourceId,
+            cable_name: sourceName,
+        }),
+    );
+    const destFibers = ensureLocalFiberNumbers(createdCable?.fibers || []).map(
+        (fiber) => ({
+            ...fiber,
+            cable_id: createdId,
+            cable_name: createdName,
+        }),
+    );
+    const { pairs, unpairedCount } = buildPeeledFiberSplicePairs(
+        sourceFibers,
+        destFibers,
+    );
+    result.unpairedCount = unpairedCount;
+    result.requestedCount = pairs.length;
+    if (!pairs.length) {
+        return result;
+    }
+
+    const readyPairs = [];
+    pairs.forEach((pair) => {
+        const sourceFiberId = Number(pair?.source?.id);
+        const destFiberId = Number(pair?.dest?.id);
+        if (
+            !Number.isFinite(sourceFiberId) ||
+            sourceFiberId <= 0 ||
+            !Number.isFinite(destFiberId) ||
+            destFiberId <= 0 ||
+            sourceFiberId === destFiberId
+        ) {
+            result.failedCount += 1;
+            return;
+        }
+        const alreadyConnected = getFiberConnections(sourceFiberId).some(
+            (conn) =>
+                String(conn?.otherType || "").toUpperCase() === "FIBER" &&
+                Number(conn?.otherId) === destFiberId,
+        );
+        if (alreadyConnected) {
+            result.skippedExistingCount += 1;
+            return;
+        }
+        if (
+            !canAcceptConnection("FIBER", sourceFiberId, "FIBER") ||
+            !canAcceptConnection("FIBER", destFiberId, "FIBER")
+        ) {
+            result.skippedBusyCount += 1;
+            return;
+        }
+        readyPairs.push(pair);
+    });
+    if (!readyPairs.length) {
+        return result;
+    }
+
+    const spliceNote = `Peeled splice: ${sourceName} -> ${createdName}`;
+    const runWithConcurrency = async (items, limit, worker) => {
+        const queue = Array.isArray(items) ? items : [];
+        if (!queue.length || typeof worker !== "function") {
+            return;
+        }
+        const cap = Math.max(1, Math.min(16, Number(limit) || 1));
+        let cursor = 0;
+        const workers = Array.from(
+            { length: Math.min(cap, queue.length) },
+            async () => {
+                while (true) {
+                    const index = cursor;
+                    cursor += 1;
+                    if (index >= queue.length) {
+                        return;
+                    }
+                    await worker(queue[index], index);
+                }
+            },
+        );
+        await Promise.all(workers);
+    };
+
+    await runWithConcurrency(readyPairs, 6, async (pair) => {
+        const sourceFiberId = Number(pair?.source?.id);
+        const destFiberId = Number(pair?.dest?.id);
+        const connectionColor = resolveSwatchColor(
+            pair?.source?.color ||
+                getCoreTokenData(pair?.source)?.colorValue ||
+                DEFAULT_CONN_COLOR,
+        );
+        try {
+            await connectEndpoints(
+                { type: "FIBER", id: sourceFiberId },
+                { type: "FIBER", id: destFiberId },
+                spliceNote,
+                connectionColor || DEFAULT_CONN_COLOR,
+                { silent: true },
+            );
+            result.connectedCount += 1;
+        } catch (err) {
+            console.error(err);
+            result.failedCount += 1;
+        }
+    });
+
+    return result;
+}
+
+function parseCabinetLayerPlacementFromGroup(baseSortGroup, group) {
+    const normalized = String(group || "").trim();
+    if (!normalized || !baseSortGroup) {
+        return null;
+    }
+    const framePrefix = `${baseSortGroup}-frame-`;
+    if (normalized.startsWith(framePrefix)) {
+        const tail = normalized.slice(framePrefix.length);
+        const parts = tail.split("-");
+        const frameIndex = Number(parts[0]);
+        if (!Number.isFinite(frameIndex) || frameIndex < 1) {
+            return null;
+        }
+        let columnIndex = 1;
+        const colTokenIndex = parts.findIndex((part) => part === "col");
+        if (colTokenIndex >= 0 && parts[colTokenIndex + 1] !== undefined) {
+            const parsedCol = Number(parts[colTokenIndex + 1]);
+            if (Number.isFinite(parsedCol) && parsedCol > 0) {
+                columnIndex = parsedCol;
+            }
+        }
+        return { frameIndex, columnIndex };
+    }
+    const legacyColPrefix = `${baseSortGroup}-col-`;
+    if (normalized.startsWith(legacyColPrefix)) {
+        const parsedCol = Number(normalized.slice(legacyColPrefix.length));
+        return {
+            frameIndex: 1,
+            columnIndex:
+                Number.isFinite(parsedCol) && parsedCol > 0 ? parsedCol : 1,
+        };
+    }
+    if (normalized === baseSortGroup) {
+        return { frameIndex: 1, columnIndex: 1 };
+    }
+    return null;
+}
+
+function resolveCabinetLayerPlacementForClosure(
+    baseSortGroup,
+    closureId,
+    closures,
+    storage,
+) {
+    const resolvedClosureId = Number(closureId);
+    if (!baseSortGroup || !Number.isFinite(resolvedClosureId) || resolvedClosureId <= 0) {
+        return null;
+    }
+
+    const sourceSortId = `closure-${resolvedClosureId}`;
+    const contentEl = document.getElementById("cabinet-content");
+    const sourceCard =
+        contentEl?.querySelector(`[data-sort-id="${sourceSortId}"]`) ||
+        contentEl?.querySelector(`[data-closure-id="${resolvedClosureId}"]`);
+    let placement = parseCabinetLayerPlacementFromGroup(
+        baseSortGroup,
+        sourceCard?.dataset?.sortGroup,
+    );
+
+    if (!placement) {
+        const entries = Object.entries(storage || {});
+        for (const [key, order] of entries) {
+            if (!key.startsWith("asset-layer:") || !Array.isArray(order)) {
+                continue;
+            }
+            if (!order.includes(sourceSortId)) {
+                continue;
+            }
+            const group = key.slice("asset-layer:".length);
+            const parsed = parseCabinetLayerPlacementFromGroup(
+                baseSortGroup,
+                group,
+            );
+            if (parsed) {
+                placement = parsed;
+                break;
+            }
+        }
+    }
+
+    if (!placement) {
+        const fallbackFrame = Math.max(
+            1,
+            closures.findIndex(
+                (closure) => Number(closure?.id) === resolvedClosureId,
+            ) + 1,
+        );
+        placement = { frameIndex: fallbackFrame, columnIndex: 1 };
+    }
+
+    return placement;
+}
+
+function placeCableIntoBoxFrames(context, closureIds, cableId) {
+    const contextType = String(context?.type || "").trim().toLowerCase();
+    const contextId = Number(context?.id);
+    const resolvedClosureIds = Array.from(
+        new Set(
+            (Array.isArray(closureIds) ? closureIds : [closureIds])
+                .map((closureId) => Number(closureId))
+                .filter(
+                    (closureId) =>
+                        Number.isFinite(closureId) && Number(closureId) > 0,
+                ),
+        ),
+    );
+    const resolvedCableId = Number(cableId);
+    if (
+        !contextType ||
+        !Number.isFinite(contextId) ||
+        contextId <= 0 ||
+        !resolvedClosureIds.length ||
+        !Number.isFinite(resolvedCableId) ||
+        resolvedCableId <= 0
+    ) {
+        return;
+    }
+
+    const closures = getCabinetContextClosures(contextType);
+    const baseSortGroup = `${contextType}-${contextId}-layers`;
+    const storage = readCabinetSortStorage();
+    const sortId = `cable-${resolvedCableId}`;
+    const targetGroups = new Set();
+    resolvedClosureIds.forEach((closureId) => {
+        const placement = resolveCabinetLayerPlacementForClosure(
+            baseSortGroup,
+            closureId,
+            closures,
+            storage,
+        );
+        if (!placement) {
+            return;
+        }
+        const frameIndex =
+            Number.isFinite(Number(placement?.frameIndex)) &&
+            Number(placement.frameIndex) > 0
+                ? Number(placement.frameIndex)
+                : 1;
+        const columnIndex =
+            Number.isFinite(Number(placement?.columnIndex)) &&
+            Number(placement.columnIndex) > 0
+                ? Number(placement.columnIndex)
+                : 1;
+        targetGroups.add(
+            `${baseSortGroup}-frame-${frameIndex}-col-${columnIndex}`,
+        );
+    });
+    if (!targetGroups.size) {
+        targetGroups.add(`${baseSortGroup}-frame-1-col-1`);
+    }
+
+    Object.keys(storage).forEach((key) => {
+        if (!key.startsWith("asset-layer:")) {
+            return;
+        }
+        const existing = storage[key];
+        if (!Array.isArray(existing) || !existing.length) {
+            return;
+        }
+        storage[key] = existing.filter((id) => String(id) !== sortId);
+    });
+
+    targetGroups.forEach((targetGroup) => {
+        const storageKey = `asset-layer:${targetGroup}`;
+        const order = Array.isArray(storage[storageKey]) ? storage[storageKey] : [];
+        if (!order.includes(sortId)) {
+            order.push(sortId);
+        }
+        storage[storageKey] = order;
+    });
+    writeCabinetSortStorage(storage);
+}
+
+async function reloadCabinetByContext(context) {
+    if (!context?.type || !context?.id) {
+        return;
+    }
+    if (context.type === "tower") {
+        await loadTowerCabinet(context.id);
+        return;
+    }
+    if (context.type === "building") {
+        await loadBuildingCabinet(context.id);
+        return;
+    }
+    if (context.type === "manhole") {
+        await loadManholeCabinet(context.id);
+    }
+}
+
+async function openCreateCableBetweenBoxes(context) {
+    const contextType = String(context?.type || "").trim().toLowerCase();
+    const contextId = Number(context?.id);
+    if (!contextType || !Number.isFinite(contextId) || contextId <= 0) {
+        return;
+    }
+
+    const closures = getCabinetContextClosures(contextType).filter((closure) =>
+        Number.isFinite(Number(closure?.id)),
+    );
+    if (closures.length < 2) {
+        await showAlert("At least two boxes are required.", {
+            title: "Create cable between boxes",
+            tone: "info",
+            confirmText: "OK",
+        });
+        return;
+    }
+
+    const sourceCablesForPeel = getAttachedCablesForAsset(
+        contextType,
+        contextId,
+    );
+    const sourceOptions = closures
+        .map((closure) => {
+            const id = Number(closure.id);
+            const label = formatClosureLabel(closure);
+            return `<option value="${id}">${escapeHtml(label)}</option>`;
+        })
+        .join("");
+    const defaultTargetId = Number(closures[1]?.id || closures[0]?.id || 0);
+    const targetOptions = closures
+        .map((closure) => {
+            const id = Number(closure.id);
+            const selected = id === defaultTargetId ? " selected" : "";
+            const label = formatClosureLabel(closure);
+            return `<option value="${id}"${selected}>${escapeHtml(label)}</option>`;
+        })
+        .join("");
+    const sourceCableOptions = sourceCablesForPeel.length
+        ? sourceCablesForPeel
+              .map(
+                  (cable) =>
+                      `<option value="${Number(cable.id)}">${escapeHtml(
+                          cable.name || formatCableFallbackName(cable.id),
+                      )}</option>`,
+              )
+              .join("")
+        : '<option value="">No existing cable found for peeled mode</option>';
+    const contextLabel = `${contextType.toUpperCase()}-${contextId}`;
+    const defaultName = getNextCableName(getExistingCableNames());
+    const defaultCreationMode = "segment";
+
+    openFormModal({
+        eyebrow: "Create",
+        title: "Create Cable Between Boxes",
+        content: renderBoxToBoxCableFormMarkup({
+            sourceOptions,
+            targetOptions,
+            sourceCableOptions,
+            contextLabel,
+            defaultName,
+            creationMode: defaultCreationMode,
+        }),
+    });
+
+    const sourceSelect = document.getElementById("box-cable-source");
+    const targetSelect = document.getElementById("box-cable-target");
+    const nameInput = document.getElementById("box-cable-name");
+    const createModeSelect = document.getElementById("box-cable-create-mode");
+    const sourceCableWrap = document.getElementById(
+        "box-cable-source-cable-wrap",
+    );
+    const sourceCableSelect = document.getElementById("box-cable-source-cable");
+    const tubesInput = document.getElementById("box-cable-tubes");
+    const coresInput = document.getElementById("box-cable-cores");
+    const totalEl = document.getElementById("box-cable-total");
+    const saveBtn = document.getElementById("box-cable-save");
+    const cancelBtn = document.getElementById("box-cable-cancel");
+    const getSelectedSourceCable = () => {
+        const selectedId = Number(sourceCableSelect?.value || "");
+        return (
+            sourceCablesForPeel.find(
+                (cable) => Number(cable.id) === selectedId,
+            ) || null
+        );
+    };
+    const applyCableCreationMode = () => {
+        if (!createModeSelect || !nameInput) {
+            return;
+        }
+        const mode =
+            String(createModeSelect.value || "segment")
+                .trim()
+                .toLowerCase() === "peeled"
+                ? "peeled"
+                : "segment";
+        if (sourceCableWrap) {
+            sourceCableWrap.style.display = mode === "peeled" ? "" : "none";
+        }
+        if (mode === "peeled") {
+            const selectedSourceCable = getSelectedSourceCable();
+            const sourceName = selectedSourceCable?.name || "";
+            nameInput.value = sourceName;
+            nameInput.readOnly = true;
+        } else {
+            nameInput.readOnly = false;
+            if (
+                !nameInput.value.trim() ||
+                nameInput.dataset.cableMode === "peeled"
+            ) {
+                nameInput.value = defaultName;
+            }
+        }
+        nameInput.dataset.cableMode = mode;
+    };
+    if (createModeSelect && !sourceCablesForPeel.length) {
+        const peeledOption = createModeSelect.querySelector(
+            'option[value="peeled"]',
+        );
+        if (peeledOption) {
+            peeledOption.disabled = true;
+        }
+        if (
+            String(createModeSelect.value || "")
+                .trim()
+                .toLowerCase() === "peeled"
+        ) {
+            createModeSelect.value = "segment";
+        }
+    }
+
+    const updateTotal = () => {
+        const tubeCount = Number.parseInt(tubesInput?.value || "", 10);
+        const coresPerTube = Number.parseInt(coresInput?.value || "", 10);
+        if (
+            Number.isFinite(tubeCount) &&
+            tubeCount > 0 &&
+            Number.isFinite(coresPerTube) &&
+            coresPerTube > 0
+        ) {
+            const total = tubeCount * coresPerTube;
+            if (totalEl) {
+                totalEl.textContent = `Total fibers: ${total}`;
+            }
+            return;
+        }
+        if (totalEl) {
+            totalEl.textContent = "Total fibers: -";
+        }
+    };
+
+    const keepDifferentBoxes = () => {
+        const sourceId = Number(sourceSelect?.value || "");
+        const targetId = Number(targetSelect?.value || "");
+        if (!sourceId || !targetId || sourceId !== targetId) {
+            return;
+        }
+        const fallback = closures.find(
+            (closure) => Number(closure.id) !== sourceId,
+        );
+        if (fallback && targetSelect) {
+            targetSelect.value = String(fallback.id);
+        }
+    };
+
+    if (sourceSelect) {
+        sourceSelect.onchange = () => keepDifferentBoxes();
+    }
+    if (targetSelect) {
+        targetSelect.onchange = () => keepDifferentBoxes();
+    }
+    if (createModeSelect) {
+        createModeSelect.onchange = () => applyCableCreationMode();
+    }
+    if (sourceCableSelect) {
+        sourceCableSelect.onchange = () => applyCableCreationMode();
+    }
+    if (tubesInput) {
+        tubesInput.oninput = () => updateTotal();
+    }
+    if (coresInput) {
+        coresInput.oninput = () => updateTotal();
+    }
+    applyCableCreationMode();
+    keepDifferentBoxes();
+    updateTotal();
+
+    if (cancelBtn) {
+        cancelBtn.onclick = () => closeFormModal();
+    }
+
+    if (saveBtn) {
+        saveBtn.onclick = async () => {
+            const sourceClosureId = Number(sourceSelect?.value || "");
+            const targetClosureId = Number(targetSelect?.value || "");
+            const creationMode =
+                String(createModeSelect?.value || defaultCreationMode)
+                    .trim()
+                    .toLowerCase() === "peeled"
+                    ? "peeled"
+                    : "segment";
+            const selectedSourceCable =
+                creationMode === "peeled" ? getSelectedSourceCable() : null;
+            const tubeCount = Number.parseInt(tubesInput?.value || "", 10);
+            const coresPerTube = Number.parseInt(coresInput?.value || "", 10);
+            const name =
+                creationMode === "peeled"
+                    ? String(selectedSourceCable?.name || "").trim()
+                    : String(nameInput?.value || "").trim() || defaultName;
+
+            if (!sourceClosureId || !targetClosureId) {
+                await showAlert("Select both source and target boxes.", {
+                    title: "Create cable between boxes",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return;
+            }
+            if (sourceClosureId === targetClosureId) {
+                await showAlert("Source and target boxes must be different.", {
+                    title: "Create cable between boxes",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return;
+            }
+            if (creationMode === "peeled" && !selectedSourceCable) {
+                await showAlert(
+                    "Select the source cable to keep the same cable name.",
+                    {
+                        title: "Source cable required",
+                        tone: "danger",
+                        confirmText: "OK",
+                    },
+                );
+                return;
+            }
+            if (
+                !Number.isFinite(tubeCount) ||
+                tubeCount < 1 ||
+                tubeCount > 144 ||
+                !Number.isFinite(coresPerTube) ||
+                coresPerTube < 1
+            ) {
+                await showAlert(
+                    "Tube count must be 1-144 and cores per tube must be greater than 0.",
+                    {
+                        title: "Invalid cable capacity",
+                        tone: "danger",
+                        confirmText: "OK",
+                    },
+                );
+                return;
+            }
+
+            const fiberCount = tubeCount * coresPerTube;
+            if (fiberCount > 1728) {
+                await showAlert("Total fibers must be 1728 or less.", {
+                    title: "Invalid cable capacity",
+                    tone: "danger",
+                    confirmText: "OK",
+                });
+                return;
+            }
+
+            const route = buildBoxToBoxCableRoute(
+                { type: contextType, id: contextId },
+                sourceClosureId,
+                targetClosureId,
+            );
+            if (!route || route.length < 2) {
+                await showAlert(
+                    "Could not build the cable route. Please check map data for this asset.",
+                    {
+                        title: "Create cable between boxes",
+                        tone: "danger",
+                        confirmText: "OK",
+                    },
+                );
+                return;
+            }
+
+            saveBtn.disabled = true;
+            const originalSaveText = saveBtn.textContent || "Create cable";
+            saveBtn.textContent = "Creating...";
+            if (cancelBtn) {
+                cancelBtn.disabled = true;
+            }
+
+            try {
+                const created = await api("/api/cables", "POST", {
+                    name,
+                    creation_mode: creationMode,
+                    source_cable_id:
+                        creationMode === "peeled"
+                            ? Number(selectedSourceCable?.id || 0)
+                            : undefined,
+                    fiber_count: fiberCount,
+                    tube_count: tubeCount,
+                    a: { type: contextType.toUpperCase(), id: contextId },
+                    b: { type: contextType.toUpperCase(), id: contextId },
+                    route,
+                });
+                placeCableIntoBoxFrames(
+                    { type: contextType, id: contextId },
+                    [sourceClosureId, targetClosureId],
+                    Number(created?.id),
+                );
+                await reloadCabinetByContext({
+                    type: contextType,
+                    id: contextId,
+                });
+                closeFormModal({ skipOnClose: true });
+            } catch (err) {
+                console.error(err);
+            } finally {
+                saveBtn.disabled = false;
+                saveBtn.textContent = originalSaveText;
+                if (cancelBtn) {
+                    cancelBtn.disabled = false;
+                }
+            }
+        };
+    }
+}
+
+function bindCabinetBoxCableActions(container, context) {
+    if (!container || !context?.type || !context?.id) {
+        return;
+    }
+    const createBtn = container.querySelector("[data-cabinet-create-box-cable]");
+    if (!createBtn) {
+        return;
+    }
+    createBtn.onclick = async () => {
+        await openCreateCableBetweenBoxes({
+            type: String(context.type).trim().toLowerCase(),
+            id: Number(context.id),
+        });
+    };
+}
+
 function bindCabinetCableActions(container, context) {
     if (!container || !context?.type || !context?.id) {
         return;
     }
+
+    const reload = () => {
+        if (context.type === "tower") {
+            return loadTowerCabinet(context.id);
+        }
+        if (context.type === "building") {
+            return loadBuildingCabinet(context.id);
+        }
+        return loadManholeCabinet(context.id);
+    };
 
     const dropButtons = container.querySelectorAll("[data-cable-drop]");
     dropButtons.forEach((btn) => {
@@ -7449,6 +8798,30 @@ function bindCabinetCableActions(container, context) {
             await openDistributionPlanner(cableId);
         };
     });
+
+    const deleteButtons = container.querySelectorAll("[data-cable-delete]");
+    deleteButtons.forEach((btn) => {
+        btn.onclick = async () => {
+            const cableId = Number(btn.getAttribute("data-cable-delete"));
+            if (!cableId) {
+                return;
+            }
+            const confirmed = await confirmDanger(
+                "Delete this cable and all its fibers?",
+                {
+                    title: "Delete cable",
+                    confirmText: "Delete cable",
+                },
+            );
+            if (!confirmed) {
+                return;
+            }
+            await api(`/api/cables/${cableId}`, "DELETE");
+            await reload();
+        };
+    });
+
+    bindCabinetTubeSpliceDnD(container);
 }
 
 function renderSplitterPorts(splitter, options = {}) {
@@ -7509,7 +8882,7 @@ function renderSplitterPorts(splitter, options = {}) {
         })
         .join("");
 
-    return `<div class="odf-grid">${portsHtml}</div>`;
+    return `<div class="odf-grid odf-grid--splitter">${portsHtml}</div>`;
 }
 
 function normalizeCustomerStatus(value) {
@@ -8029,6 +9402,13 @@ function renderFiberGroup(group, closureId, options = {}) {
         sortType && sortId && sortGroup
             ? ` data-sort-type="${sortType}" data-sort-id="${sortId}" data-sort-group="${sortGroup}" draggable="true"`
             : "";
+    const cableId = Number(options.cableId);
+    const hasCableId = Number.isFinite(cableId) && cableId > 0;
+    const enableTubeSplice = options.enableTubeSplice === true && hasCableId;
+    const cableAttr = hasCableId ? ` data-cable-id="${cableId}"` : "";
+    const tubeSpliceTargetAttr = enableTubeSplice
+        ? `${cableAttr} data-tube-splice-target="1"`
+        : cableAttr;
     const wrapperClasses = [
         options.asTray ? "odf-tray" : null,
         options.wrapperClass || "panel-frame cabinet-fiber-group",
@@ -8049,6 +9429,12 @@ function renderFiberGroup(group, closureId, options = {}) {
         `${defaultTubeMeta.text} [${defaultTubeMeta.colorLabel}] | ${group.fibers.length} cores`;
     const metaHtml =
         options.metaHtml !== undefined ? options.metaHtml : escapeHtml(metaText);
+    const tubeSpliceHandleHtml = enableTubeSplice
+        ? `<button class="cabinet-toggle cabinet-toggle--mini tube-splice-drag-handle" type="button" draggable="true" data-tube-splice-drag title="Drag this tube to another identical free tube to splice all cores">TS</button>`
+        : "";
+    const tubeSpliceStripAttrs = enableTubeSplice
+        ? ' draggable="true" data-tube-splice-drag title="Drag this tube header to another identical free tube to splice all cores"'
+        : "";
     const portsHtml = group.fibers
         .map((fiber) => {
             const label = formatFiberLabel(fiber);
@@ -8082,13 +9468,14 @@ function renderFiberGroup(group, closureId, options = {}) {
         .join("");
 
     return `
-      <div class="${wrapperClasses}"${sortAttrs}${tubeStyle} data-cabinet-tube-no="${escapeHtml(
+      <div class="${wrapperClasses}"${sortAttrs}${tubeStyle} ${tubeSpliceTargetAttr} data-cabinet-tube-no="${escapeHtml(
           String(group.tubeNo ?? ""),
       )}">
-        <div class="panel-strip panel-strip--fiber">
+        <div class="panel-strip panel-strip--fiber"${tubeSpliceStripAttrs}>
           <div class="panel-strip__title panel-strip__title--fiber"><span class="panel-strip__dot" title="${tubeLabel}"></span>${titleHtml}</div>
           <div class="panel-strip__actions">
             <div class="panel-strip__meta">${metaHtml}</div>
+            ${tubeSpliceHandleHtml}
             <button class="cabinet-toggle cabinet-toggle--mini cabinet-pin-toggle" type="button" data-cabinet-pin data-cabinet-pin-target="tube" aria-pressed="false" title="Pin tube">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#icon-map-pin"></use>
@@ -8106,6 +9493,29 @@ function renderFiberGroup(group, closureId, options = {}) {
         </div>
       </div>
     `;
+}
+
+function normalizeCableModeValue(cable) {
+    const modeValue = String(
+        cable?.creation_mode || cable?.creationMode || cable?.cable_type || "",
+    )
+        .trim()
+        .toLowerCase();
+    if (modeValue === "peeled") {
+        return "peeled";
+    }
+    if (modeValue === "segment") {
+        return "segment";
+    }
+    return "segment";
+}
+
+function renderCableModeChip(cable) {
+    const mode = normalizeCableModeValue(cable);
+    if (mode === "peeled") {
+        return '<span class="chip chip--accent">Peeled</span>';
+    }
+    return '<span class="chip chip--muted">Segment</span>';
 }
 
 function renderCableCabinetCard(cable, options = {}) {
@@ -8128,6 +9538,8 @@ function renderCableCabinetCard(cable, options = {}) {
                       meta: `${group.fibers.length} cores`,
                       wrapperClass: "panel-frame cabinet-fiber-group cabinet-fiber-group--cable",
                       markSplitAtAsset: true,
+                      enableTubeSplice: true,
+                      cableId: cable.id,
                       sortType: "cable-tube",
                       sortId: tubeSortId,
                       sortGroup: `cable-${cable.id}-tubes`,
@@ -8145,22 +9557,38 @@ function renderCableCabinetCard(cable, options = {}) {
     const planButton = options.showPlanner
         ? `<button class="btn btn-inline" data-cable-plan="${cable.id}">Distribute</button>`
         : "";
+    const deleteButton = options.showDelete
+        ? `<button class="btn btn-inline btn-danger" data-cable-delete="${cable.id}">Delete Cable</button>`
+        : "";
     const actionButtons = [dropButton, planButton].filter(Boolean);
     const primaryAction = actionButtons[0] || "";
     const overflowActions = actionButtons.slice(1);
     const isActionable = freeFiberCount > 0;
+    const sortType = String(options.sortType || "cable").trim();
+    const sortGroup = String(options.sortGroup || "cables").trim();
+    const sortId =
+        options.sortId === undefined || options.sortId === null
+            ? String(cable.id)
+            : String(options.sortId);
+    const sortAttrs =
+        sortType && sortGroup && sortId
+            ? ` data-sort-type="${escapeHtml(sortType)}" data-sort-id="${escapeHtml(
+                  sortId,
+              )}" data-sort-group="${escapeHtml(sortGroup)}" draggable="true"`
+            : "";
     return `
-      <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}" data-sort-type="cable" data-sort-id="${cable.id}" data-sort-group="cables" draggable="true" data-actionable="${
+      <article class="cabinet-card cabinet-card--cable" data-cable-id="${cable.id}"${sortAttrs} data-actionable="${
           isActionable ? "true" : "false"
       }">
         <div class="cabinet-card__head">
           <div>
-            <div class="cabinet-card__title">${escapeHtml(cableName)}</div>
+            <div class="cabinet-card__title">${escapeHtml(cableName)} ${renderCableModeChip(cable)}</div>
             <div class="cable-trace" data-cable-trace="${cable.id}">Loading path...</div>
           </div>
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Tubes: ${tubeCount} | Fibers: ${fibers.length} | Free: ${freeFiberCount}</div>
             ${primaryAction}
+            ${deleteButton}
             ${renderCabinetActionMenu(overflowActions)}
             <button class="cabinet-toggle cabinet-card__pin cabinet-pin-toggle" type="button" data-cabinet-pin data-cabinet-pin-target="card" aria-pressed="false" title="Pin cable">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -8824,7 +10252,7 @@ function renderClosureFiberViews(closure, fibers = []) {
     `;
 }
 
-function renderClosureCabinetCard(closure, labels) {
+function renderClosureCabinetCard(closure, labels, options = {}) {
     const fibers = closure.fibers || [];
     const freeFiberCount = fibers.filter((fiber) => !isFiberBusy(fiber.id)).length;
     const typeInfo = getClosureTypeInfo(closure.type);
@@ -8847,12 +10275,24 @@ function renderClosureCabinetCard(closure, labels) {
     );
     const splitterPrimaryRatioAction = splitterRatioButtons[0] || "";
     const splitterRatioOverflow = splitterRatioButtons.slice(1);
-    const splitterButtons = allowSplit
-        ? `<div class="panel-actions panel-actions--mini">
-            ${splitterPrimaryRatioAction}
-            ${renderCabinetActionMenu(splitterRatioOverflow, "More ratios")}
-          </div>`
-        : '<div class="small">Splitters are not allowed for this box type.</div>';
+    const splitterDeleteToolbarAction = splitters.length
+        ? `<button class="btn btn-inline btn-danger" data-splitter-delete="${splitters[splitters.length - 1].id}">Delete splitter</button>`
+        : '<button class="btn btn-inline btn-danger" type="button" disabled title="No splitters to delete">Delete splitter</button>';
+    const splitterButtons = `
+      <div class="panel-actions panel-actions--mini">
+        ${
+            allowSplit
+                ? `${splitterPrimaryRatioAction}${renderCabinetActionMenu(splitterRatioOverflow, "More ratios")}`
+                : ""
+        }
+        ${splitterDeleteToolbarAction}
+      </div>
+      ${
+          allowSplit
+              ? ""
+              : '<div class="small">Splitters are not allowed for this box type.</div>'
+      }
+    `;
     const splittersHtml = splitters.length
         ? splitters
               .map((splitter) => {
@@ -8878,9 +10318,7 @@ function renderClosureCabinetCard(closure, labels) {
                             .join("") ||
                         '<div class="small">No customer assignments yet.</div>';
                   const splitterRouteAction = `<button class="btn btn-inline" data-splitter-route="${splitter.id}" data-closure-id="${closure.id}" onclick="window.routeSplitterOutputs && window.routeSplitterOutputs(event, ${closure.id}, ${splitter.id})">Route outputs</button>`;
-                  const splitterOverflowActions = [
-                      `<button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete</button>`,
-                  ];
+                  const splitterDeleteAction = `<button class="btn btn-inline btn-danger" data-splitter-delete="${splitter.id}">Delete splitter</button>`;
                   return `
             <div class="panel-frame">
               <div class="panel-strip">
@@ -8891,7 +10329,7 @@ function renderClosureCabinetCard(closure, labels) {
               ${assignedCustomersHtml}
               <div class="panel-actions panel-actions--mini">
                 ${splitterRouteAction}
-                ${renderCabinetActionMenu(splitterOverflowActions)}
+                ${splitterDeleteAction}
               </div>
             </div>
           `;
@@ -8905,8 +10343,24 @@ function renderClosureCabinetCard(closure, labels) {
         ? `<a class="btn btn-inline btn-ghost" href="${splicePagePath}" target="_blank" rel="noopener">Splice Page</a>`
         : `<button class="btn btn-inline btn-ghost" data-closure-splice-view="${closure.id}">Splice View</button>`;
     const manageFibersAction = `<button class="btn btn-inline" data-closure-fiber-add="${closure.id}">Manage Fibers</button>`;
+    const deleteClosureAction = `<button class="btn btn-inline btn-danger" data-closure-delete="${closure.id}">Delete ${escapeHtml(
+        labels.singular,
+    )}</button>`;
+    const overflowActions = [splicePageAction];
+    const sortType = String(options.sortType || "").trim();
+    const sortGroup = String(options.sortGroup || "").trim();
+    const sortId =
+        options.sortId === undefined || options.sortId === null
+            ? ""
+            : String(options.sortId);
+    const sortAttrs =
+        sortType && sortGroup && sortId
+            ? ` data-sort-type="${escapeHtml(sortType)}" data-sort-id="${escapeHtml(
+                  sortId,
+              )}" data-sort-group="${escapeHtml(sortGroup)}" draggable="true"`
+            : "";
     return `
-      <article class="cabinet-card cabinet-card--closure" data-closure-id="${closure.id}" data-actionable="${
+      <article class="cabinet-card cabinet-card--closure" data-closure-id="${closure.id}"${sortAttrs} data-actionable="${
           isActionable ? "true" : "false"
       }">
         <div class="cabinet-card__head">
@@ -8916,7 +10370,8 @@ function renderClosureCabinetCard(closure, labels) {
           <div class="cabinet-card__actions">
             <div class="cabinet-card__stats">Fibers: ${fibers.length} | Free: ${freeFiberCount} | Open outputs: ${openSplitterOutputCount}</div>
             ${manageFibersAction}
-            ${renderCabinetActionMenu([splicePageAction])}
+            ${deleteClosureAction}
+            ${renderCabinetActionMenu(overflowActions)}
             <button class="cabinet-toggle cabinet-card__pin cabinet-pin-toggle" type="button" data-cabinet-pin data-cabinet-pin-target="card" aria-pressed="false" title="Pin box">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#icon-map-pin"></use>
@@ -8963,6 +10418,7 @@ function getSplitterOutputPorts(splitter) {
 
 function renderCabinetWorkspace(options = {}) {
     const hint = String(options.hint || "").trim();
+    const hintHtml = String(options.hintHtml || "").trim();
     const mainHtml = options.mainHtml || "";
     const connectCollapsed = !!cabinetConnectSidebarCollapsed;
     const connectSidebarLabel = connectCollapsed
@@ -9030,8 +10486,10 @@ function renderCabinetWorkspace(options = {}) {
         </aside>
         <div class="cabinet-workspace__main">
           ${
-              hint
-                  ? `<div class="cabinet-hint">${escapeHtml(hint)}</div>`
+              hintHtml
+                  ? `<div class="cabinet-hint">${hintHtml}</div>`
+                  : hint
+                    ? `<div class="cabinet-hint">${escapeHtml(hint)}</div>`
                   : ""
           }
           <div class="cabinet-context-bar" data-cabinet-context>
@@ -10231,6 +11689,317 @@ function getClosureStats(closures) {
     );
 }
 
+function getShortestCabinetLayerColumnIndex(columns) {
+    let shortestIndex = 0;
+    let shortestCount = Number.POSITIVE_INFINITY;
+    columns.forEach((column, index) => {
+        const count = Array.isArray(column?.items) ? column.items.length : 0;
+        if (count < shortestCount) {
+            shortestCount = count;
+            shortestIndex = index;
+        }
+    });
+    return shortestIndex;
+}
+
+function resolveCabinetLayerColumns(items, baseSortGroup, columnCount = 3) {
+    const count = Math.max(1, Number(columnCount) || 1);
+    const columns = Array.from({ length: count }, (_, index) => ({
+        group: `${baseSortGroup}-col-${index + 1}`,
+        items: [],
+    }));
+    const normalizedItems = (items || []).filter(
+        (item) => item && item.sortId && typeof item.renderCard === "function",
+    );
+    if (!normalizedItems.length) {
+        return columns;
+    }
+
+    const storage = readCabinetSortStorage();
+    const legacyBaseSortGroup = baseSortGroup.endsWith("-frame-1")
+        ? baseSortGroup.slice(0, -"-frame-1".length)
+        : "";
+    const itemMap = new Map();
+    normalizedItems.forEach((item) => {
+        itemMap.set(String(item.sortId), item);
+    });
+    const assigned = new Set();
+    const placeItem = (sortId, columnIndex) => {
+        const key = String(sortId || "");
+        if (!key || assigned.has(key)) {
+            return;
+        }
+        const item = itemMap.get(key);
+        if (!item) {
+            return;
+        }
+        columns[columnIndex].items.push(item);
+        assigned.add(key);
+    };
+
+    columns.forEach((column, index) => {
+        let storedOrder = storage[`asset-layer:${column.group}`];
+        if (!Array.isArray(storedOrder) && legacyBaseSortGroup) {
+            storedOrder =
+                storage[
+                    `asset-layer:${legacyBaseSortGroup}-col-${index + 1}`
+                ];
+        }
+        if (!Array.isArray(storedOrder)) {
+            return;
+        }
+        storedOrder.forEach((sortId) => placeItem(sortId, index));
+    });
+
+    let legacyOrder = storage[`asset-layer:${baseSortGroup}`];
+    if (!Array.isArray(legacyOrder) && legacyBaseSortGroup) {
+        legacyOrder = storage[`asset-layer:${legacyBaseSortGroup}`];
+    }
+    if (Array.isArray(legacyOrder)) {
+        legacyOrder.forEach((sortId) => {
+            placeItem(sortId, getShortestCabinetLayerColumnIndex(columns));
+        });
+    }
+
+    normalizedItems.forEach((item) => {
+        placeItem(item.sortId, getShortestCabinetLayerColumnIndex(columns));
+    });
+
+    return columns;
+}
+
+function renderCabinetLayerSectionBody(items, options = {}) {
+    const baseSortGroup = String(options.baseSortGroup || "").trim();
+    const layerContext = String(options.layerContext || baseSortGroup).trim();
+    const emptyMessage = String(options.emptyMessage || "No layers yet.");
+    const columnCount = Math.max(1, Number(options.columnCount) || 3);
+    if (!baseSortGroup) {
+        return `<div class="small">${escapeHtml(emptyMessage)}</div>`;
+    }
+
+    const columns = resolveCabinetLayerColumns(items, baseSortGroup, columnCount);
+    const totalCount = columns.reduce(
+        (sum, column) => sum + (Array.isArray(column?.items) ? column.items.length : 0),
+        0,
+    );
+    if (!totalCount) {
+        return `<div class="small">${escapeHtml(emptyMessage)}</div>`;
+    }
+
+    const escapedContext = escapeHtml(layerContext);
+    return columns
+        .map((column) => {
+            const cardsHtml = column.items
+                .map((item) => item.renderCard(column.group))
+                .join("");
+            return `
+              <div class="cabinet-layer-column" data-layer-column data-layer-context="${escapedContext}" data-layer-group="${escapeHtml(
+                  column.group,
+              )}">
+                ${cardsHtml}
+              </div>
+            `;
+        })
+        .join("");
+}
+
+function resolveCabinetLayerFrames(items, baseSortGroup) {
+    const normalizedItems = (items || []).filter(
+        (item) => item && item.sortId && typeof item.renderCard === "function",
+    );
+    if (!normalizedItems.length) {
+        return [
+            {
+                index: 1,
+                baseSortGroup: `${baseSortGroup}-frame-1`,
+                items: [],
+            },
+        ];
+    }
+
+    const itemMap = new Map();
+    normalizedItems.forEach((item) => {
+        itemMap.set(String(item.sortId), item);
+    });
+
+    const closureIds = normalizedItems
+        .filter((item) => String(item.kind || "") === "closure")
+        .map((item) => String(item.sortId));
+    const defaultFrameById = new Map();
+    closureIds.forEach((sortId, index) => {
+        defaultFrameById.set(sortId, index + 1);
+    });
+    const frameCount = Math.max(1, closureIds.length);
+    const frames = Array.from({ length: frameCount }, (_, index) => ({
+        index: index + 1,
+        baseSortGroup: `${baseSortGroup}-frame-${index + 1}`,
+        items: [],
+    }));
+
+    const parseFrameIndex = (group) => {
+        const normalizedGroup = String(group || "").trim();
+        if (!normalizedGroup) {
+            return null;
+        }
+        const framePrefix = `${baseSortGroup}-frame-`;
+        if (normalizedGroup.startsWith(framePrefix)) {
+            const tail = normalizedGroup.slice(framePrefix.length);
+            const frameToken = tail.split("-")[0];
+            const frameIndex = Number(frameToken);
+            if (Number.isFinite(frameIndex) && frameIndex > 0) {
+                return frameIndex;
+            }
+            return null;
+        }
+        if (
+            normalizedGroup.startsWith(`${baseSortGroup}-col-`) ||
+            normalizedGroup === baseSortGroup
+        ) {
+            return 1;
+        }
+        return null;
+    };
+
+    const storage = readCabinetSortStorage();
+    const frameAssignmentsById = new Map();
+    const storageEntries = Object.entries(storage || {})
+        .filter(
+            ([key, order]) =>
+                key.startsWith("asset-layer:") &&
+                Array.isArray(order) &&
+                order.length > 0,
+        )
+        .map(([key, order]) => {
+            const group = key.slice("asset-layer:".length);
+            const frameIndex = parseFrameIndex(group);
+            if (!Number.isFinite(frameIndex)) {
+                return null;
+            }
+            return { frameIndex, order };
+        })
+        .filter(Boolean);
+    storageEntries.forEach((entry) => {
+        const frameIndex = Math.min(
+            Math.max(1, Number(entry.frameIndex) || 1),
+            frameCount,
+        );
+        entry.order.forEach((sortId) => {
+            const itemId = String(sortId || "").trim();
+            if (!itemId || !itemMap.has(itemId)) {
+                return;
+            }
+            const item = itemMap.get(itemId);
+            if (String(item?.kind || "") === "closure") {
+                return;
+            }
+            if (!frameAssignmentsById.has(itemId)) {
+                frameAssignmentsById.set(itemId, new Set());
+            }
+            frameAssignmentsById.get(itemId).add(frameIndex);
+        });
+    });
+
+    normalizedItems.forEach((item) => {
+        const sortId = String(item.sortId || "");
+        const assignedFrames = frameAssignmentsById.get(sortId);
+        if (String(item.kind || "") !== "closure") {
+            let itemFrameIndexes =
+                assignedFrames && assignedFrames.size
+                    ? Array.from(assignedFrames)
+                          .map((frameIndex) => Number(frameIndex))
+                          .filter(
+                              (frameIndex) =>
+                                  Number.isFinite(frameIndex) && frameIndex > 0,
+                          )
+                          .sort((a, b) => a - b)
+                    : [];
+
+            if (item.mirrorAcrossTwoFrames && frameCount === 2 && itemFrameIndexes.length < 2) {
+                itemFrameIndexes = [1, 2];
+            }
+
+            if (itemFrameIndexes.length) {
+                itemFrameIndexes.forEach((frameIndex) => {
+                    const boundedIndex = Math.min(
+                        Math.max(1, frameIndex),
+                        frameCount,
+                    );
+                    frames[boundedIndex - 1].items.push(item);
+                });
+                return;
+            }
+        }
+
+        let frameIndex = defaultFrameById.get(sortId) || 1;
+        const boundedIndex = Math.min(Math.max(1, frameIndex), frameCount);
+        frames[boundedIndex - 1].items.push(item);
+    });
+
+    return frames;
+}
+
+function renderCabinetLayerSections(items, options = {}) {
+    const baseSortGroup = String(options.baseSortGroup || "").trim();
+    const layerContext = String(options.layerContext || baseSortGroup).trim();
+    const emptyMessage = String(options.emptyMessage || "No layers yet.");
+    const columnCount = Math.max(1, Number(options.columnCount) || 3);
+    const sectionTitle = String(
+        options.sectionTitle || "Layers (Drag & Drop)",
+    ).trim();
+    if (!baseSortGroup) {
+        return renderCabinetSection(
+            sectionTitle,
+            0,
+            `<div class="small">${escapeHtml(emptyMessage)}</div>`,
+            "cabinet-section--layers",
+        );
+    }
+
+    const frames = resolveCabinetLayerFrames(items, baseSortGroup);
+    return frames
+        .map((frame) => {
+            const bodyHtml = renderCabinetLayerSectionBody(frame.items, {
+                baseSortGroup: frame.baseSortGroup,
+                layerContext,
+                emptyMessage,
+                columnCount,
+            });
+            const title =
+                frame.index === 1
+                    ? sectionTitle
+                    : `${sectionTitle} - Frame ${frame.index}`;
+            return renderCabinetSection(
+                title,
+                frame.items.length,
+                bodyHtml,
+                "cabinet-section--layers",
+            );
+        })
+        .join("");
+}
+
+function renderCabinetBoxCableHintMarkup(context, closures) {
+    const closureCount = Array.isArray(closures) ? closures.length : 0;
+    const canCreate = closureCount >= 2;
+    const helperText = canCreate
+        ? "Choose source box, target box, tube count, and cores per tube."
+        : "Add at least two boxes to create a cable between boxes.";
+    const contextType = String(context?.type || "").trim().toLowerCase();
+    const contextId = Number(context?.id);
+    return `
+      <div class="cabinet-hint__actions">
+        <button class="btn btn-inline" type="button" data-cabinet-create-box-cable data-cabinet-create-context-type="${escapeHtml(
+            contextType,
+        )}" data-cabinet-create-context-id="${Number.isFinite(contextId) ? String(contextId) : ""}"${
+            canCreate ? "" : " disabled"
+        }>
+          Create cable between boxes
+        </button>
+        <span class="small cabinet-hint__note">${escapeHtml(helperText)}</span>
+      </div>
+    `;
+}
+
 function renderTowerCabinetModal(tower) {
     const modal = document.getElementById("cabinet-modal");
     const titleEl = document.getElementById("cabinet-title");
@@ -10244,26 +12013,52 @@ function renderTowerCabinetModal(tower) {
     const closures = tower.closures || [];
     const cables = tower.cables || [];
     const stats = getClosureStats(closures);
-    const cableCards = cables.length
-        ? cables
-              .map((cable) =>
-                  renderCableCabinetCard(cable, {
-                      showDrop: true,
-                      showPlanner: true,
-                  }),
-              )
-              .join("")
-        : '<div class="small">No cables connected to this tower.</div>';
-    const cardsHtml = closures.length
-        ? closures
-              .map((closure) =>
-                  renderClosureCabinetCard(closure, {
-                      singular: "Box",
-                      plural: "Boxes",
-                  }),
-              )
-              .join("")
-        : '<div class="small">No boxes yet.</div>';
+    const layerContext = `tower-${tower.id}`;
+    const layerSortGroup = `${layerContext}-layers`;
+    const layerItems = [
+        ...cables.map((cable) => ({
+            kind: "cable",
+            sortId: `cable-${cable.id}`,
+            mirrorAcrossTwoFrames: isBoxToBoxCableWithinContext(
+                cable,
+                "tower",
+                tower.id,
+            ),
+            renderCard: (sortGroup) =>
+                renderCableCabinetCard(cable, {
+                    showDrop: true,
+                    showPlanner: true,
+                    showDelete: true,
+                    sortType: "asset-layer",
+                    sortGroup,
+                    sortId: `cable-${cable.id}`,
+                }),
+        })),
+        ...closures.map((closure) => ({
+            kind: "closure",
+            sortId: `closure-${closure.id}`,
+            renderCard: (sortGroup) =>
+                renderClosureCabinetCard(
+                    closure,
+                    {
+                        singular: "Box",
+                        plural: "Boxes",
+                    },
+                    {
+                        sortType: "asset-layer",
+                        sortGroup,
+                        sortId: `closure-${closure.id}`,
+                    },
+                ),
+        })),
+    ];
+    const layerSections = renderCabinetLayerSections(layerItems, {
+        baseSortGroup: layerSortGroup,
+        layerContext,
+        emptyMessage: "No cables or boxes in this tower yet.",
+        columnCount: 3,
+        sectionTitle: "Layers (Drag & Drop)",
+    });
 
     titleEl.textContent = tower.name || `Tower ${tower.id}`;
     if (eyebrowEl) {
@@ -10276,35 +12071,23 @@ function renderTowerCabinetModal(tower) {
       <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
     `;
 
-    const gridClass = cables.length
-        ? "cabinet-grid cabinet-grid--cable-closure"
-        : "cabinet-grid cabinet-grid--single";
-    const cableSection = cables.length
-        ? renderCabinetSection(
-              "Passing Cables",
-              cables.length,
-              cableCards,
-              "cabinet-section--cable",
-          )
-        : "";
+    const gridClass = "cabinet-grid cabinet-grid--single";
 
     const mainHtml = `
       <div class="${gridClass}">
-        ${cableSection}
-        ${renderCabinetSection(
-            "Tower Boxes",
-            closures.length,
-            cardsHtml,
-            "cabinet-section--closure",
-        )}
+        ${layerSections}
       </div>
     `;
+    const hintHtml = renderCabinetBoxCableHintMarkup(
+        { type: "tower", id: tower.id },
+        closures,
+    );
     contentEl.innerHTML = renderCabinetWorkspace({
-        hint: "Use Splice View on each box for organized splicing. Use Drop & Split or Distribute for planning, and Connect Assistant for long-distance jumps.",
+        hintHtml,
         mainHtml,
     });
 
-    applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
+    applyCabinetSortStorage(contentEl, ["asset-layer", "cable-tube"]);
     clearCabinetWireScope();
     clearCabinetWireObserver();
     observeCabinetWires(contentEl);
@@ -10314,6 +12097,7 @@ function renderTowerCabinetModal(tower) {
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "tower", id: tower.id });
     bindCabinetCableActions(contentEl, { type: "tower", id: tower.id });
+    bindCabinetBoxCableActions(contentEl, { type: "tower", id: tower.id });
     bindCabinetCollapseActions(contentEl);
     bindCableTraceHandlers(contentEl);
     void hydrateCableTraceRows(contentEl);
@@ -10335,26 +12119,52 @@ function renderManholeCabinetModal(manhole) {
     const closures = manhole.closures || [];
     const cables = manhole.cables || [];
     const stats = getClosureStats(closures);
-    const cableCards = cables.length
-        ? cables
-              .map((cable) =>
-                  renderCableCabinetCard(cable, {
-                      showDrop: true,
-                      showPlanner: true,
-                  }),
-              )
-              .join("")
-        : '<div class="small">No cables connected to this manhole.</div>';
-    const cardsHtml = closures.length
-        ? closures
-              .map((closure) =>
-                  renderClosureCabinetCard(closure, {
-                      singular: "Closure",
-                      plural: "Closures",
-                  }),
-              )
-              .join("")
-        : '<div class="small">No closures yet.</div>';
+    const layerContext = `manhole-${manhole.id}`;
+    const layerSortGroup = `${layerContext}-layers`;
+    const layerItems = [
+        ...cables.map((cable) => ({
+            kind: "cable",
+            sortId: `cable-${cable.id}`,
+            mirrorAcrossTwoFrames: isBoxToBoxCableWithinContext(
+                cable,
+                "manhole",
+                manhole.id,
+            ),
+            renderCard: (sortGroup) =>
+                renderCableCabinetCard(cable, {
+                    showDrop: true,
+                    showPlanner: true,
+                    showDelete: true,
+                    sortType: "asset-layer",
+                    sortGroup,
+                    sortId: `cable-${cable.id}`,
+                }),
+        })),
+        ...closures.map((closure) => ({
+            kind: "closure",
+            sortId: `closure-${closure.id}`,
+            renderCard: (sortGroup) =>
+                renderClosureCabinetCard(
+                    closure,
+                    {
+                        singular: "Closure",
+                        plural: "Closures",
+                    },
+                    {
+                        sortType: "asset-layer",
+                        sortGroup,
+                        sortId: `closure-${closure.id}`,
+                    },
+                ),
+        })),
+    ];
+    const layerSections = renderCabinetLayerSections(layerItems, {
+        baseSortGroup: layerSortGroup,
+        layerContext,
+        emptyMessage: "No cables or closures in this manhole yet.",
+        columnCount: 3,
+        sectionTitle: "Layers (Drag & Drop)",
+    });
 
     titleEl.textContent = manhole.name || `Manhole ${manhole.id}`;
     if (eyebrowEl) {
@@ -10367,35 +12177,23 @@ function renderManholeCabinetModal(manhole) {
       <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
     `;
 
-    const gridClass = cables.length
-        ? "cabinet-grid cabinet-grid--cable-closure"
-        : "cabinet-grid cabinet-grid--single";
-    const cableSection = cables.length
-        ? renderCabinetSection(
-              "Passing Cables",
-              cables.length,
-              cableCards,
-              "cabinet-section--cable",
-          )
-        : "";
+    const gridClass = "cabinet-grid cabinet-grid--single";
 
     const mainHtml = `
       <div class="${gridClass}">
-        ${cableSection}
-        ${renderCabinetSection(
-            "Manhole Closures",
-            closures.length,
-            cardsHtml,
-            "cabinet-section--closure",
-        )}
+        ${layerSections}
       </div>
     `;
+    const hintHtml = renderCabinetBoxCableHintMarkup(
+        { type: "manhole", id: manhole.id },
+        closures,
+    );
     contentEl.innerHTML = renderCabinetWorkspace({
-        hint: "Use Splice View on each closure for organized splice mapping. Use Drop & Split or Distribute when needed.",
+        hintHtml,
         mainHtml,
     });
 
-    applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
+    applyCabinetSortStorage(contentEl, ["asset-layer", "cable-tube"]);
     clearCabinetWireScope();
     clearCabinetWireObserver();
     observeCabinetWires(contentEl);
@@ -10405,6 +12203,7 @@ function renderManholeCabinetModal(manhole) {
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "manhole", id: manhole.id });
     bindCabinetCableActions(contentEl, { type: "manhole", id: manhole.id });
+    bindCabinetBoxCableActions(contentEl, { type: "manhole", id: manhole.id });
     bindCabinetCollapseActions(contentEl);
     bindCableTraceHandlers(contentEl);
     void hydrateCableTraceRows(contentEl);
@@ -10427,26 +12226,52 @@ function renderBuildingCabinetModal(building) {
     const cables = building.cables || [];
     const stats = getClosureStats(closures);
     const assignedCustomersCount = countAssignedCustomersInClosures(closures);
-    const cableCards = cables.length
-        ? cables
-              .map((cable) =>
-                  renderCableCabinetCard(cable, {
-                      showDrop: true,
-                      showPlanner: true,
-                  }),
-              )
-              .join("")
-        : '<div class="small">No cables connected to this building.</div>';
-    const cardsHtml = closures.length
-        ? closures
-              .map((closure) =>
-                  renderClosureCabinetCard(closure, {
-                      singular: "Box",
-                      plural: "Boxes",
-                  }),
-              )
-              .join("")
-        : '<div class="small">No boxes yet.</div>';
+    const layerContext = `building-${building.id}`;
+    const layerSortGroup = `${layerContext}-layers`;
+    const layerItems = [
+        ...cables.map((cable) => ({
+            kind: "cable",
+            sortId: `cable-${cable.id}`,
+            mirrorAcrossTwoFrames: isBoxToBoxCableWithinContext(
+                cable,
+                "building",
+                building.id,
+            ),
+            renderCard: (sortGroup) =>
+                renderCableCabinetCard(cable, {
+                    showDrop: true,
+                    showPlanner: true,
+                    showDelete: true,
+                    sortType: "asset-layer",
+                    sortGroup,
+                    sortId: `cable-${cable.id}`,
+                }),
+        })),
+        ...closures.map((closure) => ({
+            kind: "closure",
+            sortId: `closure-${closure.id}`,
+            renderCard: (sortGroup) =>
+                renderClosureCabinetCard(
+                    closure,
+                    {
+                        singular: "Box",
+                        plural: "Boxes",
+                    },
+                    {
+                        sortType: "asset-layer",
+                        sortGroup,
+                        sortId: `closure-${closure.id}`,
+                    },
+                ),
+        })),
+    ];
+    const layerSections = renderCabinetLayerSections(layerItems, {
+        baseSortGroup: layerSortGroup,
+        layerContext,
+        emptyMessage: "No cables or boxes in this building yet.",
+        columnCount: 3,
+        sectionTitle: "Layers (Drag & Drop)",
+    });
 
     titleEl.textContent = building.name || `Building ${building.id}`;
     if (eyebrowEl) {
@@ -10460,35 +12285,23 @@ function renderBuildingCabinetModal(building) {
       <div class="cabinet-meta__item">Fibers: ${stats.fibers}</div>
     `;
 
-    const gridClass = cables.length
-        ? "cabinet-grid cabinet-grid--cable-closure"
-        : "cabinet-grid cabinet-grid--single";
-    const cableSection = cables.length
-        ? renderCabinetSection(
-              "Passing Cables",
-              cables.length,
-              cableCards,
-              "cabinet-section--cable",
-          )
-        : "";
+    const gridClass = "cabinet-grid cabinet-grid--single";
 
     const mainHtml = `
       <div class="${gridClass}">
-        ${cableSection}
-        ${renderCabinetSection(
-            "Building Boxes",
-            closures.length,
-            cardsHtml,
-            "cabinet-section--closure",
-        )}
+        ${layerSections}
       </div>
     `;
+    const hintHtml = renderCabinetBoxCableHintMarkup(
+        { type: "building", id: building.id },
+        closures,
+    );
     contentEl.innerHTML = renderCabinetWorkspace({
-        hint: "Use Splice View on each box for organized splicing, or Connect Assistant for distant ports.",
+        hintHtml,
         mainHtml,
     });
 
-    applyCabinetSortStorage(contentEl, ["cable", "cable-tube"]);
+    applyCabinetSortStorage(contentEl, ["asset-layer", "cable-tube"]);
     clearCabinetWireScope();
     clearCabinetWireObserver();
     observeCabinetWires(contentEl);
@@ -10498,6 +12311,7 @@ function renderBuildingCabinetModal(building) {
     bindTraceHandlers(contentEl, { connectDrag: true });
     bindCabinetClosureActions(contentEl, { type: "building", id: building.id });
     bindCabinetCableActions(contentEl, { type: "building", id: building.id });
+    bindCabinetBoxCableActions(contentEl, { type: "building", id: building.id });
     bindCabinetCollapseActions(contentEl);
     bindCableTraceHandlers(contentEl);
     void hydrateCableTraceRows(contentEl);
@@ -11153,6 +12967,93 @@ function renderCableFormMarkup(
             <div class="form-actions">
               <button class="btn" id="cable-save" type="button">Save Cable</button>
               <button class="btn btn-ghost" id="cable-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+function renderBoxToBoxCableFormMarkup(options = {}) {
+    const sourceOptions = options.sourceOptions || "";
+    const targetOptions = options.targetOptions || "";
+    const sourceCableOptions = options.sourceCableOptions || "";
+    const defaultName = String(options.defaultName || "").trim();
+    const contextLabel = String(options.contextLabel || "").trim();
+    const creationMode =
+        String(options.creationMode || "segment").trim().toLowerCase() ===
+        "peeled"
+            ? "peeled"
+            : "segment";
+    return `
+      <div class="asset-form asset-form--modal">
+        <div class="form-card">
+          <div class="form-head">
+            <div>
+              <div class="form-title">Create Cable Between Boxes</div>
+              <div class="form-subtitle">Select source/target boxes and cable capacity.</div>
+            </div>
+            <span class="form-chip">Cable</span>
+          </div>
+          <div class="form-body">
+            <div class="odf-meta">
+              <div>Context: ${escapeHtml(contextLabel || "-")}</div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="box-cable-source">From box</label>
+                <select id="box-cable-source">
+                  ${sourceOptions}
+                </select>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="box-cable-target">To box</label>
+                <select id="box-cable-target">
+                  ${targetOptions}
+                </select>
+              </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="box-cable-create-mode">Cable mode</label>
+              <select id="box-cable-create-mode">
+                <option value="segment"${
+                    creationMode === "segment" ? " selected" : ""
+                }>Segment</option>
+                <option value="peeled"${
+                    creationMode === "peeled" ? " selected" : ""
+                }>Peeled</option>
+              </select>
+              <div class="form-hint">Use peeled to keep same cable identity and auto-splice matching cores.</div>
+            </div>
+            <div class="form-field" id="box-cable-source-cable-wrap" style="${
+                creationMode === "peeled" ? "" : "display:none;"
+            }">
+              <label class="form-label" for="box-cable-source-cable">Source cable (same name)</label>
+              <select id="box-cable-source-cable">
+                ${sourceCableOptions}
+              </select>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="box-cable-name">Name</label>
+              <input id="box-cable-name" placeholder="CBL-001" value="${escapeHtml(defaultName)}" />
+              <div class="form-hint">Leave as default or set a custom cable name.</div>
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="box-cable-tubes">Tube count</label>
+                <input id="box-cable-tubes" type="number" min="1" max="144" step="1" value="4" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="box-cable-cores">Cores per tube</label>
+                <input id="box-cable-cores" type="number" min="1" max="1728" step="1" value="12" />
+              </div>
+            </div>
+            <div class="form-field">
+              <div class="form-hint" id="box-cable-total">Total fibers: 48</div>
+            </div>
+            <div class="form-actions">
+              <button class="btn" id="box-cable-save" type="button">Create cable between boxes</button>
+              <button class="btn btn-ghost" id="box-cable-cancel" type="button">Cancel</button>
             </div>
           </div>
         </div>
@@ -14745,6 +16646,9 @@ function initClosureDetailActions(options) {
                 const splitterId = Number(
                     btn.getAttribute("data-splitter-delete"),
                 );
+                if (!Number.isFinite(splitterId) || splitterId < 1) {
+                    return;
+                }
                 const confirmed = await confirmDanger(
                     "Delete this splitter and its ports?",
                 );
